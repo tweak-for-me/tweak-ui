@@ -1,0 +1,32 @@
+/* The sheet follows the finger down only: pulled up it would show a cut edge. Enter and exit slide by `translate`, so
+   they compose with the swipe's `transform`. */
+@layer components {
+    .tw-drawer {
+        transform: translateY(max(0px, var(--drawer-swipe-movement-y, 0px)));
+        transition: transform var(--dur-slide) var(--ease-slide);
+    }
+
+    .tw-drawer[data-swiping] {
+        transition-duration: 0ms;
+    }
+
+    .tw-drawer[data-state="open"] {
+        animation: tw-sheet-in var(--dur-slide) var(--ease-slide);
+    }
+
+    .tw-drawer[data-state="closed"] {
+        animation: tw-sheet-out var(--dur-slide) var(--ease-slide) forwards;
+    }
+
+    @keyframes tw-sheet-in {
+        from {
+            translate: 0 100%;
+        }
+    }
+
+    @keyframes tw-sheet-out {
+        to {
+            translate: 0 100%;
+        }
+    }
+}

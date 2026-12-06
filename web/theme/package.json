@@ -1,0 +1,14 @@
+{
+    "name": "@tweak/theme",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./index.ts"
+    },
+    "scripts": {
+        "build": "node build.ts"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.6"
+    }
+}

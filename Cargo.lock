@@ -7381,6 +7381,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tweak-theme-web"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tweak-theme",
+]
+
+[[package]]
 name = "tweak-ui"
 version = "0.0.0"
 dependencies = [

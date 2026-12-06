@@ -1,0 +1,10 @@
+@layer components {
+    .tw-toaster {
+        margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+            calc(
+                env(safe-area-inset-bottom, 0px) +
+                var(--toast-offset-bottom, 0px)
+            )
+            env(safe-area-inset-left, 0px);
+    }
+}

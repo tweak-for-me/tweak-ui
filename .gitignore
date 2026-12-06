@@ -1,3 +1,6 @@
 /target
 # The gallery's knobs, kept between runs.
 /theme.json
+# The web kit's installs and builds.
+node_modules/
+/web/gallery/storybook-static/

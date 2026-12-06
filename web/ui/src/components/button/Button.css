@@ -1,0 +1,75 @@
+/* A caller's utilities win over the look, as on any element. */
+@layer components {
+    .tw-button {
+        transition-property: background-color, color, box-shadow;
+        transition-duration: var(--dur-fade);
+        transition-timing-function: var(--ease-fade);
+    }
+
+    /* A busy button keeps its face: only a real disable dims it. */
+    .tw-button:disabled:not([aria-busy]),
+    .tw-button[aria-disabled="true"]:not([aria-busy]) {
+        opacity: 0.5;
+    }
+
+    .tw-button[data-variant="solid"] {
+        background: var(--tone-base);
+        color: var(--tone-fg);
+    }
+
+    .tw-button[data-variant="soft"] {
+        background: var(--tone-soft);
+        color: var(--tone-ink);
+    }
+
+    .tw-button[data-variant="outline"] {
+        color: var(--tone-ink);
+        box-shadow: inset 0 0 0 1px var(--tone-edge);
+    }
+
+    .tw-button:is([data-variant="ghost"], [data-variant="link"]) {
+        color: var(--tone-ink);
+    }
+
+    .tw-button:is(
+        [data-variant="outline"],
+        [data-variant="ghost"],
+        [data-variant="link"]
+    )[data-tone="neutral"] {
+        color: var(--text-2);
+    }
+
+    /* A touch screen has no hover: a tap would leave it lit. */
+    @media (hover: hover) {
+        .tw-button:hover:not(:disabled, [aria-disabled="true"]) {
+            &[data-variant="solid"] {
+                background: var(--tone-hover);
+            }
+
+            &[data-variant="soft"] {
+                background: var(--tone-soft-hover);
+            }
+
+            &:is([data-variant="outline"], [data-variant="ghost"]) {
+                background: var(--hover);
+            }
+
+            &[data-variant="ghost"],
+            &:is(
+                    [data-variant="outline"],
+                    [data-variant="link"]
+                )[data-tone="neutral"] {
+                color: var(--text-1);
+            }
+
+            &[data-variant="ghost"][data-tone="danger"] {
+                background: var(--tone-soft);
+                color: var(--tone-ink);
+            }
+
+            &[data-variant="link"] {
+                text-decoration: underline;
+            }
+        }
+    }
+}

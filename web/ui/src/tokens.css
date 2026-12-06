@@ -1,0 +1,213 @@
+/* Tailwind's names for the theme's custom properties (`theme.generated.css`, or a host's): the kit reads them and
+   derives no color. `inline reference`: a utility reads the theme's name itself and nothing is redeclared, so a value a
+   host pushes wins everywhere. */
+
+/* Tailwind cannot scan a dependency's sources without it. */
+@source "./components";
+
+@theme {
+    --color-*: initial;
+    --radius-*: initial;
+    --text-*: initial;
+    --tracking-*: initial;
+    --leading-*: initial;
+    --shadow-*: initial;
+    --font-*: initial;
+    --font-weight-*: initial;
+}
+
+@theme inline reference {
+    --color-accent: var(--accent-base);
+    --color-accent-hover: var(--accent-hover);
+    --color-accent-fg: var(--accent-fg);
+    --color-accent-ink: var(--accent-ink);
+    --color-accent-soft: var(--accent-soft);
+    --color-accent-soft-hover: var(--accent-soft-hover);
+    --color-accent-edge: var(--accent-edge);
+    --color-neutral: var(--neutral-base);
+    --color-neutral-hover: var(--neutral-hover);
+    --color-neutral-fg: var(--neutral-fg);
+    --color-neutral-ink: var(--neutral-ink);
+    --color-neutral-soft: var(--neutral-soft);
+    --color-neutral-soft-hover: var(--neutral-soft-hover);
+    --color-neutral-edge: var(--neutral-edge);
+    --color-success: var(--success-base);
+    --color-success-hover: var(--success-hover);
+    --color-success-fg: var(--success-fg);
+    --color-success-ink: var(--success-ink);
+    --color-success-soft: var(--success-soft);
+    --color-success-soft-hover: var(--success-soft-hover);
+    --color-success-edge: var(--success-edge);
+    --color-warning: var(--warning-base);
+    --color-warning-hover: var(--warning-hover);
+    --color-warning-fg: var(--warning-fg);
+    --color-warning-ink: var(--warning-ink);
+    --color-warning-soft: var(--warning-soft);
+    --color-warning-soft-hover: var(--warning-soft-hover);
+    --color-warning-edge: var(--warning-edge);
+    --color-danger: var(--danger-base);
+    --color-danger-hover: var(--danger-hover);
+    --color-danger-fg: var(--danger-fg);
+    --color-danger-ink: var(--danger-ink);
+    --color-danger-soft: var(--danger-soft);
+    --color-danger-soft-hover: var(--danger-soft-hover);
+    --color-danger-edge: var(--danger-edge);
+    --color-info: var(--info-base);
+    --color-info-hover: var(--info-hover);
+    --color-info-fg: var(--info-fg);
+    --color-info-ink: var(--info-ink);
+    --color-info-soft: var(--info-soft);
+    --color-info-soft-hover: var(--info-soft-hover);
+    --color-info-edge: var(--info-edge);
+
+    /* The tone a component's `data-tone` picks (base.css). */
+    --color-tone: var(--tone-base);
+    --color-tone-hover: var(--tone-hover);
+    --color-tone-fg: var(--tone-fg);
+    --color-tone-ink: var(--tone-ink);
+    --color-tone-soft: var(--tone-soft);
+    --color-tone-soft-hover: var(--tone-soft-hover);
+    --color-tone-edge: var(--tone-edge);
+
+    --color-fg-1: var(--text-1);
+    --color-fg-2: var(--text-2);
+    --color-fg-3: var(--text-3);
+    --color-fg-4: var(--text-4);
+    --color-stroke-1: var(--stroke-1);
+    --color-stroke-2: var(--stroke-2);
+    --color-stroke-3: var(--stroke-3);
+    --color-hover: var(--hover);
+    --color-selected: var(--selected);
+    --color-sunken: var(--sunken);
+    --color-thumb: var(--thumb);
+    --color-scrim: var(--scrim);
+    --color-page: var(--stage-base);
+    --color-panel: var(--panel-fill);
+    --color-pop: var(--pop-fill);
+    --color-bar: var(--bar-fill);
+
+    --shadow-panel: var(--panel-shadow);
+    --shadow-pop: var(--pop-shadow);
+    --shadow-thumb: var(--thumb-shadow);
+
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+    --radius-xl: var(--radius-xl);
+    --radius-full: var(--radius-full);
+
+    --font-ui: var(--font-ui);
+    --font-mono: var(--font-mono);
+
+    /* A control's height (`h-control-md`) and caption (`text-control-md`) by size; paddings follow `--unit`. */
+    --spacing-control-sm: var(--control-h-sm);
+    --spacing-control-md: var(--control-h-md);
+    --spacing-control-lg: var(--control-h-lg);
+    --spacing-control-compact: var(--control-h-compact);
+    --text-control-sm: var(--control-text-sm);
+    --text-control-md: var(--control-text-md);
+    --text-control-lg: var(--control-text-lg);
+}
+
+/* Global stacking (`layer-*`): what opens over the page clears any dialog; local stacking stays below 30. */
+@theme static {
+    --layer-chrome: 30;
+    --layer-dock: 40;
+    --layer-overlay: 50;
+    --layer-float: 80;
+    --layer-toast: 90;
+}
+
+@utility layer-* {
+    z-index: --value(--layer-*);
+}
+
+/* Density units: `p-u-4` is 4 of `--unit` (16px at comfortable); halves work (`p-u-3.5`). */
+@utility p-u-* {
+    padding: calc(var(--unit) * --value(number));
+}
+
+@utility px-u-* {
+    padding-inline: calc(var(--unit) * --value(number));
+}
+
+@utility py-u-* {
+    padding-block: calc(var(--unit) * --value(number));
+}
+
+@utility pt-u-* {
+    padding-top: calc(var(--unit) * --value(number));
+}
+
+@utility pr-u-* {
+    padding-right: calc(var(--unit) * --value(number));
+}
+
+@utility pb-u-* {
+    padding-bottom: calc(var(--unit) * --value(number));
+}
+
+@utility pl-u-* {
+    padding-left: calc(var(--unit) * --value(number));
+}
+
+@utility gap-u-* {
+    gap: calc(var(--unit) * --value(number));
+}
+
+@utility gap-x-u-* {
+    column-gap: calc(var(--unit) * --value(number));
+}
+
+@utility gap-y-u-* {
+    row-gap: calc(var(--unit) * --value(number));
+}
+
+/* The device's safe area, non-zero only under `viewport-fit=cover` on a notched screen; named as Tailwind's `p*`. */
+@utility safe-p {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+        env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+@utility safe-px {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+}
+
+@utility safe-py {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility safe-pt {
+    padding-top: env(safe-area-inset-top, 0px);
+}
+
+@utility safe-pb {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Touch: a small control gets an unseen 44px hit area; a row grows to 44px. */
+@utility touch-target {
+    @media (pointer: coarse) {
+        :where(&) {
+            position: relative;
+        }
+
+        &::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: max(100%, 2.75rem);
+            height: max(100%, 2.75rem);
+            translate: -50% -50%;
+        }
+    }
+}
+
+@utility touch-row {
+    @media (pointer: coarse) {
+        min-height: 2.75rem;
+    }
+}

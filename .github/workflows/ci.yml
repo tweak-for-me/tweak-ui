@@ -18,6 +18,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install the web kit
+        run: pnpm --dir web install --frozen-lockfile
+
       # Only the default branch saves the cache: a pull request reads it.
       - uses: Swatinem/rust-cache@v2
         with:

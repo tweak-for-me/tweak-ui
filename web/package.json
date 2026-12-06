@@ -1,0 +1,22 @@
+{
+    "name": "tweak-web",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@11.22.0",
+    "engines": {
+        "node": ">=24"
+    },
+    "scripts": {
+        "typecheck": "vue-tsc --noEmit -p ui && vue-tsc --noEmit -p gallery && vue-tsc --noEmit -p theme",
+        "lint": "biome check .",
+        "format": "biome check --write .",
+        "test": "vitest run",
+        "verify": "pnpm typecheck && pnpm lint && pnpm test"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.8",
+        "typescript": "~6.0.3",
+        "vitest": "^5.1.1",
+        "vue-tsc": "^3.3.13"
+    }
+}

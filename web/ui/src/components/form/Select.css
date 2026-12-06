@@ -1,0 +1,9 @@
+@layer components {
+    .tw-select-chevron {
+        transition: rotate var(--dur-slide) var(--ease-slide);
+    }
+
+    [data-state="open"] > .tw-select-chevron {
+        rotate: 180deg;
+    }
+}

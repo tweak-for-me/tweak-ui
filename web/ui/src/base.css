@@ -1,0 +1,248 @@
+@layer base {
+    html {
+        background: var(--stage-base);
+        color-scheme: var(--color-scheme);
+        font-family: var(--font-ui);
+        -webkit-font-smoothing: antialiased;
+        scrollbar-color: var(--stroke-2) transparent;
+    }
+
+    body {
+        color: var(--text-2);
+        font-size: var(--type-body-size);
+        line-height: var(--type-body-leading);
+        min-height: 100dvh;
+    }
+
+    /* iOS zooms into a field set below 16px. */
+    @media (pointer: coarse) {
+        input,
+        textarea,
+        select {
+            font-size: max(1em, 16px);
+        }
+    }
+
+    ::selection {
+        background: var(--accent-edge);
+        color: var(--text-1);
+    }
+
+    button,
+    summary,
+    label[for],
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="menuitem"],
+    [role="option"],
+    [role="slider"] {
+        cursor: pointer;
+    }
+
+    :disabled,
+    [data-disabled],
+    [aria-disabled="true"] {
+        cursor: not-allowed;
+    }
+
+    /* The ring: keyboard focus only, outside the box; inside for a collection's item, edge to edge with its neighbors. */
+    :focus-visible {
+        outline: 2px solid var(--accent-ink);
+        outline-offset: 0;
+    }
+
+    :is(
+        [role="option"],
+        [role="menuitem"],
+        [role="row"],
+        [role="treeitem"],
+        [role="listitem"]
+    ):focus-visible {
+        outline-offset: -2px;
+    }
+
+    /* A default border color keeps a one-sided border visible; a pinned outline color keeps a fade off the ring. */
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--stroke-1);
+        outline-color: var(--accent-ink);
+    }
+}
+
+@layer components {
+    /* A tone (`data-tone`, `Tone`) as `--tone-*`: what a tinted component reads, as the GPUI kit's `tone(role)`. */
+    [data-tone="neutral"] {
+        --tone-base: var(--neutral-base);
+        --tone-hover: var(--neutral-hover);
+        --tone-fg: var(--neutral-fg);
+        --tone-ink: var(--neutral-ink);
+        --tone-soft: var(--neutral-soft);
+        --tone-soft-hover: var(--neutral-soft-hover);
+        --tone-edge: var(--neutral-edge);
+    }
+
+    [data-tone="accent"] {
+        --tone-base: var(--accent-base);
+        --tone-hover: var(--accent-hover);
+        --tone-fg: var(--accent-fg);
+        --tone-ink: var(--accent-ink);
+        --tone-soft: var(--accent-soft);
+        --tone-soft-hover: var(--accent-soft-hover);
+        --tone-edge: var(--accent-edge);
+    }
+
+    [data-tone="success"] {
+        --tone-base: var(--success-base);
+        --tone-hover: var(--success-hover);
+        --tone-fg: var(--success-fg);
+        --tone-ink: var(--success-ink);
+        --tone-soft: var(--success-soft);
+        --tone-soft-hover: var(--success-soft-hover);
+        --tone-edge: var(--success-edge);
+    }
+
+    [data-tone="warning"] {
+        --tone-base: var(--warning-base);
+        --tone-hover: var(--warning-hover);
+        --tone-fg: var(--warning-fg);
+        --tone-ink: var(--warning-ink);
+        --tone-soft: var(--warning-soft);
+        --tone-soft-hover: var(--warning-soft-hover);
+        --tone-edge: var(--warning-edge);
+    }
+
+    [data-tone="danger"] {
+        --tone-base: var(--danger-base);
+        --tone-hover: var(--danger-hover);
+        --tone-fg: var(--danger-fg);
+        --tone-ink: var(--danger-ink);
+        --tone-soft: var(--danger-soft);
+        --tone-soft-hover: var(--danger-soft-hover);
+        --tone-edge: var(--danger-edge);
+    }
+
+    [data-tone="info"] {
+        --tone-base: var(--info-base);
+        --tone-hover: var(--info-hover);
+        --tone-fg: var(--info-fg);
+        --tone-ink: var(--info-ink);
+        --tone-soft: var(--info-soft);
+        --tone-soft-hover: var(--info-soft-hover);
+        --tone-edge: var(--info-edge);
+    }
+
+    /* Preflight makes an svg a block; a glyph is a 1em box on the text's baseline. */
+    .tw-icon {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        vertical-align: baseline;
+    }
+
+    /* The theme's faces: a panel, what opens over the page, the window's bars. */
+    .tw-panel {
+        background: var(--panel-fill);
+        border: 1px solid var(--panel-stroke);
+        box-shadow: var(--panel-shadow);
+        -webkit-backdrop-filter: var(--panel-backdrop);
+        backdrop-filter: var(--panel-backdrop);
+    }
+
+    .tw-pop {
+        background: var(--pop-fill);
+        border: 1px solid var(--pop-stroke);
+        box-shadow: var(--pop-shadow);
+        -webkit-backdrop-filter: var(--pop-backdrop);
+        backdrop-filter: var(--pop-backdrop);
+    }
+
+    .tw-bar {
+        background: var(--bar-fill);
+        border-color: var(--bar-stroke);
+        -webkit-backdrop-filter: var(--bar-backdrop);
+        backdrop-filter: var(--bar-backdrop);
+    }
+
+    /* An outer backdrop filter is a backdrop root: an inner one cannot see the stage, it only costs a pass. */
+    :is(.tw-panel, .tw-pop, .tw-bar) :is(.tw-panel, .tw-pop, .tw-bar) {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    /* A field's or a select's outline, over the face it sits on; the accent while it has the focus. */
+    .tw-field {
+        border: 1px solid var(--stroke-2);
+        border-radius: var(--radius-md);
+        transition: border-color var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-field:focus-within {
+        border-color: var(--accent-ink);
+    }
+
+    .tw-field[aria-invalid="true"],
+    .tw-field:has([aria-invalid="true"]) {
+        border-color: var(--danger-ink);
+    }
+
+    /* Safari titles an ellipsized text itself, doubling a tip; an empty block after the text opts out. */
+    .truncate::after {
+        content: "";
+        display: block;
+    }
+
+    /* What opens from a trigger (reka's popper): it fades and rises out of it, and leaves the same way. */
+    .tw-float {
+        --float-from: 0 calc(var(--travel) * -4px);
+        max-width: var(--reka-popper-available-width);
+        transform-origin: var(--reka-popper-transform-origin);
+    }
+
+    .tw-float[data-side="top"] {
+        --float-from: 0 calc(var(--travel) * 4px);
+    }
+
+    .tw-float[data-state="open"] {
+        animation: tw-float-in var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-float[data-state="closed"] {
+        animation: tw-float-out var(--dur-fade) var(--ease-fade);
+    }
+
+    @keyframes tw-float-in {
+        from {
+            opacity: 0;
+            translate: var(--float-from);
+        }
+    }
+
+    @keyframes tw-float-out {
+        to {
+            opacity: 0;
+            translate: var(--float-from);
+        }
+    }
+
+    /* A list that fits the room reka measured: its inner scroller scrolls, never the face. */
+    .tw-menu {
+        display: flex;
+        flex-direction: column;
+        max-height: var(--reka-popper-available-height);
+    }
+
+    /* A flex column, so bounded children still shrink to fit. */
+    .tw-scroll {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}

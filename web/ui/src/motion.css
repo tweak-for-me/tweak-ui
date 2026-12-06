@@ -1,0 +1,77 @@
+/* Motion as the GPUI kit's (`ui/src/motion.rs`): a fade 120 ms ease-out, a slide 180 ms ease-in-out. The root's
+   `data-motion` (the theme's `--motion-policy`): `none` snaps everything; `reduced`, and the system's reduced motion,
+   snap what travels and keep fades. */
+
+@theme static {
+    --ease-fade: ease-out;
+    --ease-slide: ease-in-out;
+    --dur-fade: 120ms;
+    --dur-slide: 180ms;
+}
+
+@theme {
+    --default-transition-duration: var(--dur-fade);
+    --default-transition-timing-function: var(--ease-fade);
+    --animate-*: initial;
+    --animate-fade-in: tw-fade-in var(--dur-fade) var(--ease-fade);
+    --animate-fade-out: tw-fade-out var(--dur-fade) var(--ease-fade);
+    /* A loop: `motion-full:` only. */
+    --animate-spin: tw-spin 1s linear infinite;
+
+    @keyframes tw-spin {
+        to {
+            rotate: 360deg;
+        }
+    }
+
+    @keyframes tw-fade-in {
+        from {
+            opacity: 0;
+        }
+    }
+
+    @keyframes tw-fade-out {
+        to {
+            opacity: 0;
+        }
+    }
+}
+
+/* `duration-fade`, `duration-slide`: the policy's durations. */
+@utility duration-* {
+    --tw-duration: --value(--dur-*);
+    transition-duration: --value(--dur-*);
+}
+
+/* A loop plays at full motion only. */
+@custom-variant motion-full {
+    @media not (prefers-reduced-motion: reduce) {
+        :root:not([data-motion="none"], [data-motion="reduced"]) & {
+            @slot;
+        }
+    }
+}
+
+/* `--travel` scales how far a fade-in rises (`calc(var(--travel) * 4px)`): a rise is a move, a reduced level drops it.
+   Snapped is near zero, not zero: an exit still ends with `animationend`, which a presence waits for. */
+:root {
+    --travel: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --dur-slide: 0.001ms;
+        --travel: 0;
+    }
+}
+
+:root[data-motion="reduced"] {
+    --dur-slide: 0.001ms;
+    --travel: 0;
+}
+
+:root[data-motion="none"] {
+    --dur-fade: 0.001ms;
+    --dur-slide: 0.001ms;
+    --travel: 0;
+}

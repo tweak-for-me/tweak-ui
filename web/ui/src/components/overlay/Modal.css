@@ -1,0 +1,13 @@
+@layer components {
+    .tw-modal {
+        --float-from: 0 calc(var(--travel) * 8px);
+    }
+
+    .tw-modal[data-state="open"] {
+        animation: tw-float-in var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-modal[data-state="closed"] {
+        animation: tw-float-out var(--dur-fade) var(--ease-fade);
+    }
+}

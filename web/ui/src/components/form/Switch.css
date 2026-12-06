@@ -1,0 +1,19 @@
+@layer components {
+    .tw-switch {
+        background: var(--stroke-3);
+        transition: background-color var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-switch[data-state="checked"] {
+        background: var(--accent-base);
+    }
+
+    .tw-switch-thumb {
+        transition: translate var(--dur-slide) var(--ease-slide);
+    }
+
+    /* The track's width less its padding and the thumb. */
+    .tw-switch[data-state="checked"] .tw-switch-thumb {
+        translate: 14px;
+    }
+}

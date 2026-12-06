@@ -114,7 +114,7 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
   is translucent over that material, so a field reads the same in a bar and in a card. The stage is the page, the
   same under every surface. Only a control's own mark is opaque: a solid fill, a thumb, a tick, an accent corner.
   Media is the exception: art fades into the page's color, and a control over it sits on a scrim of bounded alpha.
-- Text roles are tokens, one table per style: eyebrow, meta, tag, field, hint, body, name, label, heading,
+- Text roles are tokens, one table per style: eyebrow, meta, tag, field, hint, body, name, group, label, heading,
   title, display, figure; each a family (sans or mono), size, weight, case and tracking. A style names its sizes at
   its own body (HUD 14, soft 15) and `text` scales them all. A field takes a role's family and size only: the caret
   follows no case or tracking.
@@ -125,7 +125,7 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
   media (an image or video stage) needs an opaque face or a scrim of bounded alpha: no check can know a video's
   pixels.
 - The theme crate knows no GPUI: its own color and size types, converted once in the adapter. Tests run without a
-  window, and the same crate can emit the web's `theme.css`: one source for both.
+  window, and the same crate writes the web kit's CSS custom properties: one source for both (see Web kit).
 - One snapshot is published per change; a theme change snaps. Scoped tokens, later: a subtree with its own accent
   (a game page in its art's color) resolves a second snapshot and lends it to the children it builds.
 
@@ -607,24 +607,72 @@ the open story on a canvas, the knobs docked at the right, the kit's `Stage` beh
 - `cargo run` opens the first story; `STORY=form/checkbox cargo run` opens that one; `TWEAK_TWEAKS=0` hides the dock;
   `TWEAK_TOUR=1` starts the Tour story's tour.
 
+## Web kit
+
+`web/ui` (`@tweak/ui`: Vue 3.5, reka-ui, Tailwind 4; source only, no build step; components `Tw*`, classes `tw-*`),
+`web/theme` (`@tweak/theme`: the theme crate as WASM) and `web/gallery` (Storybook 10, the web's storybook: one story
+per component, made of kit components only). Ported from Steam-Organizer's kit, which came from framepod's, to look and
+behave as the GPUI kit does. Ported as a web app needs a component, not all at once.
+
+- **The contract is CSS custom properties.** `tweak_theme::css(&Theme)` is a flat `[name, value]` list; the kit reads
+  the names and derives no palette color (no `oklch(from ...)`, no `color-mix` for a role): the color math lives in the
+  theme crate only. Three deliveries of that one function:
+  - a host with a Rust side resolves the theme and pushes the list with `setProperty` on the root (Impulse's panel: the
+    desktop's theme file and its auto accent included);
+  - a page without one runs `@tweak/theme` on a theme file's text (the desktop's format) and applies the list, live as
+    its knobs change (the gallery's tweaks);
+  - or writes the list once as a static `theme.css`.
+- **Defaults.** The kit ships the `web` preset, dark (`:root`) and light (`[data-mode="light"]`), as
+  `web/ui/src/theme.generated.css` so it renders before a theme arrives; `TWEAK_BLESS=1 cargo test -p tweak-theme css`
+  writes it and a test holds it.
+- **`@tweak/theme`** is committed built (`web/theme/dist/theme.wasm`, 171 KiB, 59 KiB in brotli): a git install builds
+  no Rust. `loadTheme()` gives `(file) => [name, value][]`; the engine is `web/theme/src` over a bare ABI (`tw_alloc`,
+  `tw_css`, `tw_free`), so no binding tool has to match a crate's version. `pnpm --dir web/theme build` writes it with
+  the hash of the theme's sources, which a test holds; another holds the `web` preset through it to the defaults.
+  No `wasm-opt`: `-Oz` takes 2 KiB off the brotli. The bulk is the file's serde, `core`'s formatting and the color
+  math, which the native side shares.
+- **Component CSS** is a `.css` beside the component in `@layer components`, imported by `styles.css`, never an SFC
+  `<style>`: a bundler emits those before Tailwind's layer order, under `base`. Tests in `web/ui/tests` hold that and
+  the contract (no copy, colors, layers, timings or text sizes as literals).
+- **Fonts are names.** The kit ships no font files: `--font-ui` and `--font-mono` name the families, an app loads its
+  own.
+- **Names**, `<role>` is accent, neutral, success, warning, danger, info; `<face>` is panel, pop, bar:
+  `--<role>-{base,hover,fg,ink,soft,soft-hover,edge}`; `--text-{1..4}`, `--stroke-{1..3}`, `--hover`, `--selected`,
+  `--sunken`, `--thumb`, `--scrim`, `--series-{1..8}`; `--<face>-{fill,stroke,shadow,backdrop}` (a shadow list or
+  `none`; `blur(Npx) saturate(S)` or `none`), `--thumb-shadow`; `--stage-base`; `--unit`, `--body-size`,
+  `--radius-{sm,md,lg,xl,full}`, `--control-h-{sm,md,lg,compact}`, `--control-text-{sm,md,lg}`;
+  `--type-<role>-{size,weight,family,transform,tracking,leading}` for each text role; `--font-ui`, `--font-mono` (the
+  fallbacks inside); `--color-scheme`; `--motion-policy`. Not exported: what only the GPU draws (refraction, rim, the
+  nose SDF, the stage's media and fps) and the character's structural flags.
+- **Motion** is the kit's own (`motion.css`, mirroring `ui/src/motion.rs`: 120 ms fades, 180 ms slides); the root's
+  `data-motion` (`none`, `reduced`, `full`) follows `--motion-policy` and the OS preference.
+- **Taking it.** By path from a sibling checkout: a workspace entry `../tweak-ui/web/ui` (one lockfile, one Vue). By
+  git: `github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`. The kit names no app, so its classes, keyframes and
+  symbols are `tw-*`; an app's copy and icons stay its own.
+- **Checks.** `pnpm verify` in `web/`: types (`vue-tsc`), tests (`vitest`, the contract rules), `biome`.
+
 ## Kit layout
 
 A virtual workspace; the gallery reaches the kit through its public surface, as an app does.
 
-- `theme/`, `tweak-theme`: knobs, the file, presets, resolution. No GPUI. It also writes the web's `theme.css`: one
-  source for both.
+- `theme/`, `tweak-theme`: knobs, the file, presets, resolution. No GPUI. It also writes the web kit's CSS custom
+  properties (`css`): one source for both.
 - `ui/`, `tweak-ui`: GPUI. The adapter (tokens as a global, gpui-component's theme, fonts, the motion policy),
   primitives, components, stage, overlays (tour, dialog, menu, toast).
 - `vendor/`: the GPUI fork. gpui-kit pulls `gpui-pre` from crates.io, so each app repeats the kit's
   `[patch.crates-io]` lines, its paths to this folder.
 - `gallery/`, `tweak-gallery`: the stories, one per control, and the app that shows them (see Gallery); a screenshot
   per preset in the tests, later.
+- `web/`: a pnpm workspace beside the Cargo one, with its own lockfile: `web/ui` (`@tweak/ui`), `web/theme`
+  (`@tweak/theme`) and `web/gallery` (see Web kit).
 
 An app takes the kit by path from a sibling checkout (Impulse's lab does), with the `[patch]` lines.
 
 ## Decided
 
-- The theme crate knows no GPUI and writes the web's `theme.css` too.
+- The theme crate knows no GPUI and writes the web kit's CSS custom properties too.
+- The web kit has no component parity with the GPUI kit: they share the theme (knobs, presets, tokens, color
+  schemes); a component is ported where a web app needs it, looking and behaving as the GPUI one does.
 - The kit is `tweak-ui`, its own repository; the default preset is `hud` (Impulse's look, renamed at the cut).
 
 ## Measured
@@ -686,4 +734,4 @@ Deferred on purpose: none changes how a control is written.
 
 - `frost` 0 on glass still blurs about 1 px: the backdrop is read at half size. A full-size path makes it sharp at
   the cost of a full-size copy per frame; measure in a release build first.
-- The web's live tweaks: the theme crate as WASM in the browser, or the static `theme.css` plus the web's own runtime.
+- An npm release of `@tweak/ui` and `@tweak/theme` once a third project takes the kit.

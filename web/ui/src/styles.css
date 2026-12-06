@@ -1,0 +1,17 @@
+/* The kit's CSS, after the app's `@import "tailwindcss"`: the default theme, Tailwind's names for it, the base. */
+@import "./theme.generated.css";
+@import "./tokens.css";
+@import "./type.css";
+@import "./motion.css";
+@import "./base.css";
+
+/* Components' looks are here, not in SFC styles: a bundler puts those before Tailwind's `@layer` order, which puts
+   `components` under `base` (preflight's transparent button wins). */
+@import "./components/button/Button.css";
+@import "./components/feedback/toast/Toaster.css";
+@import "./components/form/Select.css";
+@import "./components/form/Slider.css";
+@import "./components/form/Switch.css";
+@import "./components/layout/Collapsible.css";
+@import "./components/overlay/Drawer.css";
+@import "./components/overlay/Modal.css";

@@ -1,0 +1,148 @@
+/* Text roles (`type-label`): family, size, weight, line, tracking and case, all set, so nothing leaks from a parent.
+   Every text a component draws is one, as in the GPUI kit. Longhands, so a size utility (`text-control-md`) sorts
+   after a role and wins. */
+
+@utility type-eyebrow {
+    font-family: var(--type-eyebrow-family);
+    font-size: var(--type-eyebrow-size);
+    font-weight: var(--type-eyebrow-weight);
+    line-height: var(--type-eyebrow-leading);
+    letter-spacing: var(--type-eyebrow-tracking);
+    text-transform: var(--type-eyebrow-transform);
+}
+
+@utility type-meta {
+    font-family: var(--type-meta-family);
+    font-size: var(--type-meta-size);
+    font-weight: var(--type-meta-weight);
+    line-height: var(--type-meta-leading);
+    letter-spacing: var(--type-meta-tracking);
+    text-transform: var(--type-meta-transform);
+}
+
+@utility type-tag {
+    font-family: var(--type-tag-family);
+    font-size: var(--type-tag-size);
+    font-weight: var(--type-tag-weight);
+    line-height: var(--type-tag-leading);
+    letter-spacing: var(--type-tag-tracking);
+    text-transform: var(--type-tag-transform);
+}
+
+/* A field takes a role's family and size only: the caret follows no case or tracking. */
+@utility type-field {
+    font-family: var(--type-field-family);
+    font-size: var(--type-field-size);
+    font-weight: var(--type-field-weight);
+    line-height: var(--type-field-leading);
+}
+
+@utility type-hint {
+    font-family: var(--type-hint-family);
+    font-size: var(--type-hint-size);
+    font-weight: var(--type-hint-weight);
+    line-height: var(--type-hint-leading);
+    letter-spacing: var(--type-hint-tracking);
+    text-transform: var(--type-hint-transform);
+}
+
+@utility type-body {
+    font-family: var(--type-body-family);
+    font-size: var(--type-body-size);
+    font-weight: var(--type-body-weight);
+    line-height: var(--type-body-leading);
+    letter-spacing: var(--type-body-tracking);
+    text-transform: var(--type-body-transform);
+}
+
+@utility type-name {
+    font-family: var(--type-name-family);
+    font-size: var(--type-name-size);
+    font-weight: var(--type-name-weight);
+    line-height: var(--type-name-leading);
+    letter-spacing: var(--type-name-tracking);
+    text-transform: var(--type-name-transform);
+}
+
+/* A group's title in a page's own list: a heading unless the style sets it apart. */
+@utility type-group {
+    font-family: var(--type-group-family);
+    font-size: var(--type-group-size);
+    font-weight: var(--type-group-weight);
+    line-height: var(--type-group-leading);
+    letter-spacing: var(--type-group-tracking);
+    text-transform: var(--type-group-transform);
+}
+
+/* A button's caption; its size follows the button's (`text-control-*` after it). */
+@utility type-label {
+    font-family: var(--type-label-family);
+    font-size: var(--type-label-size);
+    font-weight: var(--type-label-weight);
+    line-height: var(--type-label-leading);
+    letter-spacing: var(--type-label-tracking);
+    text-transform: var(--type-label-transform);
+}
+
+@utility type-heading {
+    font-family: var(--type-heading-family);
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-leading);
+    letter-spacing: var(--type-heading-tracking);
+    text-transform: var(--type-heading-transform);
+}
+
+@utility type-lead {
+    font-family: var(--type-lead-family);
+    font-size: var(--type-lead-size);
+    font-weight: var(--type-lead-weight);
+    line-height: var(--type-lead-leading);
+    letter-spacing: var(--type-lead-tracking);
+    text-transform: var(--type-lead-transform);
+}
+
+@utility type-title {
+    font-family: var(--type-title-family);
+    font-size: var(--type-title-size);
+    font-weight: var(--type-title-weight);
+    line-height: var(--type-title-leading);
+    letter-spacing: var(--type-title-tracking);
+    text-transform: var(--type-title-transform);
+}
+
+@utility type-headline {
+    font-family: var(--type-headline-family);
+    font-size: var(--type-headline-size);
+    font-weight: var(--type-headline-weight);
+    line-height: var(--type-headline-leading);
+    letter-spacing: var(--type-headline-tracking);
+    text-transform: var(--type-headline-transform);
+}
+
+@utility type-display {
+    font-family: var(--type-display-family);
+    font-size: var(--type-display-size);
+    font-weight: var(--type-display-weight);
+    line-height: var(--type-display-leading);
+    letter-spacing: var(--type-display-tracking);
+    text-transform: var(--type-display-transform);
+}
+
+@utility type-figure {
+    font-family: var(--type-figure-family);
+    font-size: var(--type-figure-size);
+    font-weight: var(--type-figure-weight);
+    line-height: var(--type-figure-leading);
+    letter-spacing: var(--type-figure-tracking);
+    text-transform: var(--type-figure-transform);
+}
+
+@utility type-code {
+    font-family: var(--type-code-family);
+    font-size: var(--type-code-size);
+    font-weight: var(--type-code-weight);
+    line-height: var(--type-code-leading);
+    letter-spacing: var(--type-code-tracking);
+    text-transform: var(--type-code-transform);
+}

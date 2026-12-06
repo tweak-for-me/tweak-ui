@@ -1,0 +1,4 @@
+/* As an app's entry: Tailwind, then the kit; the stories are scanned too. */
+@import "tailwindcss";
+@import "@tweak/ui/styles.css";
+@source "../stories";

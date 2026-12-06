@@ -1,0 +1,29 @@
+@layer components {
+    .tw-collapsible[data-state="open"] {
+        animation: tw-grow var(--dur-slide) var(--ease-slide);
+    }
+
+    .tw-collapsible[data-state="closed"] {
+        animation: tw-shrink var(--dur-slide) var(--ease-slide);
+    }
+
+    @keyframes tw-grow {
+        from {
+            height: 0;
+        }
+
+        to {
+            height: var(--reka-collapsible-content-height);
+        }
+    }
+
+    @keyframes tw-shrink {
+        from {
+            height: var(--reka-collapsible-content-height);
+        }
+
+        to {
+            height: 0;
+        }
+    }
+}

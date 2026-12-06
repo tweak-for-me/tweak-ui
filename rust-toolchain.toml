@@ -1,3 +1,4 @@
 # gpui-pre-macos uses `Option::map_or_default`, stable after 1.95.
 [toolchain]
 channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]
