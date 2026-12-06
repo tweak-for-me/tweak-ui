@@ -1408,6 +1408,7 @@ struct PolychromeSprite {
     Bounds bounds;
     Bounds content_mask;
     Corners corner_radii;
+    TransformationMatrix transformation;
 };
 
 struct PolychromeSpriteFragmentInput {
@@ -1415,21 +1416,32 @@ struct PolychromeSpriteFragmentInput {
     float4 position: SV_Position;
     float2 tile_position: POSITION;
     nointerpolation float opacity: TEXCOORD1;
+    float4 clip_distance: SV_ClipDistance;
 };
 
 StructuredBuffer<PolychromeSprite> poly_sprites: register(t1);
+
+// Fork: a turned sprite is clipped by the rasterizer, as a monochrome one; an upright one keeps its cut quad.
+bool is_unit(TransformationMatrix m) {
+    return all(m.rotation_scale == float2x2(1.0, 0.0, 0.0, 1.0)) && all(m.translation == float2(0.0, 0.0));
+}
 
 PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint sprite_id = batch_start_index + instance_id;
     PolychromeSprite sprite = poly_sprites[sprite_id];
-    ClippedVertex vertex = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
-    float4 device_position = to_device_position_impl(vertex.position);
-    float2 tile_position = to_tile_position(vertex.unit_vertex, sprite.tile);
 
     PolychromeSpriteFragmentInput output;
-    output.position = device_position;
-    output.tile_position = tile_position;
+    if (is_unit(sprite.transformation)) {
+        ClippedVertex vertex = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
+        output.position = to_device_position_impl(vertex.position);
+        output.tile_position = to_tile_position(vertex.unit_vertex, sprite.tile);
+        output.clip_distance = float4(0.0, 0.0, 0.0, 0.0);
+    } else {
+        output.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
+        output.tile_position = to_tile_position(unit_vertex, sprite.tile);
+        output.clip_distance = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
+    }
     bool simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     output.sprite_id = sprite_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.opacity = sprite.opacity;

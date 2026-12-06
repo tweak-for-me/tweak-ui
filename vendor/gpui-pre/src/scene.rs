@@ -574,6 +574,9 @@ impl Primitive {
         match self {
             Primitive::MonochromeSprite(sprite) => sprite.transformation,
             Primitive::SubpixelSprite(sprite) => sprite.transformation,
+            // Fork: only D3D11 draws an image turned; elsewhere it is ordered and culled as drawn, upright.
+            #[cfg(target_os = "windows")]
+            Primitive::PolychromeSprite(sprite) => sprite.transformation,
             _ => TransformationMatrix::unit(),
         }
     }
@@ -1323,6 +1326,8 @@ pub struct PolychromeSprite {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub corner_radii: Corners<ScaledPixels>,
+    /// Fork: drawn turned only by the DirectX renderer, never with rounded corners or grayscale.
+    pub transformation: TransformationMatrix,
 }
 
 impl From<PolychromeSprite> for Primitive {

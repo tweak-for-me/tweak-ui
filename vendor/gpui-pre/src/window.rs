@@ -5769,6 +5769,7 @@ impl Window {
                 content_mask,
                 tile,
                 opacity,
+                transformation: TransformationMatrix::unit(),
             });
         }
         Ok(())
@@ -5878,6 +5879,34 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        let unit = TransformationMatrix::unit();
+        self.insert_image(bounds, image_bounds, corner_radii, data, frame_index, grayscale, unit)
+    }
+
+    /// Fork: as `paint_image`, turned by `transformation` (in device pixels, as `paint_svg`'s), with no rounded
+    /// corners or grayscale. Only the DirectX renderer turns it.
+    pub fn paint_image_transformed(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        transformation: TransformationMatrix,
+    ) -> Result<()> {
+        self.insert_image(bounds, image_bounds, Corners::default(), data, frame_index, false, transformation)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_image(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+        transformation: TransformationMatrix,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let visible_bounds = bounds.intersect(&image_bounds);
@@ -5963,6 +5992,7 @@ impl Window {
             corner_radii,
             tile: sub_tile,
             opacity,
+            transformation,
         });
         Ok(())
     }
