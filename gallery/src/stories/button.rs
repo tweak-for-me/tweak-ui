@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use tweak_ui::{
     Role,
-    widgets::{Press, Size, Variant, badge, button, button_with_icon, keycap, toggle},
+    widgets::{Press, Size, Variant, badge, badge_outline, button, button_with_icon, hint, keycap, toggle},
 };
 
 use super::{page, row, section, view};
@@ -56,6 +56,14 @@ impl Render for Buttons {
                             .map(|role| badge(format!("{role:?}"), role, cx)),
                     ),
                 ),
+            )
+            .child(
+                section("OUTLINE BADGES", cx)
+                    .child(row(cx).children([Role::Success, Role::Neutral, Role::Warning, Role::Danger].map(|role| {
+                        badge_outline(format!("{role:?}"), role, Some("icons/circle-check.svg"), cx)
+                    })))
+                    .child(row(cx).children([Role::Accent, Role::Info].map(|role| badge_outline(format!("{role:?}"), role, None, cx))))
+                    .child(hint("A state a value is in: a hairline in the role's color and, when given, a small glyph; no wash, so it is not a button.", cx)),
             )
             .child(
                 section("KEYCAPS", cx).child(

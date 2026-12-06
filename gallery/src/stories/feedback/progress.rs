@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
 use tweak_ui::{
     Role, tokens,
-    widgets::{Press, Progress, Size, Variant, button, hint, progress},
+    widgets::{Press, Progress, Shade, Size, Variant, button, hint, progress, spinner},
 };
 
 use crate::stories::{page, row, section, view};
@@ -40,6 +40,26 @@ impl Render for Progresses {
                         (0.08, t.color.series[3]),
                     ])))
                     .child(hint("A whole in parts, each in its own color of the theme's series; what is left is the track.", cx)),
+            )
+            .child(
+                section("HATCHED AND THIN", cx)
+                    .child(wide(progress("hatched", "Usage", 0.).thin().parts([
+                        (0.34, Shade::Solid(t.color.series[0])),
+                        (0.5, Shade::Solid(t.color.series[1])),
+                        (0.1, Shade::Hatched(t.color.text_4)),
+                    ])))
+                    .child(
+                        row(cx)
+                            .child(Shade::Solid(t.color.series[0]).square(10.))
+                            .child(Shade::Solid(t.color.series[1]).square(10.))
+                            .child(Shade::Hatched(t.color.text_4).square(10.)),
+                    )
+                    .child(hint("A part in stripes is what is the user's own, apart from what the app keeps; `thin` is the track of a row; `Shade::square` is the legend's mark.", cx)),
+            )
+            .child(
+                section("SPINNER", cx)
+                    .child(row(cx).children(["icons/loader-circle.svg", "icons/refresh-cw.svg"].map(|path| spinner(path, 18., t.color.accent.ink, cx))))
+                    .child(hint("A glyph that turns once in 1.2 s while something works, moved by the window; still when motion is not full.", cx)),
             )
             .child(
                 section("WAITING", cx)

@@ -118,6 +118,8 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
   title, display, figure; each a family (sans or mono), size, weight, case and tracking. A style names its sizes at
   its own body (HUD 14, soft 15) and `text` scales them all. A field takes a role's family and size only: the caret
   follows no case or tracking.
+  `badge` is a tag in a role's wash; `badge_outline` is a tag in a hairline of the role's color with an optional glyph, for a
+  state a value is in (it reads as no button).
 - Readability is checked after overrides, on the pairs of paint the kit draws (a role's text on each material it is
   allowed on, a variant's caption on its fill, hover included); a caller who repaints owns the contrast. Text over
   media (an image or video stage) needs an opaque face or a scrim of bounded alpha: no check can know a video's
@@ -226,7 +228,7 @@ behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and
 steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
 of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side) and `Segmented` (cells in a
 track: the accent's wash in a well, or filled in a hairline frame where the style picks solid); `segmented(..)` is a group with
-the second. `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
+the second (`.divided()` puts a hairline between the cells of a framed track; a well keeps its gaps). `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
 `Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
 the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the
 value goes (both at the highest, none at the lowest), and each is a slice of the bar's round end, cut by the stick's gap: drawn as a
@@ -254,7 +256,7 @@ Right walk its controls, wrapping, with Tab walking them too; `separator` betwee
 a pin's: arrows over its content at its sides, `n / count` at its foot, Left, Right, Home and End while the focus is inside, the keys bound in `PAGER_CONTEXT` by `bind_keys`;
 it draws no page and keeps none: `at` is the one shown, `on_page` hears the one asked for and the pages go round; the arrows' names are `Words::previous` and `next`, their
 glyphs `.glyphs(..)`, `.label(..)` names the page in the counter, and nothing is drawn over one page; a press on an arrow goes no further). Feedback: `progress`
-(a value, `.parts(..)` of a whole, or `.indeterminate()`) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
+(a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
 `.trailing(..)` controls beside it that a press on never folds; the callout is built on it), `grip` (a side panel's
 trailing edge, dragged to size it: gpui-base's `resize_handle` owns the band, its cursor and the drag, the kit draws an

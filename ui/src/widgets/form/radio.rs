@@ -38,6 +38,7 @@ pub struct RadioGroup {
     current: usize,
     look: RadioLook,
     horizontal: bool,
+    divided: bool,
     on_pick: Handler<usize>,
     root: Stateful<Div>,
 }
@@ -52,7 +53,7 @@ pub fn radio_group(
     let options = options.into_iter().map(Into::into).collect();
     let id = id.into();
     let root = div().id(id.clone()).role(Aria::RadioGroup).aria_label(name);
-    RadioGroup { root, id, options, current, look: RadioLook::default(), horizontal: false, on_pick: Rc::new(on_pick) }
+    RadioGroup { root, id, options, current, look: RadioLook::default(), horizontal: false, divided: false, on_pick: Rc::new(on_pick) }
 }
 
 /// A `radio_group` drawn as `RadioLook::Segmented`.
@@ -77,13 +78,19 @@ impl RadioGroup {
         self.horizontal = true;
         self
     }
+
+    /// A hairline between the cells of a track in a frame (where the style picks solid); the well's cells have a gap.
+    pub fn divided(mut self) -> Self {
+        self.divided = true;
+        self
+    }
 }
 
 element!(RadioGroup, root, stateful);
 
 impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, options, current, look, horizontal, on_pick, root } = self;
+        let Self { id, options, current, look, horizontal, divided, on_pick, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id, options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
@@ -91,7 +98,10 @@ impl RenderOnce for RadioGroup {
             let picked = index == current;
             let item = match look {
                 RadioLook::Circles => circle(&option, picked, t),
-                RadioLook::Segmented => segment(&option, picked, t),
+                RadioLook::Segmented => {
+                    let line = divided && index > 0 && t.character.solid_pick;
+                    segment(&option, picked, t).when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1))
+                }
             };
             let item = control(item.id(option.clone()), Aria::RadioButton, option, cx).aria_toggled(picked.into());
             roving::pick_item(item, handle, index, &on_pick)

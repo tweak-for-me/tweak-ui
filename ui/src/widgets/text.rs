@@ -6,7 +6,10 @@ use gpui_kit::{
 
 use tweak_theme::Type;
 
-use crate::{Radius, Role, Text, Tokens, tokens};
+use crate::{Radius, Role, Text, Tokens, tokens, widgets::icon};
+
+/// A tag's glyph, in px.
+const GLYPH: f32 = 10.;
 
 /// `element` in `face`'s family and the fallbacks for the scripts it does not cover.
 pub(crate) fn typeset<E: Styled>(mut element: E, face: Type, t: &Tokens) -> E {
@@ -55,6 +58,26 @@ pub fn badge(content: impl Into<SharedString>, role: Role, cx: &App) -> Div {
     let t = tokens(cx);
     let tone = t.color.tone(role);
     text(Text::Tag, content, cx).flex_none().px(t.u(2.)).py(px(1.)).rounded(t.radius(Radius::Full)).bg(tone.soft).text_color(tone.ink)
+}
+
+/// A tag in a hairline frame in a role's color, a small glyph before the word when given: a state some value is in
+/// ("synced"), where a `badge`'s wash would read as a button.
+pub fn badge_outline(content: impl Into<SharedString>, role: Role, glyph: Option<&'static str>, cx: &App) -> Div {
+    let t = tokens(cx);
+    let tone = t.color.tone(role);
+    let word = text(Text::Tag, content, cx).text_color(tone.ink);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(t.u(1.))
+        .px(t.u(1.5))
+        .py(px(1.))
+        .rounded(t.radius(Radius::Sm))
+        .border_1()
+        .border_color(tone.edge)
+        .children(glyph.map(|path| icon(path, GLYPH, tone.ink)))
+        .child(word)
 }
 
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the

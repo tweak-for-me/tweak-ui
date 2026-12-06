@@ -1,15 +1,16 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
-use tweak_ui::widgets::segmented;
+use tweak_ui::widgets::{hint, segmented};
 
 use crate::stories::{page, section, setter, view};
 
 struct Segments {
     mode: usize,
     size: usize,
+    limit: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Segments { mode: 0, size: 1 })
+    view(cx, |_| Segments { mode: 0, size: 1, limit: 1 })
 }
 
 impl Render for Segments {
@@ -29,5 +30,22 @@ impl Render for Segments {
                 self.size,
                 setter(cx, |this: &mut Self, at| this.size = at),
             )))
+            .child(
+                section("DIVIDED", cx)
+                    .child(
+                        segmented(
+                            "limit",
+                            "Limit",
+                            ["500 MB", "1 GB", "2 GB", "5 GB", "None"],
+                            self.limit,
+                            setter(cx, |this: &mut Self, at| this.limit = at),
+                        )
+                        .divided(),
+                    )
+                    .child(hint(
+                        "A hairline between the cells where the style frames its track (a solid pick); a well keeps its gaps.",
+                        cx,
+                    )),
+            )
     }
 }

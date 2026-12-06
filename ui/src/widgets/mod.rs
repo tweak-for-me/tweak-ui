@@ -46,7 +46,7 @@ pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, dim};
 pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast};
-pub use feedback::{Callout, Progress, callout, progress};
+pub use feedback::{Callout, Progress, Shade, callout, progress, spinner};
 pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,
     number_input, radio_group, segmented, swatch, switch, text_field, textarea,
@@ -58,6 +58,6 @@ pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, rule, well};
-pub use text::{badge, eyebrow, figure, hint, markdown, name, styled, text, title};
+pub use text::{badge, badge_outline, eyebrow, figure, hint, markdown, name, styled, text, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, Toasts, note, toast};

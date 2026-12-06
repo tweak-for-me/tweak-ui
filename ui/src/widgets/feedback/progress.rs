@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px, relative};
+use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, Window, div, pattern_slash, prelude::*, px, relative};
 
 use crate::{
     Role,
@@ -11,15 +11,47 @@ use crate::{
 };
 
 const HEIGHT: f32 = 6.;
+const THIN: f32 = 4.;
+/// A hatched fill's stripes: their width and where the next begins.
+const STRIPE: (f32, f32) = (3., 6.);
 /// The waiting segment's width, as a share of the track, and how long it takes to cross.
 const WAITING: f32 = 0.4;
 const CROSSING: Duration = Duration::from_millis(1400);
 
+/// What a part of a bar, or a legend's mark for it, is filled with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shade {
+    Solid(Hsla),
+    /// Diagonal stripes of the color on the track: what is the user's own, apart from what the app keeps.
+    Hatched(Hsla),
+}
+
+impl From<Hsla> for Shade {
+    fn from(color: Hsla) -> Self {
+        Self::Solid(color)
+    }
+}
+
+impl Shade {
+    /// `cell` filled with it.
+    fn fill(self, cell: Div) -> Div {
+        match self {
+            Self::Solid(color) => cell.bg(color),
+            Self::Hatched(color) => cell.bg(pattern_slash(color, STRIPE.0, STRIPE.1)),
+        }
+    }
+
+    /// A legend's mark: a `side` px square of it.
+    pub fn square(self, side: f32) -> Div {
+        self.fill(div().size(px(side)).flex_none())
+    }
+}
+
 /// What the bar shows.
 enum Bar {
     Value(f32),
-    /// Shares of the whole, each in its own color.
-    Parts(Vec<(f32, Hsla)>),
+    /// Shares of the whole, each in its own shade.
+    Parts(Vec<(f32, Shade)>),
     Waiting,
 }
 
@@ -30,13 +62,14 @@ pub struct Progress {
     id: ElementId,
     bar: Bar,
     role: Role,
+    thin: bool,
     root: Stateful<Div>,
 }
 
 pub fn progress(id: impl Into<ElementId>, name: impl Into<SharedString>, value: f32) -> Progress {
     let id = id.into();
     let root = div().id(id.clone()).role(Aria::ProgressIndicator).aria_label(name);
-    Progress { root, id, bar: Bar::Value(value.clamp(0., 1.)), role: Role::Accent }
+    Progress { root, id, bar: Bar::Value(value.clamp(0., 1.)), role: Role::Accent, thin: false }
 }
 
 impl Progress {
@@ -46,16 +79,22 @@ impl Progress {
         self
     }
 
-    /// The bar is a whole in parts, each a share of it in its own color, in order (a storage bar's kinds); what the
-    /// shares leave over is the track. Shares past the whole are cut.
-    pub fn parts(mut self, parts: impl IntoIterator<Item = (f32, Hsla)>) -> Self {
+    /// A thinner track (4 px, not 6): a bar that sits under a line of text, in a row.
+    pub fn thin(mut self) -> Self {
+        self.thin = true;
+        self
+    }
+
+    /// The bar is a whole in parts, each a share of it in its own shade (a color, or `Shade::Hatched`), in order (a
+    /// storage bar's kinds); what the shares leave over is the track. Shares past the whole are cut.
+    pub fn parts(mut self, parts: impl IntoIterator<Item = (f32, impl Into<Shade>)>) -> Self {
         let mut left = 1.;
         let parts = parts
             .into_iter()
-            .map(|(share, color)| {
+            .map(|(share, shade)| {
                 let share = share.clamp(0., left);
                 left -= share;
-                (share, color)
+                (share, shade.into())
             })
             .collect();
         self.bar = Bar::Parts(parts);
@@ -79,19 +118,20 @@ fn sweep(at: f32) -> f32 {
 
 impl RenderOnce for Progress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, bar, role, root } = self;
+        let Self { id, bar, role, thin, root } = self;
         let (root, style) = bare(root);
         let at = matches!(bar, Bar::Waiting).then(|| cycle((id.clone(), "wait"), CROSSING, window, cx)).flatten();
         let c = tokens(cx).color;
-        let pill = px(HEIGHT / 2.);
-        let track = root.aria_min_numeric_value(0.).aria_max_numeric_value(1.).h(px(HEIGHT)).w_full().rounded(pill).bg(c.stroke_2);
+        let height = if thin { THIN } else { HEIGHT };
+        let pill = px(height / 2.);
+        let track = root.aria_min_numeric_value(0.).aria_max_numeric_value(1.).h(px(height)).w_full().rounded(pill).bg(c.stroke_2);
         let track = match bar {
             Bar::Value(value) => {
                 track.aria_numeric_value(f64::from(value)).child(div().h_full().w(relative(value)).rounded(pill).bg(c.tone(role).base))
             }
             Bar::Parts(parts) => {
                 let whole = parts.iter().map(|(share, _)| share).sum::<f32>();
-                let fills = parts.into_iter().map(|(share, color)| div().h_full().w(relative(share)).bg(color));
+                let fills = parts.into_iter().map(|(share, shade)| shade.fill(div().h_full().w(relative(share))));
                 track.aria_numeric_value(f64::from(whole)).overflow_hidden().flex().children(fills)
             }
             Bar::Waiting => {
@@ -115,6 +155,14 @@ mod tests {
         let Bar::Parts(parts) = progress("p", "Storage", 0.).parts([(0.7, any), (0.6, any), (0.3, any)]).bar else { panic!("parts") };
         let shares: Vec<f32> = parts.iter().map(|(share, _)| *share).collect();
         assert!((shares[0] - 0.7).abs() < 1e-6 && (shares[1] - 0.3).abs() < 1e-6 && shares[2].abs() < 1e-6, "{shares:?}");
+    }
+
+    #[test]
+    fn a_color_is_a_solid_shade_and_a_hatched_part_keeps_its_own() {
+        let any = Hsla::default();
+        assert_eq!(Shade::from(any), Shade::Solid(any));
+        let Bar::Parts(parts) = progress("p", "Storage", 0.).parts([(0.5, Shade::Hatched(any))]).bar else { panic!("parts") };
+        assert_eq!(parts[0].1, Shade::Hatched(any));
     }
 
     #[test]
