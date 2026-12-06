@@ -8,7 +8,7 @@ use super::{
     control::control,
     text::styled,
 };
-use crate::{Radius, Role, Text, tokens};
+use crate::{Radius, Role, Text, Tokens, tokens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
@@ -41,6 +41,40 @@ pub fn button(
     pressable(id, text.clone(), variant, role, size, cx).child(text)
 }
 
+/// A `button` with the icon at `glyph` before its caption, drawn in the caption's color at rest and under the pointer.
+pub fn button_with_icon(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    glyph: &'static str,
+    variant: Variant,
+    role: Role,
+    size: Size,
+    cx: &App,
+) -> Stateful<Div> {
+    const GROUP: &str = "button-icon";
+    let t = tokens(cx);
+    let (rest, lit) = inks(t, variant, role);
+    let side = (f32::from(t.text(t.character.controls[size as usize].text)) * 1.3).round();
+    let text = text.into();
+    pressable(id, text.clone(), variant, role, size, cx)
+        .group(GROUP)
+        .child(icon(glyph, side, rest).group_hover(GROUP, move |style| style.text_color(lit)))
+        .child(text)
+}
+
+/// A face's caption color at rest and under the pointer.
+fn inks(t: &Tokens, variant: Variant, role: Role) -> (Hsla, Hsla) {
+    let (c, tone) = (&t.color, t.color.tone(role));
+    let neutral = role == Role::Neutral;
+    match variant {
+        Variant::Solid => (tone.fg, tone.fg),
+        Variant::Soft => (tone.ink, tone.ink),
+        Variant::Outline | Variant::Link | Variant::Ghost if neutral => (c.text_2, c.text_1),
+        Variant::Ghost if role != Role::Danger => (tone.ink, c.text_1),
+        Variant::Outline | Variant::Link | Variant::Ghost => (tone.ink, tone.ink),
+    }
+}
+
 /// A `pressable`'s caption cut where it does not fit, as `button` draws its text at `size`.
 pub fn caption(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Size, cx: &App) -> Clipped {
     let t = tokens(cx);
@@ -66,14 +100,13 @@ pub fn pressable(
     let t = tokens(cx);
     let c = &t.color;
     let tone = c.tone(role);
-    let neutral = role == Role::Neutral;
     let sizing = t.character.controls[size as usize];
+    let (rest, lit) = inks(t, variant, role);
     let ring = |color| BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset();
     let base = |text| styled(div(), text, t).id(id).flex().flex_none().items_center().justify_center().cursor_pointer();
     // A link reads as the text around it; a button has a face of its size.
     if variant == Variant::Link {
-        let (text, lit) = if neutral { (c.text_2, c.text_1) } else { (tone.ink, tone.ink) };
-        let link = base(Text::Body).text_color(text).hover(move |style| style.text_color(lit).underline());
+        let link = base(Text::Body).text_color(rest).hover(move |style| style.text_color(lit).underline());
         return control(link, Aria::Button, name, cx);
     }
     let base = base(Text::Label)
@@ -83,16 +116,15 @@ pub fn pressable(
         .rounded(t.radius(Radius::Base))
         .text_size(t.text(sizing.text));
     let face = match variant {
-        Variant::Solid => base.bg(tone.base).text_color(tone.fg).hover(move |style| style.bg(tone.hover)),
-        Variant::Soft => base.bg(tone.soft).text_color(tone.ink).hover(move |style| style.bg(tone.soft_hover)),
+        Variant::Solid => base.bg(tone.base).text_color(rest).hover(move |style| style.bg(tone.hover)),
+        Variant::Soft => base.bg(tone.soft).text_color(rest).hover(move |style| style.bg(tone.soft_hover)),
         Variant::Outline => {
-            let text = if neutral { c.text_2 } else { tone.ink };
-            let (hover, text_hover) = (c.hover, if neutral { c.text_1 } else { tone.ink });
-            base.text_color(text).shadow(vec![ring(tone.edge)]).hover(move |style| style.bg(hover).text_color(text_hover))
+            let hover = c.hover;
+            base.text_color(rest).shadow(vec![ring(tone.edge)]).hover(move |style| style.bg(hover).text_color(lit))
         }
         Variant::Ghost => {
-            let (hover, text_1) = if role == Role::Danger { (tone.soft, tone.ink) } else { (c.hover, c.text_1) };
-            base.text_color(if neutral { c.text_2 } else { tone.ink }).hover(move |style| style.bg(hover).text_color(text_1))
+            let hover = if role == Role::Danger { tone.soft } else { c.hover };
+            base.text_color(rest).hover(move |style| style.bg(hover).text_color(lit))
         }
         Variant::Link => unreachable!("a link has no face"),
     };
@@ -147,7 +179,19 @@ pub fn icon_button(id: impl Into<ElementId>, name: impl Into<SharedString>, glyp
 mod tests {
     use gpui_kit::{AssetSource, assets::Assets};
 
-    use super::glyph;
+    use super::{Variant, glyph, inks};
+    use crate::{Role, testing::app, tokens};
+
+    #[test]
+    fn an_icon_follows_its_captions_color() {
+        let cx = app();
+        cx.update(|cx| {
+            let (t, c) = (tokens(cx), &tokens(cx).color);
+            assert_eq!(inks(t, Variant::Ghost, Role::Neutral), (c.text_2, c.text_1));
+            assert_eq!(inks(t, Variant::Solid, Role::Accent), (c.accent.fg, c.accent.fg));
+            assert_eq!(inks(t, Variant::Ghost, Role::Danger), (c.tone(Role::Danger).ink, c.tone(Role::Danger).ink));
+        });
+    }
 
     #[test]
     fn every_glyph_a_control_draws_is_in_the_stock_assets() {

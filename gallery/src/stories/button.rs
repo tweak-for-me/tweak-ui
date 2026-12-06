@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use tweak_ui::{
     Role,
-    widgets::{Press, Size, Variant, badge, button, keycap, toggle},
+    widgets::{Press, Size, Variant, badge, button, button_with_icon, keycap, toggle},
 };
 
 use super::{page, row, section, view};
@@ -35,6 +35,9 @@ impl Render for Buttons {
             .child(section("SIZES", cx).child(row(cx).children(
                 sizes.iter().enumerate().map(|(at, &(size, name))| button(("size", at), name, Variant::Solid, Role::Accent, size, cx)),
             )))
+            .child(section("WITH AN ICON", cx).child(row(cx).children(variants.iter().take(4).enumerate().map(
+                |(at, &(variant, name))| button_with_icon(("icon", at), name, "icons/plus.svg", variant, Role::Neutral, Size::Md, cx),
+            ))))
             .child(section("UNAVAILABLE", cx).child(row(cx).children(variants.iter().enumerate().map(|(at, &(variant, name))| {
                 button(("off", at), name, variant, Role::Neutral, Size::Md, cx).on_press_unless(true, |_, _, _| {})
             }))))
