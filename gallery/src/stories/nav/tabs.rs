@@ -8,14 +8,16 @@ use crate::stories::{page, section, setter, view};
 
 const PAGES: [&str; 3] = ["General", "Shortcuts", "About"];
 const SECTIONS: [&str; 4] = ["Appearance", "Language", "Updates", "About"];
+const MANY: [&str; 9] = ["Appearance", "Overlay", "Hotkeys", "Sounds", "App", "Resources", "Sync", "Plugins", "About"];
 
 struct Pages {
     top: usize,
     rail: usize,
+    many: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Pages { top: 0, rail: 0 })
+    view(cx, |_| Pages { top: 0, rail: 0, many: 0 })
 }
 
 fn tool(id: &'static str, name: &'static str, cx: &App) -> impl IntoElement {
@@ -33,6 +35,18 @@ impl Render for Pages {
                 section("TABS", cx).child(tabs("pages", "Pages", PAGES, self.top, setter(cx, |this: &mut Self, at| this.top = at))).child(
                     hint(format!("The {} page: the panel is the caller's, by the current index.", PAGES[self.top].to_lowercase()), cx),
                 ),
+            )
+            .child(
+                section("COMPACT", cx)
+                    .child(
+                        tabs("many", "Settings", MANY, self.many, setter(cx, |this: &mut Self, at| this.many = at))
+                            .compact()
+                            .w(px(360.)),
+                    )
+                    .child(hint(
+                        "`compact` for a dense dialog: the tag's face. Wider than its box, the strip scrolls; a new pick brings its tab into view.",
+                        cx,
+                    )),
             )
             .child(
                 section("TOOLBAR", cx)

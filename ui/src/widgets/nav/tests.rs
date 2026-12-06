@@ -10,7 +10,7 @@ use gpui_kit::{Bounds, Context, FocusHandle, IntoElement, Pixels, Render, Window
 use super::{separator, tabs, toolbar};
 use crate::{
     Role,
-    testing::{app, press, window_of},
+    testing::{app, draw, press, window_of},
     widgets::{Press, Size, Variant, button, navigable},
 };
 
@@ -123,6 +123,58 @@ fn filling_tabs_share_the_strip_each_centered_in_its_half() {
     let (first, second) = (badges[0].get(), badges[1].get());
     assert!(first.right() < px(150.) && first.left() > px(50.), "the first half's middle: {first:?}");
     assert!(second.left() > px(200.) && second.right() < px(300.), "the second half's middle: {second:?}");
+}
+
+/// Six compact tabs in a 150 px strip, the last one's badge bounds kept.
+struct Narrow {
+    root: FocusHandle,
+    picked: Rc<Cell<usize>>,
+    last: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl Render for Narrow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (picked, this, seen) = (self.picked.clone(), cx.weak_entity(), self.last.clone());
+        let badge = div().id("last").size(px(6.)).on_prepaint(move |bounds, _, _| seen.set(bounds));
+        let strip =
+            tabs("narrow", "Pages", ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"], self.picked.get(), move |at, _, cx| {
+                picked.set(at);
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .compact()
+            .w(px(150.))
+            .badge(5, "last", badge);
+        navigable(div().size_full()).track_focus(&self.root).child(strip)
+    }
+}
+
+#[test]
+fn a_strip_wider_than_its_box_scrolls_to_the_tab_the_arrows_pick() {
+    let mut cx = app();
+    let (picked, last) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(Bounds::default())));
+    let window = window_of(&mut cx, {
+        let (picked, last) = (picked.clone(), last.clone());
+        move |root| Narrow { root, picked, last }
+    });
+    draw(&mut cx, window);
+    assert!(last.get().left() > px(150.), "the last tab starts out of the strip: {:?}", last.get());
+    press(&mut cx, window, "tab end");
+    assert_eq!(picked.get(), 5);
+    assert!(last.get().right() <= px(150.), "and is brought into it once picked: {:?}", last.get());
+}
+
+#[test]
+fn a_strip_that_opens_on_a_far_tab_shows_it_with_no_focus_moved() {
+    let mut cx = app();
+    let (picked, last) = (Rc::new(Cell::new(5)), Rc::new(Cell::new(Bounds::default())));
+    let window = window_of(&mut cx, {
+        let (picked, last) = (picked.clone(), last.clone());
+        move |root| Narrow { root, picked, last }
+    });
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    let seen = last.get();
+    assert!(seen.left() >= px(0.) && seen.right() <= px(150.), "the picked last tab is in the strip: {seen:?}");
 }
 
 /// A toolbar of three buttons that log their names, and a fourth one outside it.

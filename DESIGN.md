@@ -163,7 +163,9 @@ sends commands back, nothing else.
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
    a pointer and a stronger border under it); `grid(step, color)` fills a `relative` box with the stage's grid.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left), a tab ending
-   with a badge whose text assistive tech reads as the tab's description.
+   with a badge whose text assistive tech reads as the tab's description. `.compact()` is the dense strip (the tag's face); a strip
+   along the top wider than its box scrolls (wheel or touch; `fill` never does), brought to the picked tab when it first
+   shows and when the pick changes, the hairline staying put.
 3. Components: `#[derive(IntoElement)]` structs with `RenderOnce` once a control keeps state between frames under its
    id: a segmented pick and a list (their items' focus handles), a slider (its drag and the steps sent ahead of a
    frame), a select (its trigger's focus).

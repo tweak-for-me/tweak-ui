@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{AnyElement, App, Div, ElementId, Orientation, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, Orientation, Role as Aria, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px,
+};
 
 use crate::{
     Text, tokens,
@@ -16,7 +18,9 @@ use crate::{
 
 /// The strip of a tab set, one tab shown at a time: one tab stop, at the current tab; the arrows, Home and End pick.
 /// A tab's label is its identity. The panel is the caller's, drawn by the current index. A strip runs along the top, or
-/// down the side as a rail (`vertical`); a tab may carry a badge. Along the top, `fill` shares the strip's width.
+/// down the side as a rail (`vertical`); a tab may carry a badge. Along the top, `fill` shares the strip's width, and a
+/// strip wider than its box scrolls (wheel or touch), brought to the picked tab when it first shows and when the pick
+/// changes, and left where it was dragged otherwise. `compact` is the dense strip of a dialog.
 #[derive(IntoElement)]
 pub struct Tabs {
     id: ElementId,
@@ -25,6 +29,7 @@ pub struct Tabs {
     on_pick: Handler<usize>,
     vertical: bool,
     fill: bool,
+    compact: bool,
     badges: Vec<(usize, SharedString, AnyElement)>,
     root: Stateful<Div>,
 }
@@ -46,6 +51,7 @@ pub fn tabs(
         on_pick: Rc::new(on_pick),
         vertical: false,
         fill: false,
+        compact: false,
         badges: Vec::new(),
     }
 }
@@ -64,6 +70,13 @@ impl Tabs {
         self
     }
 
+    /// The strip of a dense dialog: the tabs in the tag's face, which is smaller and plainer than the label's, closer
+    /// together so more fit a row, and a little taller.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
     /// `badge`, a count or a mark, at the end of tab `at`; `description` is what it says to assistive tech.
     pub fn badge(mut self, at: usize, description: impl Into<SharedString>, badge: impl IntoElement) -> Self {
         self.badges.push((at, description.into(), badge.into_any_element()));
@@ -75,7 +88,7 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, labels, current, on_pick, vertical, fill, badges, root } = self;
+        let Self { id, labels, current, on_pick, vertical, fill, compact, badges, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id.clone(), labels.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let mut by_tab = if badges.is_empty() {
@@ -95,17 +108,19 @@ impl RenderOnce for Tabs {
         let t = tokens(cx);
         let c = t.color;
         let sizing = t.character.controls[Size::Md as usize];
+        // A strip of words, not a row of buttons: a few pixels more than a control's height, which follows the style.
+        let (role, pad, height) = if compact { (Text::Tag, 2.5, sizing.height + 10.) } else { (Text::Label, 3., sizing.height) };
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
             let picked = index == current;
             let badge = by_tab.get_mut(index).and_then(Option::take);
-            let tab = styled(div(), Text::Label, t)
+            let tab = styled(div(), role, t)
                 .id(label.clone())
                 .flex()
                 .items_center()
                 .gap(t.u(2.))
-                .h(px(sizing.height))
-                .px(t.u(3.))
-                .text_size(t.text(sizing.text))
+                .h(px(height))
+                .px(t.u(pad))
+                .when(!compact, |tab| tab.text_size(t.text(sizing.text)))
                 .cursor_pointer()
                 .border_color(if picked { c.accent.base } else { c.accent.base.opacity(0.) })
                 .text_color(if picked { c.text_1 } else { c.text_2 })
@@ -128,13 +143,39 @@ impl RenderOnce for Tabs {
             };
             roving::pick_item(tab, handle, index, &on_pick)
         });
+        // Made before the scroll state takes the context the theme is read from.
+        let tabs: Vec<_> = tabs.collect();
         // The hairline is the first child, so the picked tab's mark paints over it: a border would paint after them.
         let hairline = div().absolute().bg(c.stroke_1);
-        let (hairline, strip) = match vertical {
-            true => (hairline.top_0().bottom_0().left_0().w(px(1.)), root.relative().flex().flex_col().gap(t.u(1.))),
-            false => (hairline.left_0().right_0().bottom_0().h(px(1.)), root.relative().flex().gap(t.u(1.))),
+        if vertical {
+            let strip = root.relative().flex().flex_col().gap(t.u(1.)).child(hairline.top_0().bottom_0().left_0().w(px(1.)));
+            return roving::pick_keys(strip.refine_style(&style).children(tabs), handles, on_pick);
+        }
+        // The hairline stays put while the tabs scroll under it.
+        let gap = t.u(1.);
+        let scroller = div().id((id.clone(), "scroll")).flex().flex_1().min_w_0().gap(gap);
+        // A filled strip shares its width and never scrolls, however narrow.
+        let scroller = match fill {
+            true => scroller,
+            false => {
+                let handle = scroll_to(&id, current, window, cx);
+                scroller.overflow_x_scroll().track_scroll(&handle)
+            }
         };
-        let strip = strip.child(hairline).refine_style(&style);
-        roving::pick_keys(strip.children(tabs), handles, on_pick)
+        let strip = root.relative().flex().child(hairline.left_0().right_0().bottom_0().h(px(1.))).child(scroller.children(tabs));
+        roving::pick_keys(strip.refine_style(&style), handles, on_pick)
     }
+}
+
+/// The scroll handle of strip `id`, asked to reveal tab `current` the first time and whenever the pick changes: a drag
+/// away from an unchanged pick is left alone.
+fn scroll_to(id: &ElementId, current: usize, window: &mut Window, cx: &mut App) -> ScrollHandle {
+    let state = window.use_keyed_state((id.clone(), "scroll"), cx, |_, _| (ScrollHandle::new(), usize::MAX));
+    state.update(cx, |(handle, seen), _| {
+        if *seen != current {
+            *seen = current;
+            handle.scroll_to_item(current);
+        }
+        handle.clone()
+    })
 }
