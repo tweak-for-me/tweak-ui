@@ -16,8 +16,11 @@ pub const VERSION: u64 = 1;
 /// What a file that names no preset, or an unknown one, extends.
 const BASE: (&str, &str) = ("hud", include_str!("../presets/hud.json"));
 
-/// Built-in looks by name, each a patch over the defaults.
-pub const PRESETS: [(&str, &str); 2] = [("web", "{}"), BASE];
+/// The default look with its names in sentence case, the body at 14.8, a black page and an emerald accent.
+const OLED: (&str, &str) = ("oled", include_str!("../presets/oled.json"));
+
+/// Built-in looks by name, each a patch over the defaults, in the order a picker shows them.
+pub const PRESETS: [(&str, &str); 3] = [BASE, OLED, ("web", "{}")];
 
 /// A JSON object; anything else is no patch.
 pub fn parse(json: &str) -> Option<Patch> {
@@ -141,7 +144,7 @@ pub fn edit(current: &mut Knobs, next: &Knobs) -> Patch {
     }
     check!(
         accent, mode, contrast, ground, lift, tint, surface, veil, frost, lens, pop_veil, pop_frost, pop_lift, density, radius, text, font,
-        mono, fallbacks, style, stage, media, blur, dim, fps, nose, motion,
+        mono, fallbacks, style, caps, stage, media, blur, dim, fps, nose, motion,
     );
     delta
 }
@@ -200,7 +203,7 @@ mod tests {
     use crate::{
         accent::Accent,
         color::Oklch,
-        knobs::{Choices, Density, Mode, Motion, Stage, Style, Surface},
+        knobs::{Caps, Choices, Density, Mode, Motion, Stage, Style, Surface},
     };
 
     fn knobs(json: &str) -> Knobs {
@@ -210,10 +213,26 @@ mod tests {
     #[test]
     fn every_preset_is_whole_knobs() {
         for (name, json) in PRESETS {
-            serde_json::from_str::<Knobs>(json).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut patch = parse(json).unwrap_or_else(|| panic!("{name}: not a patch"));
+            let overrides = patch.remove("overrides");
+            serde_json::from_value::<Knobs>(Value::Object(patch)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            if let Some(overrides) = overrides {
+                serde_json::from_value::<Overrides>(overrides).unwrap_or_else(|error| panic!("{name}'s overrides: {error}"));
+            }
         }
         let hud = read(&[&extending("hud")]).0;
         assert_eq!((hud.style, hud.radius, &*hud.font), (Style::Hud, 0., "Chakra Petch"));
+    }
+
+    #[test]
+    fn the_oled_preset_is_the_default_with_plain_names_a_larger_body_an_emerald_accent_and_a_black_page() {
+        let (oled, overrides) = read(&[&extending("oled")]);
+        let (hud, none) = read(&[&extending("hud")]);
+        assert_eq!((oled.style, oled.caps, oled.text), (Style::Hud, Caps::Captions, 14.8));
+        assert_eq!(oled.accent, crate::accent::Accent::Set(Oklch::from_hex(0x34D399)));
+        assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ..oled }, hud, "the rest follows the default");
+        assert_eq!((hud.caps, none.page), (Caps::All, None), "and the default is as it was");
+        assert_eq!(overrides.page, Some(Oklch::from_hex(0x000000)));
     }
 
     #[test]

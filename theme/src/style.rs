@@ -1,6 +1,6 @@
 //! The widgets' character: `style` resolved to the text roles, control sizes and shapes each widget reads.
 
-use crate::knobs::Style;
+use crate::knobs::{Caps, Style};
 
 /// A text role; every text a widget or a screen draws is one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +17,8 @@ pub enum Text {
     Body,
     /// What a row leads with: an item's name, a menu's or a list's option, a select's value.
     Name,
+    /// A group's title in a page's own list, a mods' category: a `Heading` unless the style sets it apart.
+    Group,
     /// A button's caption; its size follows the button's.
     Label,
     /// A section's title.
@@ -64,6 +66,7 @@ pub struct Types {
     pub hint: Type,
     pub body: Type,
     pub name: Type,
+    pub group: Type,
     pub label: Type,
     pub heading: Type,
     pub lead: Type,
@@ -113,6 +116,7 @@ const SOFT: Character = Character {
         hint: face(12.5, 400., false, false, 0., 1.45),
         body: face(15., 400., false, false, 0., 1.5),
         name: face(13.5, 500., false, false, 0., 1.3),
+        group: face(15., 600., false, false, -0.01, 1.3),
         label: face(13., 500., false, false, 0., 1.3),
         heading: face(15., 600., false, false, -0.01, 1.3),
         lead: face(17., 600., false, false, -0.01, 1.25),
@@ -142,6 +146,7 @@ const HUD: Character = Character {
         hint: face(11., 400., true, false, 0., 1.45),
         body: face(14., 400., false, false, 0., 1.5),
         name: face(14., 600., false, true, 0., 1.3),
+        group: face(13., 700., false, true, 0.16, 1.3),
         label: face(12.5, 700., false, true, 0.14, 1.3),
         heading: face(13., 700., false, true, 0.16, 1.3),
         lead: face(16., 700., false, true, 0.1, 1.25),
@@ -160,11 +165,28 @@ const HUD: Character = Character {
     tour_ring: true,
 };
 
+/// The `hud` preset's with only its captions in capitals: names bold in sentence case, hints in the text face; a page's
+/// own lists' group titles (`Group`) keep theirs.
+const HUD_PLAIN: Character = Character {
+    types: Types {
+        eyebrow: face(10., 700., true, true, 0.08, 1.3),
+        tag: face(10., 700., true, true, 0.06, 1.3),
+        hint: face(11.5, 400., false, false, 0., 1.45),
+        name: face(13., 600., false, false, 0., 1.3),
+        label: face(10.5, 700., true, true, 0.06, 1.3),
+        heading: face(13., 700., false, false, 0., 1.3),
+        ..HUD.types
+    },
+    ..HUD
+};
+
 impl Character {
-    pub fn of(style: Style) -> Self {
-        match style {
-            Style::Soft => SOFT,
-            Style::Hud => HUD,
+    /// `caps` matters to the HUD only: the web's style has no capitals to take away.
+    pub fn of(style: Style, caps: Caps) -> Self {
+        match (style, caps) {
+            (Style::Soft, _) => SOFT,
+            (Style::Hud, Caps::All) => HUD,
+            (Style::Hud, Caps::Captions) => HUD_PLAIN,
         }
     }
 
@@ -178,6 +200,7 @@ impl Character {
             Text::Hint => t.hint,
             Text::Body => t.body,
             Text::Name => t.name,
+            Text::Group => t.group,
             Text::Label => t.label,
             Text::Heading => t.heading,
             Text::Lead => t.lead,
@@ -196,12 +219,22 @@ mod tests {
 
     #[test]
     fn code_is_mono_and_lowercase_in_every_style_and_the_steps_grow_in_order() {
-        for style in [Style::Soft, Style::Hud] {
-            let character = Character::of(style);
+        for (style, caps) in [(Style::Soft, Caps::All), (Style::Hud, Caps::All), (Style::Hud, Caps::Captions)] {
+            let character = Character::of(style, caps);
             let code = character.of_text(Text::Code);
-            assert!(code.mono && !code.caps, "{style:?}");
+            assert!(code.mono && !code.caps, "{style:?} {caps:?}");
             let sizes = [Text::Heading, Text::Lead, Text::Title, Text::Headline, Text::Display].map(|role| character.of_text(role).size);
-            assert!(sizes.is_sorted_by(|a, b| a < b), "{style:?}: {sizes:?}");
+            assert!(sizes.is_sorted_by(|a, b| a < b), "{style:?} {caps:?}: {sizes:?}");
         }
+    }
+
+    #[test]
+    fn plain_caps_set_names_apart_from_the_lists_and_leave_the_default_as_it_was() {
+        let (all, plain) = (Character::of(Style::Hud, Caps::All), Character::of(Style::Hud, Caps::Captions));
+        assert_eq!(all.types.group, all.types.heading, "the default's group titles are its headings");
+        assert!(all.types.name.caps && !plain.types.name.caps);
+        assert_eq!(plain.types.group, all.types.group, "a category keeps its capitals");
+        assert!(plain.types.label.caps && plain.types.eyebrow.caps && plain.types.tag.caps);
+        assert_eq!(Character::of(Style::Soft, Caps::Captions), Character::of(Style::Soft, Caps::All));
     }
 }

@@ -88,6 +88,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 | `font`, `mono` | families (`system-ui` the platform's) | done |
 | `fallbacks` | families tried in order for a glyph `font` and `mono` lack, one per script they do not cover (Cyrillic, han); `hud` has `Exo 2`, `Microsoft YaHei UI` | new |
 | `style` | `soft` (the web), `hud` (square, capitals): the widgets' character | done |
+| `caps` | `all`, `captions`: a `hud` with only its captions in capitals sets names bold in sentence case; a page's own list's group titles (`Text::Group`) keep them | new |
 | `motion` | `none`, `reduced`, `full`: what moves (see Motion) | new |
 | `nose` | `true`, `false`: a pop points at its target with a nose (see Noses) | done |
 

@@ -132,7 +132,7 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         },
         bar: Face { fill: surf, stroke: palette.stroke_1, shadows: vec![], backdrop: chrome },
     };
-    let character = Character::of(knobs.style);
+    let character = Character::of(knobs.style, knobs.caps);
     let metrics =
         Metrics { unit: knobs.density.unit(), text: knobs.text, body: character.body, radius: knobs.radius, pills: character.pills };
     Theme {

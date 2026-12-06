@@ -45,6 +45,8 @@ pub struct Knobs {
     /// a renderer shapes a run with the one face it is given, so without them the platform picks.
     pub fallbacks: Vec<Arc<str>>,
     pub style: Style,
+    /// What a HUD sets in capitals: all its text, or only its captions (buttons, tabs, tags, eyebrows) and not the names.
+    pub caps: Caps,
     pub stage: Stage,
     /// The file an `image` or `video` stage shows.
     pub media: Option<Arc<str>>,
@@ -82,6 +84,7 @@ impl Default for Knobs {
             mono: "JetBrains Mono".into(),
             fallbacks: Vec::new(),
             style: Style::Soft,
+            caps: Caps::All,
             stage: Stage::Clean,
             media: None,
             blur: 24.,
@@ -145,6 +148,7 @@ choices!(Mode { Dark => "Dark", Light => "Light" });
 choices!(Surface { Flat => "Flat", Subtle => "Subtle", Glass => "Glass" });
 choices!(Density { Compact => "Compact", Comfortable => "Comfy", Spacious => "Spacious" });
 choices!(Style { Soft => "Soft", Hud => "HUD" });
+choices!(Caps { All => "All", Captions => "Captions" });
 choices!(Motion { None => "None", Reduced => "Reduced", Full => "Full" });
 choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video" });
 

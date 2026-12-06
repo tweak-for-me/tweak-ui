@@ -8,7 +8,7 @@ use super::{page, section, view};
 
 const NOTES: &str = "# What is new\n\nA **soft** theme, and `Code` in its own role. See [the notes](https://example.com).\n\n## Fixed\n\n- Toasts wait while the pointer is on them\n- Dialogs scroll their body\n\n> A quote sits apart from the text.\n\n```\nlet tip = tip(\"A cut text\");\n```";
 
-const ROLES: [Text; 15] = [
+const ROLES: [Text; 16] = [
     Text::Eyebrow,
     Text::Meta,
     Text::Tag,
@@ -16,6 +16,7 @@ const ROLES: [Text; 15] = [
     Text::Hint,
     Text::Body,
     Text::Name,
+    Text::Group,
     Text::Label,
     Text::Heading,
     Text::Lead,
