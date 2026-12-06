@@ -41,11 +41,13 @@ pub fn paint(window: &mut Window, bounds: Bounds<Pixels>, surface: Surface) {
 /// goes to `ready` first. A file that fails midway stops on its last frame.
 pub fn decode(path: &Path, _: Device, frames: Sink, ready: Sender<Result<Vec<[u8; 3]>, String>>) {
     let Some(path) = path.to_str() else { return drop(ready.send(Err("not a UTF-8 path".into()))) };
+    // SAFETY: a file URL and no options.
     let asset = unsafe { AVURLAsset::URLAssetWithURL_options(&NSURL::fileURLWithPath(&NSString::from_str(path)), None) };
-    // The async loader takes a block; this thread may wait.
-    #[allow(deprecated)]
+    #[expect(deprecated, reason = "the async loader takes a block; this thread may wait")]
+    // SAFETY: AVFoundation's own media type, on a live asset.
     let track = unsafe { AVMediaTypeVideo.and_then(|kind| asset.tracksWithMediaType(kind).firstObject()) };
     let Some(track) = track else { return drop(ready.send(Err("no video track".into()))) };
+    // SAFETY: a live track.
     let step = Duration::from_secs_f32(1. / unsafe { track.nominalFrameRate() }.max(1.));
     // Metal's surface path draws only full range; IOSurface backing lets it map the planes.
     let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
@@ -58,17 +60,25 @@ pub fn decode(path: &Path, _: Device, frames: Sink, ready: Sender<Result<Vec<[u8
     // A reader cannot seek: each loop is a new one.
     loop {
         let last = autoreleasepool(|_| {
-            let output = unsafe { AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(&track, Some(&settings)) };
-            unsafe { output.setAlwaysCopiesSampleData(false) };
-            let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(&asset) }.ok()?;
-            unsafe { reader.addOutput(&output) };
+            // SAFETY: the asset's own track, settings of the documented keys; the output joins a reader not yet started.
+            let (output, reader) = unsafe {
+                let output = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(&track, Some(&settings));
+                output.setAlwaysCopiesSampleData(false);
+                let reader = AVAssetReader::assetReaderWithAsset_error(&asset).ok()?;
+                reader.addOutput(&output);
+                (output, reader)
+            };
+            // SAFETY: a live reader with its output.
             if !unsafe { reader.startReading() } {
                 return None;
             }
             let mut last = None;
+            // SAFETY: the started reader's output, read on this thread only.
             while let Some(sample) = unsafe { output.copyNextSampleBuffer() } {
-                let Some(buffer) = (unsafe { sample.image_buffer() }) else { continue };
-                let at = start + Duration::from_secs_f64(unsafe { sample.presentation_time_stamp().seconds() }.max(0.));
+                // SAFETY: a live sample.
+                let (buffer, seconds) = unsafe { (sample.image_buffer(), sample.presentation_time_stamp().seconds()) };
+                let Some(buffer) = buffer else { continue };
+                let at = start + Duration::from_secs_f64(seconds.max(0.));
                 // Anything but full-range 4:2:0 ends the video: Metal's surface path draws only that.
                 if CVPixelBufferGetPixelFormatType(&buffer) != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange {
                     return None;
@@ -81,6 +91,7 @@ pub fn decode(path: &Path, _: Device, frames: Sink, ready: Sender<Result<Vec<[u8
                 last = Some(at);
             }
             // A read that failed ends here, not in a loop of what it read.
+            // SAFETY: a live reader.
             last.filter(|_| unsafe { reader.status() } == AVAssetReaderStatus::Completed)
         });
         let Some(last) = last else { return };
@@ -90,6 +101,7 @@ pub fn decode(path: &Path, _: Device, frames: Sink, ready: Sender<Result<Vec<[u8
 
 /// The frame's pixels as Metal's surface shader draws them: BT.601, full range.
 fn thumbnail(buffer: &CVPixelBuffer) -> Vec<[u8; 3]> {
+    // SAFETY: a live buffer, unlocked below.
     if unsafe { CVPixelBufferLockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly) } != 0 {
         return Vec::new();
     }
@@ -107,6 +119,7 @@ fn thumbnail(buffer: &CVPixelBuffer) -> Vec<[u8; 3]> {
             })
         }
     };
+    // SAFETY: pairs with the lock above; the planes are not read after it.
     unsafe { CVPixelBufferUnlockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly) };
     pixels
 }
