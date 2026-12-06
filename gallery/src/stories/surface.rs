@@ -42,12 +42,22 @@ impl Render for Surfaces {
             )
             .child(
                 section("ROWS", cx).child(
-                    div().w(px(320.)).child(
-                        rows()
-                            .row(line("A hairline between each two"))
-                            .row(line("None after the last"))
-                            .row(line("The outer rows round to the panel")),
-                    ),
+                    row(cx)
+                        .items_start()
+                        .gap(t.u(4.))
+                        .child(
+                            div().w(px(320.)).child(
+                                rows()
+                                    .row(line("A hairline between each two"))
+                                    .row(line("None after the last"))
+                                    .row(line("The outer rows round to the panel")),
+                            ),
+                        )
+                        .child(
+                            pop(cx)
+                                .w(px(320.))
+                                .child(rows().flush().row(line("Flush: no panel of its own")).row(line("For a host that frames it"))),
+                        ),
                 ),
             )
             .child(

@@ -6,6 +6,7 @@ mod clipped;
 mod collapsible;
 mod control;
 mod dialog;
+mod edge_toast;
 #[cfg(test)]
 mod element_tests;
 mod feedback;
@@ -44,6 +45,7 @@ pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, dim};
+pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast};
 pub use feedback::{Callout, Progress, callout, progress};
 pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,

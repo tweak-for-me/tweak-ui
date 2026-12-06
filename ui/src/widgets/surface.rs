@@ -35,6 +35,7 @@ pub fn panel(cx: &App) -> Div {
 pub struct Rows {
     rows: Vec<Row>,
     root: Div,
+    flush: bool,
 }
 
 /// A row's place in its panel: what it takes of the panel's shape.
@@ -69,10 +70,16 @@ fn place_row<E: Styled + FluentBuilder>(row: E, Place { at, last, inside, hairli
 }
 
 pub fn rows() -> Rows {
-    Rows { rows: Vec::new(), root: div() }
+    Rows { rows: Vec::new(), root: div(), flush: false }
 }
 
 impl Rows {
+    /// No panel of its own, square: for a host that frames it already, a dock or a pop.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
+        self
+    }
+
     pub fn row(mut self, row: impl Into<Row>) -> Self {
         self.rows.push(row.into());
         self
@@ -90,10 +97,13 @@ impl RenderOnce for Rows {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = tokens(cx);
         // GPUI clamps a corner to half a box's shorter side: past it a row's wash shows by a px or two at the corners.
-        let (inside, hairline) = ((t.radius(PANEL) - EDGE).max(px(0.)), t.color.stroke_1);
-        let last = self.rows.len().saturating_sub(1);
+        let (inside, base) = match self.flush {
+            true => (px(0.), div()),
+            false => ((t.radius(PANEL) - EDGE).max(px(0.)), panel(cx)),
+        };
+        let (last, hairline) = (self.rows.len().saturating_sub(1), t.color.stroke_1);
         let (root, style) = bare(self.root);
-        dress(root, panel(cx))
+        dress(root, base)
             .overflow_hidden()
             .flex()
             .flex_col()

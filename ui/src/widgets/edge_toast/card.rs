@@ -1,0 +1,88 @@
+//! A toast as drawn: at rest for a sample, or coming in and draining in the stack. Its heights are fixed, whatever the
+//! style: the stack lays them out without a layout pass. Square, flush with the screen's edge, with no border there.
+
+use gpui_kit::{AnyElement, App, Div, Hsla, ObjectFit, SharedString, div, img, prelude::*, px, relative};
+
+use super::{EdgeLook, EdgeToast, Lead, Trail};
+use crate::{
+    Text, tokens,
+    widgets::{Side, icon, keycap, panel, text},
+};
+
+pub(super) const WIDTH: f32 = 300.;
+pub(super) const CARD: f32 = 58.;
+const PILL: f32 = 36.;
+pub(super) const GAP: f32 = 8.;
+const STRIPE: f32 = 3.;
+const LEAD: f32 = 32.;
+const GLYPH: f32 = 16.;
+const PICTURE: (f32, f32) = (64., 36.);
+const BAR: f32 = 2.;
+const DOT: f32 = 7.;
+
+pub(super) fn height(look: EdgeLook) -> f32 {
+    match look {
+        EdgeLook::Card => CARD,
+        EdgeLook::Pill => PILL,
+    }
+}
+
+/// `toast` at rest, its time full: what the stack shows, for a sample.
+pub fn edge_card(id: u64, toast: &EdgeToast, side: Side, cx: &App) -> Div {
+    card(id, toast, side, 1., Some(1.), cx)
+}
+
+/// `toasts` at rest, the first on top, as the stack lays them out on `side`: a sample.
+pub fn edge_stack(toasts: &[EdgeToast], side: Side, cx: &App) -> Div {
+    let column = div().flex().flex_col().gap(px(GAP));
+    let column = if side == Side::Left { column.items_start() } else { column.items_end() };
+    column.children(toasts.iter().zip(0..).map(|(toast, id)| edge_card(id, toast, side, cx)))
+}
+
+/// `came`: how far it has come in, 0 to 1; `left`: how much of its time is left, `None` for no bar.
+pub(super) fn card(id: u64, toast: &EdgeToast, side: Side, came: f32, left: Option<f32>, cx: &App) -> Div {
+    let t = tokens(cx);
+    let tone = toast.color(cx);
+    let root = panel(cx).rounded_none().relative().flex().flex_none().items_center().opacity(came);
+    let root = if side == Side::Left { root.border_l_0() } else { root.border_r_0() };
+    let title = text(Text::Name, toast.title.clone(), cx).text_color(t.color.text_1).truncate();
+    let root = match toast.look {
+        EdgeLook::Card => {
+            // It grows down once the card is mostly in.
+            let grown = ((came - 0.25) / 0.75).clamp(0., 1.);
+            let stripe = div().absolute().left_0().top_0().w(px(STRIPE)).h(relative(grown)).bg(tone);
+            let detail = toast.detail.clone().map(|detail| text(Text::Hint, detail, cx).text_color(t.color.text_3).truncate());
+            let words = div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(title).children(detail);
+            let root = root.w(px(WIDTH)).h(px(CARD)).pl(t.u(4.)).pr(t.u(3.)).gap(t.u(3.));
+            root.child(stripe).children(lead(toast, tone)).child(words)
+        }
+        EdgeLook::Pill => {
+            let dot = div().flex_none().size(px(DOT)).bg(tone);
+            root.max_w(px(WIDTH)).h(px(PILL)).pl(t.u(3.5)).pr(t.u(2.)).gap(t.u(2.5)).child(dot).child(title)
+        }
+    };
+    let bar = left.map(|left| div().absolute().left_0().bottom_0().h(px(BAR)).w(relative(left)).bg(tone.opacity(0.85)));
+    root.children(trail(id, &toast.trail, cx)).children(bar)
+}
+
+fn lead(toast: &EdgeToast, tone: Hsla) -> Option<AnyElement> {
+    if let Lead::Picture(source) = &toast.lead {
+        let picture = img(source.clone()).flex_none().w(px(PICTURE.0)).h(px(PICTURE.1)).object_fit(ObjectFit::Cover);
+        return Some(picture.into_any_element());
+    }
+    let glyph = toast.glyph()?;
+    let well = div().flex_none().size(px(LEAD)).flex().items_center().justify_center();
+    Some(well.bg(tone.opacity(0.12)).border_1().border_color(tone.opacity(0.38)).child(icon(glyph, GLYPH, tone)).into_any_element())
+}
+
+fn trail(id: u64, trail: &Trail, cx: &App) -> Option<Div> {
+    let t = tokens(cx);
+    let cap = |key: &SharedString| keycap(("edge-toast-key", id), key.clone(), cx);
+    let row = div().flex_none().flex().items_center().gap(t.u(2.));
+    match trail {
+        Trail::None => None,
+        Trail::Key(key) => Some(row.child(cap(key))),
+        Trail::Labeled(label, key) => Some(row.child(text(Text::Eyebrow, label.clone(), cx).text_color(t.color.text_3)).child(cap(key))),
+        Trail::Count(count) => Some(row.child(text(Text::Meta, count.clone(), cx).text_color(t.color.text_2))),
+    }
+}

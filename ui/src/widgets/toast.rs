@@ -436,7 +436,7 @@ fn card(id: u64, toast: &Toast, status: ToastTransitionStatus, shown: f32, cx: &
     Root::new(("toast-root", id)).transition_status(status).child(body)
 }
 
-fn stock(role: Role) -> Option<&'static str> {
+pub(super) fn stock(role: Role) -> Option<&'static str> {
     match role {
         Role::Success => Some(glyph::CIRCLE_CHECK),
         Role::Warning => Some(glyph::TRIANGLE_ALERT),

@@ -134,7 +134,8 @@ sends commands back, nothing else.
 
 1. Primitives: functions that return a styled `Div` (a surface's face, a text role, a row's look). Visual only; the
    caller chains anything. Rows edge to edge in a panel are `rows()`: it draws the hairlines between them and rounds
-   the outer rows to the panel's inside, since GPUI clips by rectangles only; a row draws no border of its own. GPUI
+   the outer rows to the panel's inside, since GPUI clips by rectangles only; a row draws no border of its own;
+   `flush()` drops the panel for a host that frames the rows already (a dock, a pop). GPUI
    clamps a corner to half a box's shorter side, so with a radius over about half a row's height an outer row's wash
    shows a px or two past the panel's corner; a CSS clamp needs the quad SDF to pick its corner by distance.
 2. Controls: a function that returns a `Stateful<Div>` made a control by `control`: an accessible role and name,
@@ -258,7 +259,7 @@ accent line by its state and resolves the size by `Span`: free from `min` to `ma
 each taken only once the pointer reaches it; a hidden panel's edge waits at the start, lit when the pointer finds it;
 a grip follows only the drag its own band holds), `toast` and `note` (a title, a description or both: one alone in the middle in up to two lines, both stacked a line
 each; every toast the same height, text cut with an ellipsis; a tone is its icon's color, a stock icon for each but neutral
-and accent, `.icon(..)` in its place; a large close at the end, `.action(..)`, `.sticky()`; pushed to the window's `Toasts`, which mounts at the root as `Dialogs` does and stands at a `Spot`, the bottom right unless `place` says: a corner or the middle of the top or bottom edge), `tip` (a tooltip, see Tooltips). A select's list is as
+and accent, `.icon(..)` in its place; a large close at the end, `.action(..)`, `.sticky()`; pushed to the window's `Toasts`, which mounts at the root as `Dialogs` does and stands at a `Spot`, the bottom right unless `place` says: a corner or the middle of the top or bottom edge), `edge_toast` (a note that slides in from a screen's edge and takes no input, its key a hint: a card, square and flush with that edge, with a tone's stripe, a glyph or a 16:9 picture, a title and a detail cut to a line each, and a trail (a key, a word and a key, or a count), or a pill (a dot, the title, the trail); fixed heights in every style; the tone is a `Role` with its stock glyph or a `tint`; a bar drains its time at full motion. `EdgeToasts` is no window host but a view its caller draws in a box it keeps (`EDGE_AREA`, three cards), on the `Left` or right: the newest on top, three shown and the rest waiting, a key replaced in place with its time anew, a time running only while shown, on deadlines whether drawn or not; a rendered picture of a toast gone leaves the window; `edge_stack` and `edge_card` draw samples at rest), `tip` (a tooltip, see Tooltips). A select's list is as
 wide as its trigger, left-aligned under it, unless `.width` says; the trigger's width is the last frame's, and a change
 repaints the view. The radio-like trio shares
 its keys (`roving::pick_keys`) and keys an item's focus by its label, so a reorder keeps it. A text or number field's
@@ -490,7 +491,8 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   (gpui-base's `MotionReveal` measures itself in its own prepaint: a body starting to close was zero tall for a frame);
   a tooltip fades in, and one that takes over within the grace period glides in from where the last one stood (the
   placed origin, flips and clamps included, kept by `Glide`); a popover fades and rises out of its trigger and leaves
-  the same way; dialogs enter and stack (see Dialogs).
+  the same way; dialogs enter and stack (see Dialogs); an edge toast comes in from its edge slowing to a stop and leaves
+  speeding up, quicker (`motion::arrive`), its stripe growing down as it lands, the others sliding to their places.
 - Not yet: hover, press and focus fades (a control's `.hover(..)` switches at once), the HUD switch's cells, a segmented
   pick's slide, a chevron's turn, a tooltip's exit, toasts and the tour. A loop (`motion::cycle`, over gpui-base's `Timing` with infinite iterations) runs in
   full motion only: an indeterminate `progress` crosses its track to and fro, and rests in the middle otherwise.
@@ -570,7 +572,7 @@ a cached view drawn again too; none while assistive tech is active. A tour's: `p
 `Shadow::outside`), `cache_views`,
 `capture_focus`, `hold_outside`; deferred draws prepaint in paint's order, so their hitboxes stack as painted. A
 deferred draw's priority counts among the draws nested in the same layer (four levels of 1024: a stacking context). A
-pop's `Styled::nose` (see Noses).
+pop's `Styled::nose` (see Noses). An image turned by a matrix (`paint_image_transformed`, D3D11 only).
 Upstream's API is kept (`paint_inset_shadows`, `Shadow::pad`; a nosed inset shadow is `paint_nosed_inset_shadows`), and
 an effect's cost is paid only when used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread
 protection once an app asks for `d3d11_device`.

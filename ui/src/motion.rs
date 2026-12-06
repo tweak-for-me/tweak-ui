@@ -17,6 +17,9 @@ use crate::tokens;
 
 const FADE: Duration = Duration::from_millis(120);
 const SLIDE: Duration = Duration::from_millis(180);
+const ARRIVE: Duration = Duration::from_millis(220);
+/// `arrive`'s exit: what waits for it to end waits this long.
+pub(crate) const LEAVE: Duration = Duration::from_millis(160);
 
 /// How far a fade has come (0 to 1) toward `on`: a color, an opacity. The level `reduced` and the system's reduced
 /// motion keep it, as they ask for less travel, not for no change.
@@ -45,6 +48,12 @@ pub fn slide_to(id: impl Into<TransitionId>, target: f32, window: &mut Window, c
 /// snap it.
 pub fn present(id: impl Into<TransitionId>, on: bool, window: &mut Window, cx: &mut App) -> PresenceSample {
     presence(id, on, Kind::Fade, window, cx)
+}
+
+/// `present` for something that comes in from off its place and goes back: it slows to a stop coming in and speeds up
+/// leaving, which is quicker. A slide's: a level `reduced` and the system's reduced motion snap it.
+pub fn arrive(id: impl Into<TransitionId>, on: bool, window: &mut Window, cx: &mut App) -> PresenceSample {
+    presence(id, on, if on { Kind::Arrive } else { Kind::Leave }, window, cx)
 }
 
 /// 0 to 1 from the first frame an element with `id` is drawn: something entering, as a fade. The engine finishes an
@@ -102,23 +111,28 @@ fn toward(id: impl Into<TransitionId>, target: f32, kind: Kind, window: &mut Win
     transition(id, target, transition_of(tokens(cx).motion, kind), window, cx)
 }
 
-/// What kind of move: a fade of a color or an opacity, or a slide of something that travels.
+/// What kind of move: a fade of a color or an opacity, a slide of something that travels, an arrival and its exit.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Fade,
     Slide,
+    Arrive,
+    Leave,
 }
 
 fn transition_of(level: Motion, kind: Kind) -> Transition {
-    let (time, slide) = match kind {
-        Kind::Fade => (FADE, false),
-        Kind::Slide => (SLIDE, true),
+    let (time, easing) = match kind {
+        Kind::Fade => (FADE, None),
+        // Both ways: eased out only, a closing body loses a quarter of itself in a frame.
+        Kind::Slide => (SLIDE, Some(Easing::EaseInOut)),
+        Kind::Arrive => (ARRIVE, Some(Easing::EaseOut)),
+        Kind::Leave => (LEAVE, Some(Easing::EaseIn)),
     };
-    let time = if level == Motion::None || (slide && level == Motion::Reduced) { Duration::ZERO } else { time };
-    // A fade leaves fast and settles; a move eases both ways: out only, a closing body loses a quarter of itself in a frame.
-    match slide {
-        true => Transition::new(time).easing(Easing::EaseInOut).reduced_motion(ReducedMotion::Finish),
-        false => Transition::new(time).reduced_motion(ReducedMotion::Continue),
+    let time = if level == Motion::None || (easing.is_some() && level == Motion::Reduced) { Duration::ZERO } else { time };
+    // A fade leaves fast and settles; a move eases.
+    match easing {
+        Some(easing) => Transition::new(time).easing(easing).reduced_motion(ReducedMotion::Finish),
+        None => Transition::new(time).reduced_motion(ReducedMotion::Continue),
     }
 }
 
