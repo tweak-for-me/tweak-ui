@@ -246,7 +246,7 @@ is still the kit's own, not gpui-base's `SliderState`: a log scale and a vertica
 with the controlled value and the wrapper's focus to settle (gpui-base's `Slider` is no `InteractiveElement`, and reads keys only
 on the handle it tracks).
 
-Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch`,
+Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch` (`switch_pair`: the off-on pair whatever the pick),
 `checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
@@ -643,13 +643,20 @@ behave as the GPUI kit does. Ported as a web app needs a component, not all at o
   `none`; `blur(Npx) saturate(S)` or `none`), `--thumb-shadow`; `--stage-base`; `--unit`, `--body-size`,
   `--radius-{sm,md,lg,xl,full}`, `--control-h-{sm,md,lg,compact}`, `--control-text-{sm,md,lg}`;
   `--type-<role>-{size,weight,family,transform,tracking,leading}` for each text role; `--font-ui`, `--font-mono` (the
-  fallbacks inside); `--color-scheme`; `--motion-policy`. Not exported: what only the GPU draws (refraction, rim, the
-  nose SDF, the stage's media and fps) and the character's structural flags.
+  fallbacks inside); `--color-scheme`; `--motion-policy`; `--pick` (`solid_pick`: `solid` or `soft`). Not exported:
+  what only the GPU draws (refraction, rim, the nose SDF, the stage's media and fps) and the character's other
+  structural flags, until a web component needs one.
 - **Motion** is the kit's own (`motion.css`, mirroring `ui/src/motion.rs`: 120 ms fades, 180 ms slides); the root's
-  `data-motion` (`none`, `reduced`, `full`) follows `--motion-policy` and the OS preference.
-- **Taking it.** By path from a sibling checkout: a workspace entry `../tweak-ui/web/ui` (one lockfile, one Vue). By
-  git: `github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`. The kit names no app, so its classes, keyframes and
-  symbols are `tw-*`; an app's copy and icons stay its own.
+  `data-motion` (`none`, `reduced`, `full`) follows `--motion-policy` and the OS preference. `applyTheme` also sets
+  `data-mode` and `data-pick`; a page on a static `theme.css` sets them itself.
+- **Touch** is the kit's, not the theme's: a finger's size does not follow density. The `touch` variant is a coarse
+  pointer or `data-touch` on the root (a page that knows it is on a phone); `--touch` is 44 px under it, 0 elsewhere. A
+  control alone gets an unseen hit area (`touch-target`), a row grows (`touch-row`), controls side by side grow
+  themselves (`max(.., var(--touch))`). A mouse sees no change.
+- **Taking it.** By path from a sibling checkout: `file:` to `web/ui` (a copy the consumer's lockfile owns, so one Vue
+  whatever the kit's own install did; an edit to the kit needs a reinstall there). Not a workspace entry: both installs
+  would write the kit's `node_modules`. By git: `github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`. The kit names no
+  app, so its classes, keyframes and symbols are `tw-*`; an app's copy and icons stay its own.
 - **Checks.** `pnpm verify` in `web/`: types (`vue-tsc`), tests (`vitest`, the contract rules), `biome`.
 
 ## Kit layout

@@ -42,9 +42,17 @@ pub struct Switch {
 }
 
 pub fn switch(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool, cx: &App) -> Switch {
+    build(id.into(), name.into(), on, tokens(cx).character.solid_pick, cx)
+}
+
+/// The off-on pair whatever the theme picks: a toggle that names its state.
+pub fn switch_pair(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool, cx: &App) -> Switch {
+    build(id.into(), name.into(), on, true, cx)
+}
+
+fn build(id: ElementId, name: SharedString, on: bool, pair: bool, cx: &App) -> Switch {
     let t = tokens(cx);
     let c = t.color;
-    let id = id.into();
     let base = Base::new(id.clone())
         .checked(on)
         .accessibility_label(name)
@@ -53,11 +61,12 @@ pub fn switch(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool,
         .flex_none()
         .cursor_pointer()
         .styles(|styles| styles.disabled(|style| style.opacity(DISABLED)));
-    let (face, track) = match t.character.solid_pick {
+    let (face, track) = match pair {
         // An off-on pair.
         true => {
             let words = words(cx);
-            let pair = |text: SharedString, lit| cell(text, lit, t).w(px(34.)).h_full().px_0();
+            // A longer word (a language's) widens its cell.
+            let pair = |text: SharedString, lit| cell(text, lit, t).min_w(px(34.)).h_full().px(t.u(1.5));
             let face = base
                 .h(px(t.character.compact))
                 .border_1()

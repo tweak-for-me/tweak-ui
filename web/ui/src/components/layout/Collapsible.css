@@ -1,4 +1,27 @@
 @layer components {
+    .tw-collapsible-head {
+        min-height: max(calc(var(--unit) * 11), var(--touch));
+    }
+
+    /* One line under an open head and one between titled neighbours: a folded one or a card's first doubles none. */
+    .tw-collapsible-head[data-state="open"] {
+        border-bottom: 1px solid var(--panel-stroke);
+    }
+
+    .tw-collapsible-titled + .tw-collapsible-titled > .tw-collapsible-head {
+        border-top: 1px solid var(--panel-stroke);
+    }
+
+    /* Down while open, right while closed: a disclosure, not a menu. */
+    .tw-collapsible-chevron {
+        rotate: -90deg;
+        transition: rotate var(--dur-slide) var(--ease-slide);
+    }
+
+    [data-state="open"] > .tw-collapsible-chevron {
+        rotate: 0deg;
+    }
+
     .tw-collapsible[data-state="open"] {
         animation: tw-grow var(--dur-slide) var(--ease-slide);
     }

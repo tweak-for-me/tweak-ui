@@ -70,8 +70,9 @@ export function tweakUi({ sources = [] } = {}) {
                 }
             }
         },
+        // From `node_modules` the dev server asks for the map with a version query (`?v=`).
         load(id) {
-            if (id !== MAP) return
+            if (id.split('?')[0] !== MAP) return
             const sets = new Map()
             const glyphs = {}
             for (const [name, [prefix, icon]] of names) {
@@ -97,8 +98,10 @@ export function tweakUi({ sources = [] } = {}) {
                 !scan(code)
             )
                 return
-            const map = this.environment.moduleGraph.getModuleById(MAP)
-            if (map) this.environment.reloadModule(map)
+            for (const map of this.environment.moduleGraph.getModulesByFile(
+                MAP,
+            ) ?? [])
+                this.environment.reloadModule(map)
         },
     }
 }

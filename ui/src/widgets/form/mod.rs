@@ -20,6 +20,6 @@ pub use input::input;
 pub use number::{NumberInput, number_input};
 pub use radio::{RadioGroup, RadioLook, radio_group, segmented};
 pub use slider::{Slider, SliderLook};
-pub use switch::{Switch, switch};
+pub use switch::{Switch, switch, switch_pair};
 pub use text_field::{TextField, text_field};
 pub use textarea::{Textarea, textarea};

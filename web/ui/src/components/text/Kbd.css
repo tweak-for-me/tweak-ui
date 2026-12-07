@@ -1,0 +1,8 @@
+/* As tall in every style, whatever its role's line: a row of caps lines up. */
+@layer components {
+    .tw-kbd {
+        height: calc(var(--unit) * 5);
+        min-width: calc(var(--unit) * 5);
+        padding-inline: calc(var(--unit) * 1.5);
+    }
+}

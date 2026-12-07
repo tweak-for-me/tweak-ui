@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import type { Tone } from '../../tone'
 import TwIconTile from '../icon/IconTile.vue'
 
-/** What a place shows with nothing in it: a glyph, a title, a line and the way out. */
-defineProps<{ title?: string; description?: string }>()
+/** What a place shows with nothing in it: a glyph (on a `tone`'s tile), a title, a line and the way out. */
+defineProps<{ title?: string; description?: string; tone?: Tone }>()
 </script>
 
 <template>
     <div class="flex flex-col items-center justify-center gap-u-4 px-u-6 py-u-10 text-center">
-        <TwIconTile v-if="$slots.leading" size="lg">
+        <TwIconTile v-if="$slots.leading" size="lg" :tone>
             <slot name="leading" />
         </TwIconTile>
         <div v-if="title || description" class="flex flex-col gap-u-1">

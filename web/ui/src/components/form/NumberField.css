@@ -1,0 +1,29 @@
+@layer components {
+    /* Its buttons sit side by side with the field, so a touch grows them rather than their hit areas. */
+    .tw-number {
+        height: max(var(--control-h-md), var(--touch));
+    }
+
+    .tw-number-step {
+        width: max(var(--control-h-md), var(--touch));
+        transition:
+            background-color var(--dur-fade) var(--ease-fade),
+            color var(--dur-fade) var(--ease-fade);
+    }
+
+    /* Staged until the caller sends it; the focus's accent still shows while it is edited. */
+    .tw-number[data-staged]:not(:focus-within) {
+        border-color: var(--accent-edge);
+    }
+
+    .tw-number-step:disabled {
+        color: var(--text-4);
+    }
+
+    @media (hover: hover) {
+        .tw-number-step:hover:not(:disabled) {
+            background: var(--hover);
+            color: var(--text-1);
+        }
+    }
+}

@@ -2,12 +2,18 @@
 import { Label, SwitchRoot, SwitchThumb } from 'reka-ui'
 import { useId } from 'vue'
 
-/** On or off: the track fades to the accent, the thumb slides. With no visible `label`, name it by `ariaLabel`. */
+/** On or off, as the theme picks it (`data-pick`, the GPUI kit's `solid_pick`): soft, a track that fades to the accent
+ *  under a sliding thumb; solid, an off-on pair of cells, the lit one solid, given the cells' words (`offLabel`,
+ *  `onLabel`). `pair`: the cells whatever the theme picks, for a toggle that names its state. With no visible `label`,
+ *  name it by `ariaLabel`. */
 defineProps<{
     label?: string
     description?: string
     disabled?: boolean
     ariaLabel?: string
+    offLabel?: string
+    onLabel?: string
+    pair?: boolean
 }>()
 
 const on = defineModel<boolean>({ default: false })
@@ -25,8 +31,14 @@ const id = useId()
             v-model="on"
             :disabled
             :aria-label="ariaLabel"
-            class="tw-switch touch-target inline-flex h-5 w-8.5 shrink-0 items-center rounded-full p-0.5 disabled:opacity-50">
-            <SwitchThumb class="tw-switch-thumb pointer-events-none block size-4 rounded-full bg-thumb shadow-thumb" />
+            :data-cells="(offLabel && onLabel) || undefined"
+            :data-pair="pair || undefined"
+            class="tw-switch touch-target">
+            <SwitchThumb class="tw-switch-thumb pointer-events-none" />
+            <template v-if="offLabel && onLabel">
+                <span class="tw-switch-cell type-tag" data-cell="off" aria-hidden="true">{{ offLabel }}</span>
+                <span class="tw-switch-cell type-tag" data-cell="on" aria-hidden="true">{{ onLabel }}</span>
+            </template>
         </SwitchRoot>
     </div>
 </template>

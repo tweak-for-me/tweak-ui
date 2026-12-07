@@ -13,9 +13,13 @@ const props = withDefaults(
         disabled?: boolean
         /** A password's eye, named by this: it shows and masks the text, no tab stop. */
         reveal?: string
+        /** A clear button while there is text, named by this; it empties the field and keeps the focus there. */
+        clear?: string
         autocomplete?: string
+        /** `lg`: as tall as a large button beside it (a toolbar's search). */
+        size?: 'md' | 'lg'
     }>(),
-    { type: 'text', autocomplete: 'off' },
+    { type: 'text', autocomplete: 'off', size: 'md' },
 )
 
 const [model, modifiers] = defineModel<string | number>({
@@ -51,14 +55,19 @@ function toggleReveal() {
     requestAnimationFrame(() => el.setSelectionRange(selectionStart, selectionEnd))
 }
 
+function onClear() {
+    model.value = ''
+    input.value?.focus()
+}
+
 defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur() })
 </script>
 
 <template>
     <!-- biome-ignore lint/a11y/noLabelWithoutControl: the label wraps the native input below -->
     <label
-        class="tw-field flex h-control-md w-full cursor-text items-center gap-2 px-3 text-fg-1"
-        :class="disabled && 'pointer-events-none opacity-50'">
+        class="tw-field flex w-full cursor-text items-center gap-2 px-3 text-fg-1"
+        :class="[size === 'lg' ? 'h-control-lg' : 'h-control-md', disabled && 'pointer-events-none opacity-50']">
         <span v-if="$slots.leading" class="flex shrink-0 items-center text-fg-3">
             <slot name="leading" />
         </span>
@@ -78,6 +87,16 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
         <span v-if="$slots.trailing" class="flex shrink-0 items-center text-fg-3">
             <slot name="trailing" />
         </span>
+        <button
+            v-if="clear && model !== ''"
+            type="button"
+            class="touch-target flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
+            :disabled
+            :aria-label="clear"
+            @mousedown.prevent
+            @click="onClear">
+            <TwIcon name="icon-[lucide--x]" />
+        </button>
         <button
             v-if="type === 'password' && reveal"
             type="button"

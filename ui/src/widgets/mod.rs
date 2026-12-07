@@ -49,7 +49,7 @@ pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_car
 pub use feedback::{Callout, Progress, Shade, callout, progress, spinner};
 pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,
-    number_input, radio_group, segmented, swatch, switch, text_field, textarea,
+    number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,
 };
 pub use grip::{Span, grip};
 pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, select};

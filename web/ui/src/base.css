@@ -28,6 +28,13 @@
         color: var(--text-1);
     }
 
+    /* A search's match: the accent's wash and an underline, two cues. */
+    mark {
+        background: var(--accent-soft);
+        color: var(--text-1);
+        box-shadow: inset 0 -1px 0 var(--accent-ink);
+    }
+
     button,
     summary,
     label[for],
@@ -143,6 +150,14 @@
         width: 1em;
         height: 1em;
         vertical-align: baseline;
+    }
+
+    /* A filled glyph (a play, a stop; a pressed toggle's): a set's paths carry their own `fill="none"`. */
+    .tw-icon[data-solid],
+    .tw-icon[data-solid] *,
+    .tw-button[aria-pressed="true"] .tw-icon,
+    .tw-button[aria-pressed="true"] .tw-icon * {
+        fill: currentColor;
     }
 
     /* The theme's faces: a panel, what opens over the page, the window's bars. */

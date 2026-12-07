@@ -167,6 +167,93 @@
         box-shadow: var(--thumb-shadow);
     }
 
+    /* A tick per step, lit up to the value. The grip is an unseen box a tick wide, so reka's inset span centers each step
+       on its tick, the bubble too, whatever width the ticks got. A touch pads it to a finger's height. */
+    .tw-slider[data-look="ticks"] {
+        --sl-tick-gap: 3px;
+        --sl-tick-h: 15px;
+        --sl-thumb-w: calc(
+            (100% - (var(--sl-count) - 1) * var(--sl-tick-gap)) /
+            var(--sl-count)
+        );
+        --sl-move: var(--dur-slide);
+        padding: max(
+                calc(var(--unit) * 2),
+                calc((var(--touch) - var(--sl-tick-h)) / 2)
+            )
+            0;
+    }
+
+    .tw-slider[data-look="ticks"] .tw-slider-track {
+        display: flex;
+        gap: var(--sl-tick-gap);
+        height: var(--sl-tick-h);
+        border-radius: 0;
+    }
+
+    /* Narrower where the width runs out, as GPUI's pitch does; all alike, so the grip's width stays one tick's. */
+    .tw-slider-tick {
+        flex: 0 1 6px;
+        border-radius: var(--radius-sm);
+        background: var(--neutral-soft);
+        box-shadow: inset 0 0 0 1px var(--stroke-1);
+        transition:
+            background-color var(--dur-fade) var(--ease-fade),
+            box-shadow var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-slider-tick-on {
+        background: var(--accent-base);
+        box-shadow: none;
+    }
+
+    .tw-slider[data-disabled] {
+        opacity: 0.5;
+    }
+
+    /* Locked ticks keep the value readable without the accent. */
+    .tw-slider[data-look="ticks"][data-disabled] {
+        opacity: 1;
+
+        & .tw-slider-tick-on {
+            background: var(--stroke-3);
+        }
+    }
+
+    /* Cells share the width; with the padding, a large control's height. */
+    .tw-slider[data-cells] {
+        --sl-tick-gap: calc(var(--unit) * 0.5);
+        --sl-tick-h: calc(var(--control-h-lg) - var(--unit) * 4);
+    }
+
+    /* One strip: a field's outer corners, square ones between the cells. */
+    .tw-slider[data-cells] .tw-slider-track {
+        border-radius: var(--radius-md);
+    }
+
+    .tw-slider[data-cells] .tw-slider-tick {
+        flex: 1 1 0;
+        border-radius: 0;
+
+        &:first-child {
+            border-start-start-radius: var(--radius-md);
+            border-end-start-radius: var(--radius-md);
+        }
+
+        &:last-child {
+            border-start-end-radius: var(--radius-md);
+            border-end-end-radius: var(--radius-md);
+        }
+    }
+
+    .tw-slider[data-look="ticks"] .tw-slider-grip {
+        height: 100%;
+    }
+
+    .tw-slider[data-look="ticks"] .tw-slider-grip::before {
+        display: none;
+    }
+
     /* The keyboard's ring goes round the whole slider. */
     .tw-slider:has(.tw-slider-grip:focus-visible) .tw-slider-track {
         outline: 2px solid var(--accent-ink);

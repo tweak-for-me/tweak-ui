@@ -39,6 +39,12 @@
         color: var(--text-2);
     }
 
+    /* A toggle that is on: its glyphs filled (base.css), so it reads without color too; the accent's ink where the face
+       allows. */
+    .tw-button[aria-pressed="true"]:not([data-variant="solid"]) {
+        color: var(--accent-ink);
+    }
+
     /* A touch screen has no hover: a tap would leave it lit. */
     @media (hover: hover) {
         .tw-button:hover:not(:disabled, [aria-disabled="true"]) {

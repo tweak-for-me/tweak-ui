@@ -25,6 +25,7 @@ const props = defineProps<{
     disabled?: boolean
     /** A glyph before the value whatever is picked (a clock for a duration). */
     icon?: string
+    size?: 'md' | 'lg'
 }>()
 
 const model = defineModel<T>()
@@ -43,7 +44,8 @@ const field = useField()
             v-bind="$attrs"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
-            class="tw-field type-name flex h-control-md w-full items-center justify-between gap-2 px-3 text-fg-1 disabled:opacity-50 data-placeholder:text-fg-3">
+            class="tw-field type-name flex w-full items-center justify-between gap-2 px-3 text-fg-1 disabled:opacity-50 data-placeholder:text-fg-3"
+            :class="size === 'lg' ? 'h-control-lg' : 'h-control-md'">
             <SelectValue :placeholder class="flex min-w-0 items-center gap-2">
                 <TwIcon v-if="leading" :name="leading" class="shrink-0 text-fg-2" />
                 <span class="truncate">{{ current?.label ?? placeholder }}</span>

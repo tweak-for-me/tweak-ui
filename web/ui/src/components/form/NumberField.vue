@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput, NumberFieldRoot } from 'reka-ui'
+import { computed, nextTick, ref, watch } from 'vue'
+import TwIcon from '../icon/Icon.vue'
+import { useField } from './field'
+
+/** A number between `-` and `+`, as the GPUI kit's `number_input`: Up and Down step it, it clamps to its range on a step
+ *  and when it is left, and the buttons take no focus. `staged`: an edit not sent yet, on the accent's edge. `compact`:
+ *  the field alone, for a value another control sets too (a slider's). Named by `label` or a `TwFormField`; the
+ *  buttons show once both are named (`decrementLabel`, `incrementLabel`). */
+const props = withDefaults(
+    defineProps<{
+        min?: number
+        max?: number
+        step?: number
+        label?: string
+        decrementLabel?: string
+        incrementLabel?: string
+        staged?: boolean
+        compact?: boolean
+        disabled?: boolean
+        /** The language its digits and decimal mark follow (a BCP 47 tag); reka's `en` without it. */
+        locale?: string
+        /** A typed value moves to the nearest step; off, any value in the range stays as typed. */
+        snap?: boolean
+    }>(),
+    { step: 1, snap: true },
+)
+
+const model = defineModel<number>({ default: 0 })
+const field = useField()
+const steppers = computed(() => !props.compact && Boolean(props.decrementLabel && props.incrementLabel))
+
+// Reka commits a blank field as no value; the field shows the last one back, so the caller always holds a number.
+const shown = ref<number | undefined>(model.value)
+watch(model, (value) => {
+    shown.value = value
+})
+async function commit(value: number | undefined) {
+    shown.value = value
+    if (value !== undefined) {
+        model.value = value
+        return
+    }
+    await nextTick()
+    shown.value = model.value
+}
+</script>
+
+<template>
+    <!-- A wheel over the page must scroll it, not change a field it passes. -->
+    <NumberFieldRoot
+        :model-value="shown"
+        @update:model-value="commit"
+        :min
+        :max
+        :step
+        :disabled
+        :locale
+        :step-snapping="snap"
+        disable-wheel-change
+        class="tw-field tw-number flex items-stretch overflow-hidden"
+        :class="[compact ? 'w-20' : 'w-full', disabled && 'opacity-50']"
+        :data-staged="staged || undefined">
+        <NumberFieldDecrement
+            v-if="steppers"
+            tabindex="-1"
+            :aria-label="decrementLabel"
+            class="tw-number-step flex shrink-0 items-center justify-center text-fg-2">
+            <TwIcon name="icon-[lucide--minus]" />
+        </NumberFieldDecrement>
+        <NumberFieldInput
+            :id="field?.id"
+            :aria-label="label"
+            :aria-invalid="field?.invalid.value || undefined"
+            :aria-describedby="field?.describedBy.value"
+            class="type-field min-w-0 flex-1 bg-transparent text-center tabular-nums text-fg-1 outline-none"
+            :class="steppers && 'border-x border-stroke-1'" />
+        <NumberFieldIncrement
+            v-if="steppers"
+            tabindex="-1"
+            :aria-label="incrementLabel"
+            class="tw-number-step flex shrink-0 items-center justify-center text-fg-2">
+            <TwIcon name="icon-[lucide--plus]" />
+        </NumberFieldIncrement>
+    </NumberFieldRoot>
+</template>

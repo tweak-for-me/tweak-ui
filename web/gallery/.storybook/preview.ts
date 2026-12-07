@@ -42,7 +42,7 @@ const preview: Preview = {
         extends: {
             toolbar: {
                 title: 'Preset',
-                items: ['web', 'hud'],
+                items: ['web', 'hud', 'oled'],
                 dynamicTitle: true,
             },
         },
@@ -51,15 +51,28 @@ const preview: Preview = {
         surface: knob('Surface', ['flat', 'subtle', 'glass']),
         density: knob('Density', ['compact', 'comfortable', 'spacious']),
         motion: knob('Motion', ['full', 'reduced', 'none']),
+        // A page's own switch, not the theme's: what a phone gets, under a mouse.
+        touch: {
+            toolbar: {
+                title: 'Touch',
+                items: ['auto', 'on'],
+                dynamicTitle: true,
+            },
+        },
     },
     initialGlobals: {
         extends: 'web',
+        touch: 'auto',
         ...Object.fromEntries(KNOBS.map((key) => [key, 'preset'])),
     },
     loaders: [async () => ({ theme: await engine })],
     decorators: [
         (story, { globals, loaded }) => {
             applyTheme((loaded.theme as Resolve)(themeFile(globals)))
+            document.documentElement.toggleAttribute(
+                'data-touch',
+                globals.touch === 'on',
+            )
             return {
                 components: { story, TwToaster },
                 template: `

@@ -47,7 +47,40 @@ lasts is in `DESIGN.md` ("Web kit") and `.claude/rules/web.md`.
    the `.wasm` as an asset) and serves in dev (the `.wasm` as `application/wasm`). The same from GitHub
    (`github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`, and `/web/theme`): one toast store in dev, and the
    pre-bundled `@tweak/theme` keeps the `.wasm`'s URL (the optimizer rewrites it). Left: Impulse's workspace entry
-   `../tweak-ui/web/ui` with the panel's M1.
+   `../tweak-ui/web/ui` with the panel's M3 (its skeleton).
+
+## Slice 2: the panel's design
+The design (approved 2026-12-07, local): `/Users/kitbyte/repos/self/pet/impulse/docs/design/panel-redesign`, its kit
+map in `spec.md`, each component's look in `mock.css`. Two corrections to it: no Modal on a phone (dialogs are
+drawers), and the stepped slider's cells are a variant of the ticks look.
+10. [x] **New**: `Bar` (`edge` top or bottom: the bar face, a hairline on the inner edge, the safe area's padding),
+    `ChipRow` (one line, scrolls sideways, no fade), `Callout` (a tone's soft fill and edge, an icon, `hint` text),
+    `Kbd` (`tag` role, `stroke-2` edge, `--unit` × 5 tall), `NumberField` (reka's: minus, field, plus, the buttons
+    once named; `min`, `max`, `step`, `staged`, `compact`; no wheel change; a blank commit shows the last value back),
+    `Cover` (art or initials on `neutral-soft`, `sm`/`md`).
+11. [x] **Changed**: `Button` (`text` role, `icon`/`iconEnd`, `pressed` as `aria-pressed` with accent ink and a filled
+    glyph, `truncate`), `Input` (`clear`, named by it; `leading`/`trailing` were there), `<mark>` in the base,
+    `ListRow` (`leading`/`title`/`badge`/`meta`/`actions`/`body` slots, `description`). No change needed: `Collapsible`
+    (its `trigger` slot takes a count and an aside), `Dot` (`lg` was there), `Toaster` (`--toast-offset-bottom` was
+    there). Dropped: ListRow `locked` (its controls take `disabled`).
+12. [x] **Switch cells**: not a look but the theme's pick: `css` exports `--pick` (`solid_pick`), `applyTheme` sets
+    `data-pick`, and a switch given `offLabel` and `onLabel` is the OFF/ON pair under `solid`, a thumb under `soft`.
+13. [x] **Slider `look="ticks"`** (6 × 15 px, 3 px gap, lit up to the value, narrower where the width runs out) **and
+    `cells`** (blocks sharing the width). A bar past 31 steps, for a range, or where `step` does not divide the span
+    (float error forgiven). The grip is an unseen box one tick wide, so reka's inset span and the bubble center each
+    step on its tick at any width.
+14. [x] **Drawer for dialogs**: `closeLabel` puts a close button in the header (when dismissible); a confirm's answers
+    go in `footer` (a story shows one). A Modal on a phone only full screen with a close button, if one is ever needed.
+15. [x] **Touch mode**: the `touch` variant (`pointer: coarse` or `data-touch` on the root) and `--touch` (44 px under
+    it, 0 elsewhere). `touch-target` and `touch-row` are under it, so a mouse sees no change; Switch cells,
+    NumberField's buttons and Slider ticks/cells grow by `max(.., var(--touch))`. The gallery has a Touch toolbar knob.
+16. [x] **The panel's design pass**: `Collapsible` `title`/`count`/`icon`/`aside` (a band head: a line under it while
+    open, one between titled neighbours); `ListRow` `flush` (edge to edge, `selected` fill, the name wraps, the list
+    draws `divide-y`), `dense` and `stretch` (the title's button covers the row, under the actions); `Drawer` `meta`
+    and `flush`; `Empty` `tone`; `Input` and `Select` `size`; `Button` `wrap` and `solid` (via `Icon` `solid`),
+    `block` buttons share a row; Slider `cells` are one strip (a field's outer corners, square inside); Switch `pair`
+    (the cells whatever the pick, as GPUI's `switch_pair`); a locked Switch pair and ticks drop the accent, keep the state;
+    `border-panel-stroke`; the Vite plugin strips `?v=` from the icons map's id.
 
 ## Found on the way
 - Tailwind's namespaces share names with the theme's (`--radius-md`, `--font-mono`). `@theme inline reference` maps

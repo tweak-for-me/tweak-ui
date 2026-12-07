@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{App, Context, Global};
-use tweak_theme::{Accent, Knobs, Oklch, Overrides, Patch, Picked, base, defaults, edit, extending, parse, read, resolve, stored};
+use tweak_theme::{Accent, Knobs, Oklch, Overrides, Patch, Picked, Theme, base, defaults, edit, extending, parse, read, resolve, stored};
 
 use crate::Stage;
 
@@ -82,6 +82,12 @@ pub fn tweak(cx: &mut App, edit_fn: impl FnOnce(&mut Knobs)) {
 pub fn accent(cx: &App) -> Oklch {
     let look = cx.global::<Look>();
     look.knobs.accent_color(look.picked.as_ref())
+}
+
+/// The theme drawn, resolved again: for a page outside the window (`tweak_theme::css`), on a change, not per frame.
+pub fn theme(cx: &App) -> Theme {
+    let look = cx.global::<Look>();
+    resolve(&look.knobs, &look.overrides, look.picked.as_ref())
 }
 
 /// The file as it is saved.
@@ -239,6 +245,12 @@ mod tests {
             paste(cx, r#"{ "version": 1, "extends": "hud", "text": 17 }"#);
             assert_eq!((knobs(cx).style, knobs(cx).text, &*knobs(cx).font), (Style::Hud, 17., "Roboto"));
         });
+    }
+
+    #[test]
+    fn the_theme_given_out_is_the_one_drawn() {
+        let (cx, _) = app_with_look(Some(r##"{ "version": 1, "extends": "web", "overrides": { "page": "#181818" } }"##), None);
+        cx.update(|cx| assert!(crate::Tokens::new(&theme(cx)) == *tokens(cx)));
     }
 
     #[test]

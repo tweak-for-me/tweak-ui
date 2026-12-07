@@ -190,6 +190,7 @@
   --font-mono: "JetBrains Mono", monospace;
   --color-scheme: dark;
   --motion-policy: full;
+  --pick: soft;
 }
 [data-mode="light"] {
   --accent-hover: #6b74d8;

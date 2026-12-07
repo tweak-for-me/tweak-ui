@@ -1,5 +1,12 @@
 @layer components {
     .tw-switch {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        width: 34px;
+        height: 20px;
+        padding: 2px;
+        border-radius: 999px;
         background: var(--stroke-3);
         transition: background-color var(--dur-fade) var(--ease-fade);
     }
@@ -8,12 +15,82 @@
         background: var(--accent-base);
     }
 
+    .tw-switch:disabled {
+        opacity: 0.5;
+    }
+
     .tw-switch-thumb {
+        display: block;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: var(--thumb);
+        box-shadow: var(--thumb-shadow);
         transition: translate var(--dur-slide) var(--ease-slide);
     }
 
     /* The track's width less its padding and the thumb. */
     .tw-switch[data-state="checked"] .tw-switch-thumb {
         translate: 14px;
+    }
+
+    .tw-switch-cell {
+        display: none;
+    }
+
+    /* A solid pick (a HUD's) or a forced `pair`: the off-on pair, each cell a word, the lit one the state. Side by side,
+       so a touch grows the cells: a hit area would reach into the other one. */
+    :is([data-pick="solid"] .tw-switch, .tw-switch[data-pair])[data-cells] {
+        width: auto;
+        height: max(var(--control-h-compact), var(--touch));
+        padding: 0;
+        overflow: hidden;
+        border-radius: var(--radius-sm);
+        background: none;
+        box-shadow: inset 0 0 0 1px var(--stroke-2);
+
+        & .tw-switch-thumb {
+            display: none;
+        }
+
+        & .tw-switch-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            /* A longer word (a language's) widens its cell. */
+            min-width: max(34px, var(--touch));
+            padding-inline: calc(var(--unit) * 1.5);
+            height: 100%;
+            color: var(--text-3);
+            transition:
+                background-color var(--dur-fade) var(--ease-fade),
+                color var(--dur-fade) var(--ease-fade);
+        }
+
+        &[data-state="unchecked"] [data-cell="off"] {
+            background: var(--neutral-soft);
+            color: var(--text-1);
+        }
+
+        &[data-state="checked"] [data-cell="on"] {
+            background: var(--accent-base);
+            color: var(--accent-fg);
+        }
+
+        /* Locked: the state stays readable, the accent goes. */
+        &:disabled {
+            opacity: 1;
+            box-shadow: inset 0 0 0 1px var(--stroke-1);
+
+            & .tw-switch-cell {
+                color: var(--text-4);
+            }
+
+            &[data-state="unchecked"] [data-cell="off"],
+            &[data-state="checked"] [data-cell="on"] {
+                background: var(--neutral-soft);
+                color: var(--text-3);
+            }
+        }
     }
 }

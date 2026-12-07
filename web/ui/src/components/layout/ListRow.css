@@ -1,0 +1,33 @@
+/* Utilities' layer: `touch-target` there makes the control relative on touch, which this must undo. */
+@layer utilities {
+    /* A stretched row: its title's control reaches over the row (static, so the row places its layer), and its ring
+       with it (a truncated title would clip its own). Its touch area is the row, never past it into a neighbor. */
+    .tw-list-row-stretch :is(button, a) {
+        position: static;
+        outline: none;
+
+        &::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+        }
+
+        &:focus-visible::before {
+            outline: 2px solid var(--accent-ink);
+            outline-offset: -2px;
+        }
+
+        &::after {
+            content: none;
+        }
+    }
+
+    /* The actions sit over that layer; what is not a control between them is the row's. */
+    .tw-list-row-actions {
+        pointer-events: none;
+
+        & :is(button, a, input, select, [tabindex]) {
+            pointer-events: auto;
+        }
+    }
+}

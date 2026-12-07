@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwEmpty, TwIcon, TwSpinner, useToast } from '@tweak/ui'
+import {
+    TwButton,
+    TwCallout,
+    TwEmpty,
+    TwIcon,
+    TwSpinner,
+    useToast,
+} from '@tweak/ui'
 
 const meta = { title: 'Feedback/Feedback' } satisfies Meta
 
@@ -66,6 +73,20 @@ export const Empty: Story = {
                     <template #leading><TwIcon name="icon-[lucide--search-x]" /></template>
                     <template #actions><TwButton variant="soft" tone="accent" label="Try again" /></template>
                 </TwEmpty>
+            </div>
+        `,
+    }),
+}
+
+export const Callouts: Story = {
+    render: () => ({
+        components: { TwCallout },
+        template: `
+            <div class="flex max-w-md flex-col gap-u-3">
+                <TwCallout icon="icon-[lucide--lock]" text="Open the file to edit it." />
+                <TwCallout tone="warning" icon="icon-[lucide--triangle-alert]" title="Almost full" text="Two folders are over their size." />
+                <TwCallout tone="danger" icon="icon-[lucide--wifi-off]" text="Offline. Changes wait until the server answers." />
+                <TwCallout tone="info" icon="icon-[lucide--info]" title="New here" />
             </div>
         `,
     }),

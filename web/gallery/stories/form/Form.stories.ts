@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwFormField, TwInput, TwSelect, TwSlider, TwSwitch } from '@tweak/ui'
+import {
+    TwFormField,
+    TwInput,
+    TwNumberField,
+    TwSelect,
+    TwSlider,
+    TwSwitch,
+} from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = { title: 'Form/Controls' } satisfies Meta
@@ -12,6 +19,7 @@ export const Fields: Story = {
         components: { TwFormField, TwInput, TwSelect },
         setup: () => ({
             name: ref(''),
+            query: ref('maps'),
             secret: ref('hunter2'),
             time: ref('Noon'),
             times: [
@@ -32,6 +40,10 @@ export const Fields: Story = {
                 <TwFormField label="Time of day">
                     <TwSelect v-model="time" :items="times" icon="icon-[lucide--clock]" />
                 </TwFormField>
+                <TwInput v-model="query" placeholder="Search" clear="Clear">
+                    <template #leading><span class="type-field text-accent-ink">/</span></template>
+                    <template #trailing><span class="type-meta">12</span></template>
+                </TwInput>
                 <TwInput disabled placeholder="Disabled" />
             </div>
         `,
@@ -47,6 +59,10 @@ export const Switches: Story = {
                 <TwSwitch v-model="saving" label="Auto-save" />
                 <TwSwitch v-model="sounds" label="Sounds" description="A cue on every change." />
                 <TwSwitch disabled aria-label="Unavailable" />
+                <!-- An off-on pair where the theme picks solid (the HUD preset); a thumb elsewhere. -->
+                <TwSwitch v-model="saving" label="Paired" off-label="Off" on-label="On" />
+                <!-- The pair under any theme. -->
+                <TwSwitch v-model="sounds" label="Always paired" off-label="Off" on-label="On" pair />
             </div>
         `,
     }),
@@ -71,6 +87,35 @@ export const Sliders: Story = {
                 </TwFormField>
                 <TwSlider v-model="volume" look="rail" label="Volume" />
                 <TwSlider v-model="span" label="Range" />
+                <TwFormField label="Ticks">
+                    <TwSlider v-model="steps" :min="0" :max="10" look="ticks" />
+                </TwFormField>
+                <TwFormField label="Cells">
+                    <TwSlider v-model="speed" :min="0.5" :max="3" :step="0.25" look="ticks" cells bubble>
+                        <template #value="{ value }">{{ value }}×</template>
+                    </TwSlider>
+                </TwFormField>
+            </div>
+        `,
+    }),
+}
+
+export const Numbers: Story = {
+    render: () => ({
+        components: { TwFormField, TwNumberField, TwSlider },
+        setup: () => ({ copies: ref(3), staged: ref(250), zoom: ref(1.5) }),
+        template: `
+            <div class="flex max-w-sm flex-col gap-u-4">
+                <TwFormField label="Copies">
+                    <TwNumberField v-model="copies" :min="1" :max="99" decrement-label="Fewer" increment-label="More" />
+                </TwFormField>
+                <TwFormField label="Budget" note="Not sent until you apply it.">
+                    <TwNumberField v-model="staged" :min="0" :step="50" staged decrement-label="Less" increment-label="More" />
+                </TwFormField>
+                <div class="flex items-center gap-u-3">
+                    <TwSlider v-model="zoom" :min="0.5" :max="3" :step="0.25" look="ticks" cells label="Zoom" />
+                    <TwNumberField v-model="zoom" :min="0.5" :max="3" :step="0.25" compact label="Zoom" />
+                </div>
             </div>
         `,
     }),

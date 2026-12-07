@@ -109,6 +109,8 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
         Motion::Full => "full",
     };
     put("--motion-policy", motion.into());
+    // A structural flag: a picked state solid (an off-on pair) or soft (a thumb). The kit selects on `data-pick`.
+    put("--pick", (if c.solid_pick { "solid" } else { "soft" }).into());
     out
 }
 
