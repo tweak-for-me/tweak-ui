@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use tweak_ui::{
-    Role,
-    widgets::{Press, Size, Variant, badge, badge_outline, button, button_with_icon, hint, keycap, toggle},
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, badge, badge_outline, button, button_with_icon, dot, hint, keycap, text, tile, toggle},
 };
 
 use super::{page, row, section, view};
@@ -64,6 +64,14 @@ impl Render for Buttons {
                     })))
                     .child(row(cx).children([Role::Accent, Role::Info].map(|role| badge_outline(format!("{role:?}"), role, None, cx))))
                     .child(hint("A state a value is in: a hairline in the role's color and, when given, a small glyph; no wash, so it is not a button.", cx)),
+            )
+            .child(
+                section("MARKS", cx)
+                    .child(row(cx).children(
+                        [Role::Accent, Role::Info, Role::Warning].map(|role| tile(role, 36., cx).child(text(Text::Heading, "A", cx))),
+                    ))
+                    .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(tokens(cx).color.tone(role).ink, 8.))))
+                    .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about.", cx)),
             )
             .child(
                 section("KEYCAPS", cx).child(

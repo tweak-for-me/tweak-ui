@@ -119,7 +119,8 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
   its own body (HUD 14, soft 15) and `text` scales them all. A field takes a role's family and size only: the caret
   follows no case or tracking.
   `badge` is a tag in a role's wash; `badge_outline` is a tag in a hairline of the role's color with an optional glyph, for a
-  state a value is in (it reads as no button).
+  state a value is in (it reads as no button). `tile` is a square in a role's wash and edge holding an initial or a glyph
+  in its ink; `dot` a round mark of a color before what it marks.
 - Readability is checked after overrides, on the pairs of paint the kit draws (a role's text on each material it is
   allowed on, a variant's caption on its fill, hover included); a caller who repaints owns the contrast. Text over
   media (an image or video stage) needs an opaque face or a scrim of bounded alpha: no check can know a video's

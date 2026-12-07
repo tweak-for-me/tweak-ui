@@ -1,5 +1,5 @@
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, HighlightStyle, ParentElement, Pixels, SharedString, Styled, TextTransform,
+    App, Div, ElementId, FontWeight, HighlightStyle, Hsla, ParentElement, Pixels, SharedString, Styled, TextTransform,
     component::text::{TextView, TextViewStyle},
     div, px, relative, rems,
 };
@@ -78,6 +78,28 @@ pub fn badge_outline(content: impl Into<SharedString>, role: Role, glyph: Option
         .border_color(tone.edge)
         .children(glyph.map(|path| icon(path, GLYPH, tone.ink)))
         .child(word)
+}
+
+/// A square in a role's wash and edge, what it holds centered in the role's ink: an account's initial, a feature's glyph.
+pub fn tile(role: Role, side: f32, cx: &App) -> Div {
+    let t = tokens(cx);
+    let tone = t.color.tone(role);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(side))
+        .rounded(t.radius(Radius::Base))
+        .border_1()
+        .border_color(tone.edge)
+        .bg(tone.soft)
+        .text_color(tone.ink)
+}
+
+/// A round mark of `color`, `side` px across, before what it marks.
+pub fn dot(color: impl Into<Hsla>, side: f32) -> Div {
+    div().flex_none().size(px(side)).rounded_full().bg(color.into())
 }
 
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the
