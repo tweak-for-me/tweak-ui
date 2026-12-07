@@ -2,11 +2,11 @@
 import { computed, useId } from 'vue'
 import { provideField } from './field'
 
-/** A caption over a control, a note or an error under it. It only draws and wires: the control keeps its focus. */
+/** A caption over a control, a description or an error under it. It only draws and wires: the control keeps its focus. */
 const props = defineProps<{
     label: string
-    note?: string
-    /** Shown in the danger tone in place of the note; `true` marks the control invalid with no text. */
+    description?: string
+    /** Shown in the danger tone in place of the description; `true` marks the control invalid with no text. */
     error?: string | boolean
     required?: boolean
 }>()
@@ -14,7 +14,7 @@ const props = defineProps<{
 const id = useId()
 const labelId = `${id}-label`
 const messageId = `${id}-message`
-const message = computed(() => (typeof props.error === 'string' ? props.error : props.note))
+const message = computed(() => (typeof props.error === 'string' ? props.error : props.description))
 
 provideField({
     id,

@@ -1,5 +1,5 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
-use tweak_ui::widgets::{WithTip, switch, tip};
+use tweak_ui::widgets::{WithTip, hint, switch, switch_pair, tip};
 
 use tweak_ui::{Text, widgets::text};
 
@@ -43,6 +43,19 @@ impl Render for Switches {
                                 .tip(tip("The switch has a tooltip and sits at the end of its row")),
                         ),
                 ),
+            )
+            .child(
+                section("PAIR, WHATEVER THE STYLE", cx)
+                    .child(labelled(
+                        switch_pair("pair", "Sound cues", self.0[1], cx).on_press(cx.listener(|this, _, _, cx| {
+                            this.0[1] = !this.0[1];
+                            cx.notify();
+                        })),
+                        "A toggle that names its state",
+                        cx,
+                    ))
+                    .child(labelled(switch_pair("pair-disabled", "Locked", true, cx).disabled(true), "Disabled", cx))
+                    .child(hint("`switch_pair`: the cells under any style; a `switch` above is a thumb where the style picks soft (the web preset).", cx)),
             )
             .child(
                 section("DISABLED", cx)

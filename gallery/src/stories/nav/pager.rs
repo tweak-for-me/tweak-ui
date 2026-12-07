@@ -29,11 +29,25 @@ impl Render for Pages {
             .on_page(setter(cx, |this: &mut Self, at| this.0 = at))
             .child(picture(self.0, cx));
         let one = pager("one", "Pictures", 0, 1).w(px(360.)).h(px(120.)).overflow_hidden().child(picture(0, cx));
+        let named = pager("named", "Pictures", self.0, PICTURES.len())
+            .label(PICTURES[self.0].1)
+            .glyphs("icons/arrow-left.svg", "icons/arrow-right.svg")
+            .w(px(360.))
+            .h(px(160.))
+            .overflow_hidden()
+            .rounded(t.radius(tweak_ui::Radius::Base))
+            .on_page(setter(cx, |this: &mut Self, at| this.0 = at))
+            .child(picture(self.0, cx));
         page(cx)
             .child(
                 section("PAGES", cx)
                     .child(many)
                     .child(hint("Click the arrows, or focus it and press Left, Right, Home or End: the page goes round.", cx)),
+            )
+            .child(
+                section("NAMED, ITS OWN ARROWS", cx)
+                    .child(named)
+                    .child(hint("`label` names the page before its place in the counter; `glyphs` are the arrows' own svgs.", cx)),
             )
             .child(section("ONE PAGE", cx).child(one).child(hint("Nothing is drawn over a single page.", cx)))
     }

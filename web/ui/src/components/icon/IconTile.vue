@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import type { Tone } from '../../tone'
+import type { Size, Tone } from '../../options'
 import TwIcon from './Icon.vue'
-
-export type IconTileSize = 'sm' | 'md' | 'lg'
 
 withDefaults(
     defineProps<{
-        name?: string
-        size?: IconTileSize
+        icon?: string
+        size?: Size
         tone?: Tone
         round?: boolean
     }>(),
@@ -15,7 +13,7 @@ withDefaults(
 )
 
 // The tile, then the glyph in it (TwIcon or a slotted one).
-const SIZES: Record<IconTileSize, string> = {
+const SIZES: Record<Size, string> = {
     sm: 'size-8 *:size-4',
     md: 'size-11 *:size-5',
     lg: 'size-12 *:size-5.5',
@@ -28,7 +26,7 @@ const SIZES: Record<IconTileSize, string> = {
         :class="[SIZES[size], round ? 'rounded-full' : 'rounded-md', tone === 'neutral' ? 'text-fg-2' : 'text-tone-ink']"
         :data-tone="tone">
         <slot>
-            <TwIcon v-if="name" :name="name" />
+            <TwIcon v-if="icon" :name="icon" />
         </slot>
     </span>
 </template>

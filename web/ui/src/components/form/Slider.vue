@@ -1,24 +1,27 @@
 <script setup lang="ts">
 import { SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
 import { computed } from 'vue'
-import { useField } from './field'
+import type { Size } from '../../options'
+import { omit, useField } from './field'
+
+// Attributes are reka's root's (`name`, `@value-commit`), but `aria-label`: each grip's.
+defineOptions({ inheritAttrs: false })
+const NAME = ['aria-label']
 
 export type SliderLook = 'bar' | 'rail' | 'ticks'
-type Size = 'sm' | 'md' | 'lg'
 
 /** As the GPUI kit's looks: `bar`, a thick bar cut at the value with a stick for a knob and a dot per step (`discrete`);
  *  `rail`, a thin track under a round knob; `ticks`, a tick per step lit up to the value (`cells`: a block per step
- *  over the whole width), a `bar` past `MAX_TICKS` steps or for a range. Two values make a range. */
+ *  over the whole width), a `bar` past `MAX_TICKS` steps or for a range. Two values make a range. Named by a
+ *  `TwFormField` or `aria-label`. */
 const props = withDefaults(
     defineProps<{
         min?: number
         max?: number
         step?: number
         look?: SliderLook
-        /** A bar's thickness. */
+        /** A bar's thickness (`--sl-h`, which a caller's class may set). */
         size?: Size
-        /** Names the grip when no `TwFormField` does. */
-        label?: string
         discrete?: boolean
         /** `ticks` as blocks that share the width. */
         cells?: boolean
@@ -32,7 +35,6 @@ const props = withDefaults(
 // Denser marks would read as a dashed line; more ticks than this would not fit a phone's width.
 const MAX_MARKS = 20
 const MAX_TICKS = 32
-const SIZES: Record<Size, string> = { sm: '12px', md: '18px', lg: '26px' }
 
 // Reka keeps an array of thumbs; the caller's model keeps its own shape.
 const model = defineModel<number | number[]>({ default: 0 })
@@ -76,7 +78,6 @@ const marks = computed(() => {
 })
 
 const rootStyle = computed(() => ({
-    '--sl-h': shown.value === 'rail' ? '16px' : SIZES[props.size],
     '--sl-from': from.value,
     '--sl-to': to.value,
     '--sl-count': ticks.value.length || undefined,
@@ -96,12 +97,14 @@ function thumbId(index: number) {
 
 <template>
     <SliderRoot
+        v-bind="omit($attrs, NAME)"
         v-model="values"
         as="fieldset"
         :min
         :max
         :step
         :disabled
+        :data-size="size"
         :data-look="shown"
         :data-cells="(ticked && cells) || undefined"
         :data-discrete="split || undefined"
@@ -132,8 +135,8 @@ function thumbId(index: number) {
             v-for="(_, index) in values"
             :key="index"
             :id="thumbId(index)"
-            :aria-label="values.length === 1 ? label : undefined"
-            :aria-labelledby="values.length === 1 && !label ? field?.labelId : undefined"
+            :aria-label="$attrs['aria-label'] as string | undefined"
+            :aria-labelledby="$attrs['aria-label'] ? undefined : field?.labelId"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
             class="tw-slider-grip" />

@@ -105,8 +105,14 @@ impl Selects {
 
 impl Render for Selects {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let locked = Dropdown::new(|label| select("locked", label, cx).w(px(240.)), "Surface", OPTIONS, 2, |_, _, _| {}).disabled(true);
         page(cx)
             .child(section("SELECT", cx).child(self.select(0, 240., cx)))
+            .child(
+                section("DISABLED", cx)
+                    .child(locked)
+                    .child(hint("Shows its value, takes no input and no tab stop; dimmed as any unavailable control.", cx)),
+            )
             .child(
                 section("A LIST WIDER THAN ITS TRIGGER", cx)
                     .child(

@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, type StyleValue, useTemplateRef } from 'vue'
+import type { Size } from '../../options'
+import { words } from '../../words'
+import { glyphs } from '../icon/glyphs'
 import TwIcon from '../icon/Icon.vue'
-import { useField } from './field'
+import { HEIGHTS, omit, useField } from './field'
 
-// The native input takes the attributes, not the frame around it.
+// `class` and `style` dress the frame; every other attribute is the native input's.
 defineOptions({ inheritAttrs: false })
+const FRAME = ['class', 'style']
 
 const props = withDefaults(
     defineProps<{
         type?: string
         placeholder?: string
         disabled?: boolean
-        /** A password's eye, named by this: it shows and masks the text, no tab stop. */
-        reveal?: string
-        /** A clear button while there is text, named by this; it empties the field and keeps the focus there. */
-        clear?: string
+        /** A password's eye: it shows and masks the text, no tab stop. Named by the words' `reveal`, or by this text. */
+        reveal?: boolean | string
+        /** A clear button while there is text: it empties the field and keeps the focus there. Named as `reveal`. */
+        clear?: boolean | string
         autocomplete?: string
-        /** `lg`: as tall as a large button beside it (a toolbar's search). */
-        size?: 'md' | 'lg'
+        size?: Size
     }>(),
     { type: 'text', autocomplete: 'off', size: 'md' },
 )
@@ -45,6 +48,9 @@ const field = useField()
 const input = useTemplateRef('input')
 const revealed = ref(false)
 const inputType = computed(() => (props.type === 'password' && revealed.value ? 'text' : props.type))
+// A part's own text, else the app's word; with neither it is left out.
+const revealName = computed(() => (props.reveal === true ? words().reveal : props.reveal || undefined))
+const clearName = computed(() => (props.clear === true ? words().clear : props.clear || undefined))
 
 // Chromium resets the selection when the type changes; the next frame puts it back.
 function toggleReveal() {
@@ -67,47 +73,48 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
     <!-- biome-ignore lint/a11y/noLabelWithoutControl: the label wraps the native input below -->
     <label
         class="tw-field flex w-full cursor-text items-center gap-2 px-3 text-fg-1"
-        :class="[size === 'lg' ? 'h-control-lg' : 'h-control-md', disabled && 'pointer-events-none opacity-50']">
+        :class="[HEIGHTS[size], disabled && 'pointer-events-none opacity-50', $attrs.class]"
+        :style="$attrs.style as StyleValue">
         <span v-if="$slots.leading" class="flex shrink-0 items-center text-fg-3">
             <slot name="leading" />
         </span>
         <input
             ref="input"
             :id="field?.id"
+            :aria-invalid="field?.invalid.value || undefined"
+            :aria-describedby="field?.describedBy.value"
             v-model="model"
-            v-bind="$attrs"
+            v-bind="omit($attrs, FRAME)"
             :type="inputType"
             :placeholder
             :disabled
             :autocomplete
-            :aria-invalid="field?.invalid.value || undefined"
-            :aria-describedby="field?.describedBy.value"
             class="type-field w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-3"
             @keydown.enter="onEnter" />
         <span v-if="$slots.trailing" class="flex shrink-0 items-center text-fg-3">
             <slot name="trailing" />
         </span>
         <button
-            v-if="clear && model !== ''"
+            v-if="clearName && model !== ''"
             type="button"
             class="touch-target flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
             :disabled
-            :aria-label="clear"
+            :aria-label="clearName"
             @mousedown.prevent
             @click="onClear">
-            <TwIcon name="icon-[lucide--x]" />
+            <TwIcon :name="glyphs.x" />
         </button>
         <button
-            v-if="type === 'password' && reveal"
+            v-if="type === 'password' && revealName"
             type="button"
             tabindex="-1"
             class="flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
             :disabled
-            :aria-label="reveal"
+            :aria-label="revealName"
             :aria-pressed="revealed"
             @mousedown.prevent
             @click="toggleReveal">
-            <TwIcon :name="revealed ? 'icon-[lucide--eye-off]' : 'icon-[lucide--eye]'" />
+            <TwIcon :name="revealed ? glyphs.eyeOff : glyphs.eye" />
         </button>
     </label>
 </template>

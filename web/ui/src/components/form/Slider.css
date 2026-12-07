@@ -1,5 +1,7 @@
 @layer components {
+    /* `--sl-h` is a bar's thickness by size; a caller's class sets any other. */
     .tw-slider {
+        --sl-h: 18px;
         --sl-r: calc(var(--sl-h) / 4);
         --sl-grip-w: max(3px, calc(var(--sl-h) / 6));
         --sl-gap: calc(var(--sl-h) / 3.5);
@@ -14,6 +16,14 @@
         /* A snapped stop slides; a free drag follows the pointer with no lag. */
         --sl-move: 0s;
         padding: calc(var(--sl-h) / 3) 0;
+    }
+
+    .tw-slider[data-size="sm"] {
+        --sl-h: 12px;
+    }
+
+    .tw-slider[data-size="lg"] {
+        --sl-h: 26px;
     }
 
     /* The wider thumb box is the cut in the bar and a target for the pointer. */
@@ -147,6 +157,7 @@
 
     /* A thin track under a round knob. */
     .tw-slider[data-look="rail"] {
+        --sl-h: 16px;
         --sl-r: 999px;
         --sl-grip-w: var(--sl-h);
         padding: 0.5rem 0;

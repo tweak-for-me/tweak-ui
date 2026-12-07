@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Text, tokens,
-    widgets::{Edge, bar, brackets, frame, hint, panel, pop, rows, text, well},
+    widgets::{Edge, bar, brackets, chrome, frame, grid, hint, panel, pop, rows, text, well},
 };
 
 use super::{page, row, section, view};
@@ -67,6 +67,23 @@ impl Render for Surfaces {
                             .map(|(edge, caption)| sample(bar(edge, cx), caption, 120., 70., cx)),
                     ),
                 ),
+            )
+            .child(
+                section("CHROME", cx)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(sample(bar(Edge::Bottom, cx), "bar", 320., 36., cx))
+                            .child(sample(chrome(cx), "chrome", 320., 90., cx))
+                            .child(sample(bar(Edge::Top, cx), "bar", 320., 36., cx)),
+                    )
+                    .child(hint("A bar's material with no hairline: a view that covers the page between the bars.", cx)),
+            )
+            .child(
+                section("GRID", cx)
+                    .child(sample(panel(cx).relative().child(grid(24., t.color.stroke_1)), "nothing here yet", 320., 120., cx))
+                    .child(hint("The stage's grid over a box of its own: a panel's empty ground.", cx)),
             )
             .child(section("BRACKETS", cx).child(sample(
                 panel(cx).relative().children(brackets(cx)),

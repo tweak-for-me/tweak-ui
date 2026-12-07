@@ -1,17 +1,24 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    AnyView, App, AppContext, Bounds, Context, Entity, IntoElement, Pixels, Render, Window, base::ElementExt, div, point, prelude::*, px,
-    size,
+    AnyView, App, AppContext, Bounds, Context, Entity, IntoElement, Pixels, Render, Window,
+    base::{Align, ElementExt},
+    div, point,
+    prelude::*,
+    px, size,
 };
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Dropdown, MenuEvent, Popover, Press, Side, Size, Variant, button, hint, popover, popover_at, select, text, well},
+    widgets::{
+        Dropdown, ListBox, MenuEvent, Popover, Press, Side, Size, Variant, button, hint, list_option, popover, popover_at, select, text,
+        well,
+    },
 };
 
 use super::{page, row, section, setter, view};
 
 const OPTIONS: [&str; 4] = ["Flat", "Subtle", "Glass", "Outline"];
+const RECENT: [&str; 3] = ["Annual report", "Budget 2027", "Roadmap"];
 
 /// What the form's dropdown shows: kept here, as a popover's content is built each frame it is shown.
 struct Pick {
@@ -26,6 +33,8 @@ struct Demo {
     /// The pin whose popover is open, and where the canvas was drawn: pins are placed in it.
     pin: Option<usize>,
     canvas: Rc<Cell<Bounds<Pixels>>>,
+    /// The tight popover's current row.
+    recent: usize,
 }
 
 /// Pins on the canvas: where each is in it, in px.
@@ -33,7 +42,29 @@ const PINS: [(f32, f32); 3] = [(40., 30.), (170., 90.), (300., 40.)];
 const PIN: f32 = 18.;
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |cx| Demo { pick: cx.new(|_| Pick { current: 0, open: false }), owned: false, pin: None, canvas: Rc::default() })
+    view(cx, |cx| Demo { pick: cx.new(|_| Pick { current: 0, open: false }), owned: false, pin: None, canvas: Rc::default(), recent: 0 })
+}
+
+/// A list whose rows bring their own inset, in a popover padded as a menu (`tight`): a pop's list, its current row
+/// focused; a pick closes it.
+fn recent(current: usize, cx: &Context<Demo>) -> Popover {
+    let trigger = button("recent", "Recent", Variant::Outline, Role::Neutral, Size::Md, cx);
+    let pick = Rc::new(setter(cx, |this: &mut Demo, at: usize| this.recent = at));
+    popover("Recent", trigger, move |handle, _, cx| {
+        let t = tokens(cx);
+        let rows = RECENT.iter().enumerate().map(|(at, &name)| {
+            let (handle, pick) = (handle.clone(), pick.clone());
+            list_option(("recent", at), name, at == current, cx).h(px(30.)).px(t.u(2.5)).child(text(Text::Body, name, cx)).on_activate(
+                move |_, window, cx| {
+                    pick(at, window, cx);
+                    handle.close(window, cx);
+                },
+            )
+        });
+        ListBox::new(div().id("recent-list").flex().flex_col().gap(px(2.)), "Recent", Some(current)).in_pop(true).rows(rows)
+    })
+    .tight()
+    .width(px(220.))
 }
 
 /// A button that opens a popover saying `words`, preferring `side`.
@@ -133,6 +164,21 @@ impl Render for Demo {
                         "A side is a preference: it flips to the opposite side, and shifts into the window, when it does not fit.",
                         cx,
                     )),
+            )
+            .child(
+                section("ALIGN", cx)
+                    .child(
+                        row(cx)
+                            .child(sample("Start", Side::Bottom, "At its button's start.", cx).align(Align::Start))
+                            .child(sample("Middle", Side::Bottom, "At its button's middle, the default.", cx))
+                            .child(sample("End", Side::Bottom, "At its button's end.", cx).align(Align::End)),
+                    )
+                    .child(hint("Along the side it opens on: at the trigger's start, its middle or its end.", cx)),
+            )
+            .child(
+                section("TIGHT, A LIST IN IT", cx)
+                    .child(row(cx).child(recent(self.recent, cx)))
+                    .child(hint(format!("A menu's pad for rows with their own inset. {} is current.", RECENT[self.recent]), cx)),
             )
             .child(
                 section("FORM", cx)

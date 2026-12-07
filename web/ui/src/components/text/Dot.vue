@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import type { Tone } from '../../tone'
-
-export type DotSize = 'sm' | 'md' | 'lg'
+import type { Size, Tone } from '../../options'
 
 /** A status mark; `halo` is a soft ring, a live state standing still. */
-withDefaults(defineProps<{ tone?: Tone; size?: DotSize; halo?: boolean }>(), {
-    tone: 'success',
+withDefaults(defineProps<{ tone?: Tone; size?: Size; halo?: boolean }>(), {
+    tone: 'neutral',
     size: 'sm',
 })
 
-const SIZES: Record<DotSize, string> = {
+const SIZES: Record<Size, string> = {
     sm: 'size-1.5',
     md: 'size-2',
     lg: 'size-3',

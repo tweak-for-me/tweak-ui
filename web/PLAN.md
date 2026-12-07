@@ -82,6 +82,35 @@ drawers), and the stepped slider's cells are a variant of the ticks look.
     (the cells whatever the pick, as GPUI's `switch_pair`); a locked Switch pair and ticks drop the accent, keep the state;
     `border-panel-stroke`; the Vite plugin strips `?v=` from the icons map's id.
 
+## Slice 3: options and flexibility
+17. [x] **One grammar** (`DESIGN.md`, Options): `Size` and `Tone` in `options.ts` (`SIZES`, `TONES`), no component's
+    own list; `Input`, `Select` and `Cover` take every size, `NumberField` takes `size`; every `tone` defaults to
+    neutral (`Dot` was success). Contract rules `own-scale` and `glyph-literal`.
+18. [x] **Attributes where a caller means them**: `Modal` and `Drawer` give theirs to the card (their roots render
+    nothing, so a class was lost); `Input` and `Switch` dress the frame and the row with `class` and `style`, the rest
+    goes to the control; `NumberField` and `Slider` keep reka's root and send `aria-label` to the input and every grip;
+    the kit's `aria-*` bind before the caller's (an `aria-describedby` was wiped). `Switch` reads a `FormField` and
+    links its description. `attrs.test.ts` (jsdom) holds each.
+19. [x] **Words and glyphs**: `setWords` (close, off, on, decrease, increase, reveal, clear), a control's prop first;
+    `setGlyphs` over `glyphs`, the GPUI kit's stock names. `Modal`'s close shows by the word, never when `persistent`.
+20. [x] **Density** on Tailwind's spacing names (`--spacing-u-*`, a closed scale): `Drawer`'s `mt-u-1` drew nothing.
+    `device.css` holds the safe area and touch; `Slider`'s thickness is `--sl-h` in its CSS, which a class may set.
+21. [x] **Gallery**: a story file per component, a Playground of its options, then Variants and States drawing every
+    prop and slot (`stories.test.ts`: it renders each story's template). The Toast stories mount their own toaster
+    (`parameters.toaster: false`), so its options are args.
+
+Breaking for an app on the kit (its vue-tsc does not flag an unknown prop or slot: each falls through silently):
+- `TwDrawer` `#footer` is `#actions`, `meta` is `count`, `dismissible` is `persistent` (inverted).
+- `TwCallout` `text` and `TwFormField` `note` are `description`; `TwListRow` `#meta` is `#description`;
+  `TwCollapsible` `#icon` is `#leading`; `TwIconTile` `name` is `icon`.
+- `TwEmpty` `#leading` replaces the tile: a glyph is `icon="…"`, a spinner `<TwIconTile size="lg"><TwSpinner /></TwIconTile>`.
+- `TwSlider`, `TwNumberField`, `TwSpinner` and `TwToaster` `label` is the `aria-label` attribute; `TwSwitch` `ariaLabel`
+  is the attribute too, unchanged in a template. `TwToaster` `dismissLabel` is `closeLabel`, or the words' `close`.
+- `TwInput` `reveal` and `clear` also take `true` (the words'); a string still names them.
+- The words once at the root: `setWords({ close, off, on, decrease, increase, reveal, clear })` in place of each
+  `closeLabel`, `offLabel`, `onLabel`, `decrementLabel`, `incrementLabel`, which stay for a word of its own.
+- Gone: `ButtonSize`, `CoverSize`, `DotSize`, `IconTileSize` (`Size`).
+
 ## Found on the way
 - Tailwind's namespaces share names with the theme's (`--radius-md`, `--font-mono`). `@theme inline reference` maps
   them with no redeclaration (a plain `inline` writes `--radius-md: var(--radius-md)` into `:root, :host`); a test
@@ -103,8 +132,7 @@ drawers), and the stepped slider's cells are a variant of the ticks look.
   `solid_pick`, which the contract does not carry); no bump or spring easing (GPUI moves by fade and slide only).
 - Not in the contract yet: the pop's nose (Select draws none), `solid_pick` and the other structural flags. Add
   names to `css` when a web component needs one.
-- Copy comes by prop, never in English in the kit: Toaster's `label` and `dismissLabel`, Modal's `closeLabel`,
-  Input's `reveal`, Spinner's `label`.
+- Copy is the app's, never English in the kit: by prop, or once by `setWords` (slice 3).
 - No wasm-bindgen: its CLI must match the crate's version on every machine. A bare `free` export replaces libc's in
   a native build (clippy caught it), so the exports carry the `tw_` prefix.
 - The gallery names the theme crate's six `ACCENTS` itself (a toolbar needs a static list); an `accents` export

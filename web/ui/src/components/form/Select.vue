@@ -13,20 +13,26 @@ import {
     SelectViewport,
 } from 'reka-ui'
 import { computed } from 'vue'
+import type { Size } from '../../options'
+import { glyphs } from '../icon/glyphs'
 import TwIcon from '../icon/Icon.vue'
-import { type Option, toOption, useField } from './field'
+import { HEIGHTS, type Option, toOption, useField } from './field'
 
+// The root renders nothing: attributes are the trigger's.
 defineOptions({ inheritAttrs: false })
 
 /** A face of the current option over a list as wide as it, opened under its start, scrolled to the current option. */
-const props = defineProps<{
-    items: (Option<T> | T)[]
-    placeholder?: string
-    disabled?: boolean
-    /** A glyph before the value whatever is picked (a clock for a duration). */
-    icon?: string
-    size?: 'md' | 'lg'
-}>()
+const props = withDefaults(
+    defineProps<{
+        items: (Option<T> | T)[]
+        placeholder?: string
+        disabled?: boolean
+        /** A glyph before the value whatever is picked (a clock for a duration). */
+        icon?: string
+        size?: Size
+    }>(),
+    { size: 'md' },
+)
 
 const model = defineModel<T>()
 
@@ -41,16 +47,16 @@ const field = useField()
     <SelectRoot v-model="model" :disabled>
         <SelectTrigger
             :id="field?.id"
-            v-bind="$attrs"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
+            v-bind="$attrs"
             class="tw-field type-name flex w-full items-center justify-between gap-2 px-3 text-fg-1 disabled:opacity-50 data-placeholder:text-fg-3"
-            :class="size === 'lg' ? 'h-control-lg' : 'h-control-md'">
+            :class="HEIGHTS[size]">
             <SelectValue :placeholder class="flex min-w-0 items-center gap-2">
                 <TwIcon v-if="leading" :name="leading" class="shrink-0 text-fg-2" />
                 <span class="truncate">{{ current?.label ?? placeholder }}</span>
             </SelectValue>
-            <TwIcon name="icon-[lucide--chevron-down]" class="tw-select-chevron shrink-0 text-fg-3" />
+            <TwIcon :name="glyphs.chevronDown" class="tw-select-chevron shrink-0 text-fg-3" />
         </SelectTrigger>
 
         <SelectPortal>
@@ -62,7 +68,7 @@ const field = useField()
                 :collision-padding="8"
                 class="tw-pop tw-float tw-menu layer-float min-w-(--reka-select-trigger-width) rounded-lg">
                 <SelectScrollUpButton class="flex shrink-0 justify-center py-1 text-fg-3">
-                    <TwIcon name="icon-[lucide--chevron-up]" />
+                    <TwIcon :name="glyphs.chevronUp" />
                 </SelectScrollUpButton>
                 <SelectViewport class="tw-scroll p-u-1">
                     <SelectItem
@@ -74,12 +80,12 @@ const field = useField()
                         <TwIcon v-if="option.icon" :name="option.icon" class="shrink-0" />
                         <SelectItemText class="min-w-0 flex-1 truncate">{{ option.label }}</SelectItemText>
                         <SelectItemIndicator class="flex shrink-0 text-accent-ink">
-                            <TwIcon name="icon-[lucide--check]" />
+                            <TwIcon :name="glyphs.check" />
                         </SelectItemIndicator>
                     </SelectItem>
                 </SelectViewport>
                 <SelectScrollDownButton class="flex shrink-0 justify-center py-1 text-fg-3">
-                    <TwIcon name="icon-[lucide--chevron-down]" />
+                    <TwIcon :name="glyphs.chevronDown" />
                 </SelectScrollDownButton>
             </SelectContent>
         </SelectPortal>

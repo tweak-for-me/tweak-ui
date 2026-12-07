@@ -1,7 +1,10 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, badge, badge_outline, button, button_with_icon, dot, hint, keycap, text, tile, toggle},
+    widgets::{
+        Press, Size, Variant, badge, badge_outline, button, button_with_icon, caption, dot, hint, icon, icon_button, keycap, keycap_button,
+        pressable, text, tile, toggle,
+    },
 };
 
 use super::{page, row, section, view};
@@ -23,13 +26,18 @@ impl Render for Buttons {
             (Variant::Link, "Link"),
         ];
         let sizes = [(Size::Sm, "Small"), (Size::Md, "Medium"), (Size::Lg, "Large")];
+        let t = tokens(cx);
+        let side = t.character.controls[Size::Md as usize].height;
+        // The stock bundle's (`gpui_kit::assets::Assets`): a glyph outside it draws nothing.
+        let glyphs =
+            [("Star", "icons/star.svg"), ("Copy", "icons/copy.svg"), ("Search", "icons/search.svg"), ("Settings", "icons/settings.svg")];
         page(cx)
             .child(section("VARIANTS", cx).children(roles.iter().enumerate().map(|(r, &role)| {
                 row(cx).children(
                     variants
                         .iter()
                         .enumerate()
-                        .map(|(v, &(variant, name))| button(("variant", r * 4 + v), name, variant, role, Size::Md, cx)),
+                        .map(|(v, &(variant, name))| button(("variant", r * variants.len() + v), name, variant, role, Size::Md, cx)),
                 )
             })))
             .child(section("SIZES", cx).child(row(cx).children(
@@ -38,6 +46,22 @@ impl Render for Buttons {
             .child(section("WITH AN ICON", cx).child(row(cx).children(variants.iter().take(4).enumerate().map(
                 |(at, &(variant, name))| button_with_icon(("icon", at), name, "icons/plus.svg", variant, Role::Neutral, Size::Md, cx),
             ))))
+            .child(section("GLYPH ONLY", cx).child(row(cx).children(glyphs.iter().enumerate().map(|(at, &(name, path))| {
+                icon_button(("glyph", at), name, icon(path, 16., t.color.text_2), side, cx).on_press(|_, _, _| {})
+            }))))
+            .child(
+                section("BUILT FROM PARTS", cx)
+                    .child(
+                        row(cx).child(
+                            pressable("parts", "Inbox, 3 new", Variant::Soft, Role::Neutral, Size::Md, cx)
+                                .child(icon("icons/inbox.svg", 16., t.color.text_2))
+                                .child(caption("parts-caption", "Inbox", Size::Md, cx))
+                                .child(badge("3", Role::Accent, cx))
+                                .on_press(|_, _, _| {}),
+                        ),
+                    )
+                    .child(hint("A button's face with no content (`pressable`), its caption cut where it does not fit (`caption`).", cx)),
+            )
             .child(section("UNAVAILABLE", cx).child(row(cx).children(variants.iter().enumerate().map(|(at, &(variant, name))| {
                 button(("off", at), name, variant, Role::Neutral, Size::Md, cx).on_press_unless(true, |_, _, _| {})
             }))))
@@ -70,16 +94,18 @@ impl Render for Buttons {
                     .child(row(cx).children(
                         [Role::Accent, Role::Info, Role::Warning].map(|role| tile(role, 36., cx).child(text(Text::Heading, "A", cx))),
                     ))
-                    .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(tokens(cx).color.tone(role).ink, 8.))))
+                    .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(t.color.tone(role).ink, 8.))))
                     .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about.", cx)),
             )
             .child(
-                section("KEYCAPS", cx).child(
-                    div()
-                        .flex()
-                        .gap(tweak_ui::tokens(cx).u(2.))
-                        .children(["Cmd", "K", "Ctrl K"].iter().enumerate().map(|(at, &keys)| keycap(("key", at), keys, cx))),
-                ),
+                section("KEYCAPS", cx)
+                    .child(
+                        div().flex().gap(t.u(2.)).children(["Cmd", "K", "Ctrl K"].iter().enumerate().map(|(at, &keys)| keycap(("key", at), keys, cx))),
+                    )
+                    .child(div().flex().gap(t.u(2.)).children(["F1", "Alt Z"].iter().enumerate().map(|(at, &keys)| {
+                        keycap_button(("bind", at), keys, "Change the key", cx).on_press(|_, _, _| {})
+                    })))
+                    .child(hint("A keycap that presses (`keycap_button`): a key to bind anew.", cx)),
             )
     }
 }

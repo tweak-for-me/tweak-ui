@@ -1,5 +1,5 @@
 export {
-    type ButtonSize,
+    type ButtonText,
     type ButtonVariant,
     default as TwButton,
 } from './components/button/Button.vue'
@@ -22,12 +22,10 @@ export {
     type SliderLook,
 } from './components/form/Slider.vue'
 export { default as TwSwitch } from './components/form/Switch.vue'
-export { type CoverSize, default as TwCover } from './components/icon/Cover.vue'
+export { default as TwCover } from './components/icon/Cover.vue'
+export { type Glyphs, glyphs, setGlyphs } from './components/icon/glyphs'
 export { default as TwIcon } from './components/icon/Icon.vue'
-export {
-    default as TwIconTile,
-    type IconTileSize,
-} from './components/icon/IconTile.vue'
+export { default as TwIconTile } from './components/icon/IconTile.vue'
 export { default as TwBar } from './components/layout/Bar.vue'
 export { default as TwChipRow } from './components/layout/ChipRow.vue'
 export { default as TwCollapsible } from './components/layout/Collapsible.vue'
@@ -35,8 +33,9 @@ export { default as TwListRow } from './components/layout/ListRow.vue'
 export { default as TwDrawer } from './components/overlay/Drawer.vue'
 export { default as TwModal } from './components/overlay/Modal.vue'
 export { default as TwBadge } from './components/text/Badge.vue'
-export { type DotSize, default as TwDot } from './components/text/Dot.vue'
+export { default as TwDot } from './components/text/Dot.vue'
 export { default as TwEyebrow } from './components/text/Eyebrow.vue'
 export { default as TwKbd } from './components/text/Kbd.vue'
+export { SIZES, type Size, TONES, type Tone } from './options'
 export { applyTheme, type ThemeVars } from './theme'
-export type { Tone } from './tone'
+export { setWords, type Words } from './words'

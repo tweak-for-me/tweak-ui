@@ -1,11 +1,20 @@
 @layer components {
     /* Its buttons sit side by side with the field, so a touch grows them rather than their hit areas. */
     .tw-number {
-        height: max(var(--control-h-md), var(--touch));
+        --number-h: var(--control-h-md);
+        height: max(var(--number-h), var(--touch));
+    }
+
+    .tw-number[data-size="sm"] {
+        --number-h: var(--control-h-sm);
+    }
+
+    .tw-number[data-size="lg"] {
+        --number-h: var(--control-h-lg);
     }
 
     .tw-number-step {
-        width: max(var(--control-h-md), var(--touch));
+        width: max(var(--number-h), var(--touch));
         transition:
             background-color var(--dur-fade) var(--ease-fade),
             color var(--dur-fade) var(--ease-fade);

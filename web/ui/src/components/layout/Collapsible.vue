@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import { ref, watch } from 'vue'
+import { glyphs } from '../icon/glyphs'
 import TwIcon from '../icon/Icon.vue'
 
 /** A header over a body that grows and shrinks as a slide: the motion level snaps it. The header is the caller's
- *  (`trigger`, given `open`) or, with a `title`, a section's band: an `icon`, the title, its `count`, an `aside` at
- *  the end and a chevron that turns. */
+ *  (`trigger`, given `open`) or, with a `title`, a section's band: a `leading` glyph, the title, its `count`, an
+ *  `aside` at the end and a chevron that turns. */
 defineProps<{ disabled?: boolean; title?: string; count?: string | number }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -29,13 +30,13 @@ function onAnimation(event: AnimationEvent, done: boolean) {
         <CollapsibleTrigger
             v-if="title"
             class="tw-collapsible-head flex w-full items-center gap-u-2 bg-panel px-u-4 text-left">
-            <slot name="icon" />
+            <slot name="leading" />
             <span class="type-heading truncate text-fg-1">{{ title }}</span>
             <span v-if="count !== undefined" class="type-meta tabular-nums text-fg-3">{{ count }}</span>
             <span class="type-meta ml-auto flex shrink-0 items-center gap-u-2 tabular-nums text-fg-3">
                 <slot name="aside" />
             </span>
-            <TwIcon name="icon-[lucide--chevron-down]" class="tw-collapsible-chevron shrink-0 text-fg-3" />
+            <TwIcon :name="glyphs.chevronDown" class="tw-collapsible-chevron shrink-0 text-fg-3" />
         </CollapsibleTrigger>
         <CollapsibleTrigger v-else-if="$slots.trigger" as-child>
             <slot name="trigger" :open="open" />

@@ -3,6 +3,7 @@
 @import "./tokens.css";
 @import "./type.css";
 @import "./motion.css";
+@import "./device.css";
 @import "./base.css";
 
 /* Components' looks are here, not in SFC styles: a bundler puts those before Tailwind's `@layer` order, which puts
@@ -18,3 +19,6 @@
 @import "./components/overlay/Drawer.css";
 @import "./components/overlay/Modal.css";
 @import "./components/text/Kbd.css";
+
+/* Tailwind cannot scan a dependency's sources without it. */
+@source "./components";

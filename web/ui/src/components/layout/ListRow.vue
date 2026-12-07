@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import TwIconTile from '../icon/IconTile.vue'
 
-/** A row of a list: a leading glyph or art, a name with its meta or `description` under it, actions at the end, and a
- *  `body` line under all of them for a control too wide to trail the name. Washed in the accent while `selected`; as
+/** A row of a list: a leading glyph or art, a name with its `description` under it, actions at the end, and a `body`
+ *  line under all of them for a control too wide to trail the name. Washed in the accent while `selected`; as
  *  a button or a link (`as`) it lights on hover. `flush`: edge to edge at the page's inset, the selected fill instead of
  *  the accent's, a name that wraps; its list draws the hairlines (`divide-y`). `dense`: a sidebar's height. `stretch`:
  *  the button or link in `title` covers the row, so a press anywhere off the actions is its. */
@@ -34,7 +34,7 @@ withDefaults(
         :aria-current="selected || undefined">
         <div class="flex w-full items-center" :class="flush ? 'min-h-control-lg gap-u-2' : 'min-h-10 gap-u-3'">
             <slot name="leading">
-                <TwIconTile v-if="icon" :name="icon" size="sm" />
+                <TwIconTile v-if="icon" :icon size="sm" />
             </slot>
             <div class="flex min-w-0 flex-1 flex-col gap-0.75">
                 <div class="flex flex-wrap items-center gap-2">
@@ -45,7 +45,7 @@ withDefaults(
                     </span>
                     <slot name="badge" />
                 </div>
-                <slot name="meta">
+                <slot name="description">
                     <p v-if="description" class="type-hint text-fg-3">{{ description }}</p>
                 </slot>
             </div>

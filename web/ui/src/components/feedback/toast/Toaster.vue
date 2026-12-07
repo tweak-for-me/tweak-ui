@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import { words } from '../../../words'
 import TwToast from './Toast.vue'
 import { useToast } from './toast'
 
-/** Where `useToast().add` lands: the bottom right, the width of a phone above its dock (`--toast-offset-bottom`). */
+/** Where `useToast().add` lands: the bottom right, the width of a phone above its dock (`--toast-offset-bottom`). Name
+ *  the region by `aria-label`. */
 withDefaults(
     defineProps<{
-        /** Names the region for assistive tech. */
-        label: string
-        /** Names each toast's close. */
-        dismissLabel: string
+        /** Names each toast's close, which is always drawn; the words' `close` without it. */
+        closeLabel?: string
         duration?: number
     }>(),
     { duration: 5000 },
@@ -35,7 +35,6 @@ function pin(el: Element) {
 <template>
     <TransitionGroup
         tag="ol"
-        :aria-label="label"
         aria-live="polite"
         class="tw-toaster pointer-events-none fixed bottom-0 layer-toast flex flex-col gap-u-2 p-u-4 max-lg:inset-x-0 lg:right-0 lg:w-100"
         enter-active-class="transition-[opacity,translate] duration-fade ease-fade"
@@ -50,7 +49,7 @@ function pin(el: Element) {
             :toast
             :duration
             :hidden
-            :dismiss-label="dismissLabel"
+            :close-label="closeLabel ?? words().close"
             @dismiss="remove(toast.id)" />
     </TransitionGroup>
 </template>

@@ -600,7 +600,9 @@ the open story on a canvas, the knobs docked at the right, the kit's `Stage` beh
 - A story is a small view with its own state, made once by `fn(&mut Window, &mut App) -> AnyView` from the registry
   (`stories::STORIES`) and kept while another is open. One file per control, in the kit's folders (`stories/form/`,
   `menu/`, `nav/`); its sections are named as Storybook's: Playground, Variants, States. Only kit controls: a missing
-  one (an alert, a menu's items) is a gap in the kit, not a div in a story. Every new control gets its story here.
+  one (an alert, a menu's items) is a gap in the kit, not a div in a story. Every new control gets its story here, with a
+  sample of each look and builder option it takes; its glyphs come from gpui-kit's default bundle, as one outside it
+  draws nothing.
 - The Tour story shows the kit's tour runner over its own samples: a tour is data (steps over anchors), the gallery's
   `Guide` says what holds and what to say, a route opens the story. The tours of an app stay the app's.
 - The dock is the app's: it reads and writes the look through `look`; the clipboard and the file picker are its own.
@@ -611,9 +613,11 @@ the open story on a canvas, the knobs docked at the right, the kit's `Stage` beh
 ## Web kit
 
 `web/ui` (`@tweak/ui`: Vue 3.5, reka-ui, Tailwind 4; source only, no build step; components `Tw*`, classes `tw-*`),
-`web/theme` (`@tweak/theme`: the theme crate as WASM) and `web/gallery` (Storybook 10, the web's storybook: one story
-per component, made of kit components only). Ported from Steam-Organizer's kit, which came from framepod's, to look and
-behave as the GPUI kit does. Ported as a web app needs a component, not all at once.
+`web/theme` (`@tweak/theme`: the theme crate as WASM) and `web/gallery` (Storybook 10, the web's storybook: a story
+file per component, a Playground of its options, then Variants and States that draw every prop and slot, made of kit
+components only). Ported from
+Steam-Organizer's kit, which came from framepod's, to look and behave as the GPUI kit does. Ported as a web app needs a
+component, not all at once.
 
 - **The contract is CSS custom properties.** `tweak_theme::css(&Theme)` is a flat `[name, value]` list; the kit reads
   the names and derives no palette color (no `oklch(from ...)`, no `color-mix` for a role): the color math lives in the
@@ -634,7 +638,26 @@ behave as the GPUI kit does. Ported as a web app needs a component, not all at o
   math, which the native side shares.
 - **Component CSS** is a `.css` beside the component in `@layer components`, imported by `styles.css`, never an SFC
   `<style>`: a bundler emits those before Tailwind's layer order, under `base`. Tests in `web/ui/tests` hold that and
-  the contract (no copy, colors, layers, timings or text sizes as literals).
+  the contract (no copy, colors, layers, timings, text sizes or glyphs as literals).
+- **Options** are one grammar. `tone` and `size` are the kit's `Tone` and `Size` (`options.ts`, the GPUI kit's `Role`
+  and `Size`, listed as `TONES` and `SIZES`), never a component's own list; a `tone` defaults to neutral, a control's
+  size is its height (`--control-h-*`). `label` is a caption one sees, `title` a block's heading, `description` the line
+  under either; a slot replaces the prop of its name, `icon` is a glyph (`TwIcon` alone takes `name`), `#leading`
+  replaces the leading visual and `#actions` holds the buttons. A way to be drawn is `variant` on a button and `look`
+  elsewhere, as in the GPUI kit. `persistent` is what must be answered: no swipe, scrim, Escape or close takes it away.
+- **Attributes** reach what a caller means: `class` and `style` the visible root (a field's frame, a switch's row, a
+  dialog's card, never a renderless reka root); the rest reka's root where there is one, so its options and events
+  (`name`, `@value-commit`, `@open-auto-focus`) stay open, else the control; a name for assistive tech only is the
+  `aria-label` attribute, on the element that takes the focus. The kit's defaults bind before them, so the caller's
+  win. A component's CSS sits in `components`, so a caller's utility beats it; a utility the kit sets on the same
+  element is beaten with Tailwind's `!` (`w-48!`), since one property's utilities sort by name. `attrs.test.ts` mounts
+  each component in jsdom and holds where they land.
+- **Words and glyphs** are the app's, set once: `setWords` (the GPUI kit's `set_words`: a close, a switch's cells, a
+  number field's steppers, a field's reveal and clear; no English in the kit, a control's `<part>Label` wins, a part
+  with no word is left out but a toast's close) and `setGlyphs` over `glyphs`, the stock glyphs by the GPUI kit's
+  names (`x`, `chevronDown`, `eyeOff`), for an app on another icon set.
+- **Density** is a closed scale on Tailwind's spacing names (`--spacing-u-*`): `p-u-4` is 4 `--unit`, on every spacing
+  utility (`-mt-u-1`, `size-u-5`); a step off it draws nothing, and a test lists every one the kit names.
 - **Fonts are names.** The kit ships no font files: `--font-ui` and `--font-mono` name the families, an app loads its
   own.
 - **Names**, `<role>` is accent, neutral, success, warning, danger, info; `<face>` is panel, pop, bar:
@@ -657,7 +680,8 @@ behave as the GPUI kit does. Ported as a web app needs a component, not all at o
   whatever the kit's own install did; an edit to the kit needs a reinstall there). Not a workspace entry: both installs
   would write the kit's `node_modules`. By git: `github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`. The kit names no
   app, so its classes, keyframes and symbols are `tw-*`; an app's copy and icons stay its own.
-- **Checks.** `pnpm verify` in `web/`: types (`vue-tsc`), tests (`vitest`, the contract rules), `biome`.
+- **Checks.** `pnpm verify` in `web/`: types (`vue-tsc`), tests (`vitest`: the contract rules, the density scale, where
+  attributes land, every option drawn in a story), `biome`.
 
 ## Kit layout
 

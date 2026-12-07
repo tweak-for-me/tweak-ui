@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, useAttrs } from 'vue'
-import type { Tone } from '../../tone'
+import type { Size, Tone } from '../../options'
 import TwSpinner from '../feedback/Spinner.vue'
 import TwIcon from '../icon/Icon.vue'
 
 defineOptions({ inheritAttrs: false })
 
 export type ButtonVariant = 'solid' | 'soft' | 'outline' | 'ghost' | 'link'
-export type ButtonSize = 'sm' | 'md' | 'lg'
 /** The text roles a caption may take besides its own `label`. */
 export type ButtonText = 'label' | 'name' | 'heading' | 'lead' | 'title' | 'headline'
 
@@ -16,7 +15,7 @@ const props = withDefaults(
         label?: string
         variant?: ButtonVariant
         tone?: Tone
-        size?: ButtonSize
+        size?: Size
         /** A glyph before the caption, and one after it (a chevron). */
         icon?: string
         iconEnd?: string
@@ -65,24 +64,24 @@ function preventInactive(event: MouseEvent) {
 }
 
 // Heights and captions follow the style, never density.
-const SIZES: Record<ButtonSize, string> = {
+const SIZES: Record<Size, string> = {
     sm: 'h-control-sm px-3',
     md: 'h-control-md px-3',
     lg: 'h-control-lg px-4',
 }
 // A caption that wraps grows the face from that height.
-const WRAPPED: Record<ButtonSize, string> = {
+const WRAPPED: Record<Size, string> = {
     sm: 'min-h-control-sm px-3 py-1',
     md: 'min-h-control-md px-3 py-1',
     lg: 'min-h-control-lg px-4 py-1.5',
 }
 // The label's size; another role keeps its own, which these would beat.
-const CAPTIONS: Record<ButtonSize, string> = {
+const CAPTIONS: Record<Size, string> = {
     sm: 'type-label text-control-sm',
     md: 'type-label text-control-md',
     lg: 'type-label text-control-lg',
 }
-const SQUARES: Record<ButtonSize, string> = {
+const SQUARES: Record<Size, string> = {
     sm: 'size-control-sm text-[length:calc(var(--control-h-sm)/2)]',
     md: 'size-control-md text-[length:calc(var(--control-h-md)/2)]',
     lg: 'size-control-lg text-[length:calc(var(--control-h-lg)/2)]',

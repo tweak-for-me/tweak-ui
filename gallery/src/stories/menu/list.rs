@@ -7,15 +7,18 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Text, tokens,
-    widgets::{ListBox, Press, drives, hint, list_option, long_list, panel, text, text_field},
+    widgets::{ListBox, Press, drives, hint, list_option, list_row, long_list, panel, text, text_field},
 };
 
 use crate::stories::{page, section, setter, view};
 
 const DOCUMENTS: [&str; 5] = ["Annual report", "Budget 2027", "Client notes", "Design review", "Roadmap"];
+const COMMANDS: [&str; 4] = ["Rename", "Duplicate", "Export", "Delete"];
 
 struct Lists {
     pick: usize,
+    /// The menu's last command.
+    ran: Option<&'static str>,
     query: Entity<InputState>,
     active: usize,
     found: Option<&'static str>,
@@ -41,6 +44,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         });
         Lists {
             pick: 0,
+            ran: None,
             query,
             active: 0,
             found: None,
@@ -74,6 +78,19 @@ impl Render for Lists {
                 }))
         });
         let list = ListBox::new(div().id("documents").flex().flex_col().gap(px(2.)), "Documents", Some(self.pick)).rows(rows);
+        let commands = COMMANDS.iter().enumerate().map(|(at, &command)| {
+            list_option(("command", at), command, false, cx).h(px(34.)).px(t.u(2.5)).child(text(Text::Body, command, cx)).on_activate(
+                cx.listener(move |this, _, _, cx| {
+                    this.ran = Some(command);
+                    cx.notify();
+                }),
+            )
+        });
+        let menu = ListBox::new(div().id("commands").flex().flex_col().gap(px(2.)), "Actions", None).menu().rows(commands);
+        let looks = [("Selected", true), ("Lit on hover", false)]
+            .into_iter()
+            .enumerate()
+            .map(|(at, (name, selected))| list_row(("row", at), selected, cx).h(px(34.)).px(t.u(2.5)).child(text(Text::Body, name, cx)));
 
         let shown = self.shown(cx);
         let found = shown.iter().enumerate().map(|(at, &document)| {
@@ -102,6 +119,18 @@ impl Render for Lists {
             .on_pick(setter(cx, |this: &mut Self, at: usize| this.line = at));
         page(cx)
             .child(section("LIST BOX", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(list)))
+            .child(section("A MENU OF COMMANDS", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(menu)).child(hint(
+                match self.ran {
+                    Some(command) => format!("Ran {command}."),
+                    None => "`menu`: commands, not a list to choose from; no row stays selected.".into(),
+                },
+                cx,
+            )))
+            .child(
+                section("A ROW'S LOOK", cx)
+                    .child(panel(cx).w(px(260.)).p(t.u(2.)).flex().flex_col().gap(px(2.)).children(looks))
+                    .child(hint("`list_row` alone, for a collection of the caller's, which gives it its role.", cx)),
+            )
             .child(section("LONG LIST", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(lines)).child(hint(
                 format!(
                     "{LINES} rows, a screenful made at a time. One tab stop: Up, Down, Home and End move, Enter picks. Line {} is picked.",

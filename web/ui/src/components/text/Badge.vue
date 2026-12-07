@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Tone } from '../../tone'
+import type { Tone } from '../../options'
 import TwIcon from '../icon/Icon.vue'
 
 /** A small tag in a tone's wash. */

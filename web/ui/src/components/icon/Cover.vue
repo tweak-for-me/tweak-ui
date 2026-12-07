@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-
-export type CoverSize = 'sm' | 'md'
+import type { Size } from '../../options'
 
 /** An item's art, or its initials while there is none or it fails to load. Beside its name, so the picture is not named
- *  again. */
-const props = withDefaults(defineProps<{ name: string; src?: string; size?: CoverSize }>(), { size: 'md' })
+ *  again. As big as an icon tile of its size. */
+const props = withDefaults(defineProps<{ name: string; src?: string; size?: Size }>(), { size: 'md' })
 
-const SIZES: Record<CoverSize, string> = { sm: 'size-8', md: 'size-11' }
+const SIZES: Record<Size, string> = { sm: 'size-8', md: 'size-11', lg: 'size-12' }
 
 const failed = ref(false)
 watch(

@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test } from 'vitest'
+import { type App, type Component, createApp, h } from 'vue'
+import {
+    setWords,
+    TwDrawer,
+    TwEmpty,
+    TwInput,
+    TwModal,
+    TwNumberField,
+    TwSlider,
+    TwSpinner,
+    TwSwitch,
+} from '../src'
+
+// jsdom has none; reka's slider measures its thumbs with one.
+globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+}
+
+const apps: App[] = []
+
+/** The component's root as a caller mounts it; what reka teleports lands in `document.body`. */
+async function mount(
+    component: Component,
+    props: Record<string, unknown> = {},
+    slots: Record<string, () => unknown> = {},
+): Promise<HTMLElement> {
+    const host = document.body.appendChild(document.createElement('div'))
+    const app = createApp({ render: () => h(component, props, slots) })
+    apps.push(app)
+    app.mount(host)
+    // Reka's portals draw a few ticks after the mount.
+    await new Promise((resolve) => setTimeout(resolve))
+    return host.firstElementChild as HTMLElement
+}
+
+const named = (el: Element | null) => el?.getAttribute('aria-label') ?? null
+
+afterEach(() => {
+    for (const app of apps.splice(0)) app.unmount()
+    document.body.replaceChildren()
+    setWords({})
+})
+
+test("a field's class and style dress its frame; the rest is the native input's", async () => {
+    const frame = await mount(TwInput, {
+        class: 'w-48!',
+        style: 'color: red',
+        'data-x': '1',
+        'aria-label': 'Name',
+    })
+    const input = frame.querySelector('input')
+    expect([
+        frame.tagName,
+        frame.className.includes('w-48!'),
+        frame.style.color,
+    ]).toEqual(['LABEL', true, 'red'])
+    expect([
+        input?.dataset.x,
+        named(input),
+        input?.className.includes('w-48!'),
+    ]).toEqual(['1', 'Name', false])
+})
+
+test("a switch's class dresses its row; its name and id are the switch's", async () => {
+    const row = await mount(TwSwitch, {
+        class: 'mt-2',
+        'aria-label': 'Sounds',
+        id: 'sounds',
+    })
+    const control = row.querySelector('[role="switch"]')
+    expect(row.classList).toContain('mt-2')
+    expect([named(control), control?.id, named(row)]).toEqual([
+        'Sounds',
+        'sounds',
+        null,
+    ])
+})
+
+test("a number field's and a slider's attributes are reka's root's, their name the focused element's", async () => {
+    const field = await mount(TwNumberField, {
+        class: 'flex-1',
+        'aria-label': 'Copies',
+    })
+    expect([
+        field.classList.contains('flex-1'),
+        named(field),
+        named(field.querySelector('input')),
+    ]).toEqual([true, null, 'Copies'])
+    const slider = await mount(TwSlider, {
+        class: 'flex-1',
+        'aria-label': 'Span',
+        modelValue: [20, 70],
+    })
+    const grips = [...slider.querySelectorAll('[role="slider"]')].map(named)
+    expect([
+        slider.tagName,
+        slider.classList.contains('flex-1'),
+        named(slider),
+        grips,
+    ]).toEqual(['FIELDSET', true, null, ['Span', 'Span']])
+})
+
+test("a dialog's and a sheet's attributes are the card's; the close takes the app's word, never where it must be answered", async () => {
+    setWords({ close: 'Close' })
+    await mount(TwModal, {
+        open: true,
+        title: 'Rename',
+        class: 'max-w-lg!',
+        'data-x': '1',
+    })
+    const card = document.querySelector('.tw-modal') as HTMLElement
+    expect([
+        card.getAttribute('role'),
+        card.className.includes('max-w-lg!'),
+        card.dataset.x,
+    ]).toEqual(['dialog', true, '1'])
+    expect(named(card.querySelector('button'))).toBe('Close')
+
+    await mount(
+        TwDrawer,
+        {
+            open: true,
+            title: 'Folders',
+            class: 'h-1/2',
+            count: 3,
+            persistent: true,
+        },
+        {
+            actions: () => 'Done',
+        },
+    )
+    const sheet = document.querySelector('.tw-drawer') as HTMLElement
+    expect([
+        sheet.classList.contains('h-1/2'),
+        sheet.querySelector('button'),
+        sheet.querySelector('footer')?.textContent,
+    ]).toEqual([true, null, 'Done'])
+    expect(sheet.textContent).toContain('3')
+})
+
+test("a part the kit draws takes the app's word, its own prop first, and is left out with neither", async () => {
+    const plain = await mount(TwSwitch, { pair: true, 'aria-label': 'Sounds' })
+    const stepless = await mount(TwNumberField, { 'aria-label': 'Copies' })
+    const eyeless = await mount(TwInput, {
+        type: 'password',
+        reveal: true,
+        clear: true,
+        modelValue: 'x',
+    })
+    expect([
+        plain.querySelector('[data-cell]'),
+        stepless.querySelector('button'),
+        eyeless.querySelector('button'),
+    ]).toEqual([null, null, null])
+
+    setWords({
+        off: 'Off',
+        on: 'On',
+        decrease: 'Fewer',
+        increase: 'More',
+        reveal: 'Show',
+        clear: 'Clear',
+    })
+    const cells = await mount(TwSwitch, {
+        pair: true,
+        onLabel: 'Loud',
+        'aria-label': 'Sounds',
+    })
+    const steps = await mount(TwNumberField, {
+        'aria-label': 'Copies',
+        incrementLabel: 'Add one',
+    })
+    const input = await mount(TwInput, {
+        type: 'password',
+        reveal: 'Peek',
+        clear: true,
+        modelValue: 'x',
+    })
+    expect(
+        [...cells.querySelectorAll('[data-cell]')].map(
+            (cell) => cell.textContent,
+        ),
+    ).toEqual(['Off', 'Loud'])
+    expect([...steps.querySelectorAll('button')].map(named)).toEqual([
+        'Fewer',
+        'Add one',
+    ])
+    expect([...input.querySelectorAll('button')].map(named)).toEqual([
+        'Clear',
+        'Peek',
+    ])
+    expect(
+        (
+            await mount(TwNumberField, { 'aria-label': 'Zoom', compact: true })
+        ).querySelector('button'),
+    ).toBeNull()
+})
+
+test('a spinner named is a status; an empty state draws its icon on a tile, or the leading slot in its place', async () => {
+    expect(
+        (await mount(TwSpinner, { 'aria-label': 'Loading' })).getAttribute(
+            'role',
+        ),
+    ).toBe('status')
+    expect((await mount(TwSpinner)).getAttribute('role')).toBeNull()
+    const tiled = await mount(TwEmpty, {
+        title: 'Nothing',
+        icon: 'icon-[lucide--x]',
+    })
+    const own = await mount(
+        TwEmpty,
+        { title: 'Nothing', icon: 'icon-[lucide--x]' },
+        { leading: () => h('i', 'art') },
+    )
+    expect([
+        tiled.querySelector('[data-tone]') !== null,
+        own.querySelector('[data-tone]'),
+        own.querySelector('i')?.textContent,
+    ]).toEqual([true, null, 'art'])
+})

@@ -85,6 +85,16 @@ test("the theme's names are never redeclared in Tailwind's layer, so a host's va
     expect(written.filter((name) => theme.includes(`${name}:`))).toEqual([])
 })
 
+test('every density step the kit names is on the scale', async () => {
+    const css = await kitCss()
+    const steps = [...candidates()].filter((word) =>
+        /^(?:[\w-]+:)*-?[a-z][\w-]*-u-\d+(?:\.\d+)?$/.test(word),
+    )
+    const selector = (word: string) => `.${word.replace(/[^\w-]/g, '\\$&')} {`
+    expect(steps.length).toBeGreaterThan(10)
+    expect(steps.filter((word) => !css.includes(selector(word)))).toEqual([])
+})
+
 test("a size utility comes after a text role, so a control's size wins", async () => {
     const css = await kitCss()
     expect(css.indexOf('.type-label {')).toBeLessThan(

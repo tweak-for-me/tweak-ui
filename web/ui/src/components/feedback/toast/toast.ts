@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { Tone } from '../../../tone'
+import type { Tone } from '../../../options'
 
 export interface ToastAction {
     label: string

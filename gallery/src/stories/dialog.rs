@@ -1,7 +1,12 @@
-use gpui_kit::{AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window, component::v_flex, prelude::*, px};
+use gpui_kit::{
+    AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window,
+    component::{input::InputState, v_flex},
+    prelude::*,
+    px,
+};
 use tweak_ui::{
     Role,
-    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint, select},
+    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint, select, text_field},
 };
 
 use super::{page, row, section, view};
@@ -16,10 +21,29 @@ struct Pick {
 
 struct Demo {
     pick: Entity<Pick>,
+    /// The new folder's name, kept as the dialog is rebuilt.
+    name: Entity<InputState>,
 }
 
-pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |cx| Demo { pick: cx.new(|_| Pick { current: 0, open: false }) })
+pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
+    view(cx, |cx| Demo {
+        pick: cx.new(|_| Pick { current: 0, open: false }),
+        name: cx.new(|cx| InputState::new(window, cx).placeholder("Drafts")),
+    })
+}
+
+/// A form that a press on the scrim leaves open, so what was typed stays.
+fn new_folder(name: Entity<InputState>) -> Dialog {
+    dialog("New folder", move |this, _, cx| {
+        let create = this.clone();
+        dialog_card()
+            .title("New folder")
+            .description("A press on the scrim leaves it open; Escape and the cross close it.")
+            .closable(this)
+            .child(text_field(&name, "Name").w_full())
+            .actions([button("create", "Create", Variant::Solid, Role::Accent, Size::Md, cx).on_press(move |_, w, cx| create.close(w, cx))])
+    })
+    .ignore_scrim()
 }
 
 /// A dialog with a dropdown: its list opens over the dialog.
@@ -160,6 +184,15 @@ impl Render for Demo {
                         ),
                     )
                     .child(hint("For what must be answered: neither Escape nor the scrim closes it.", cx)),
+            )
+            .child(
+                section("IGNORES THE SCRIM", cx)
+                    .child(row(cx).child({
+                        let name = self.name.clone();
+                        button("new-folder", "New folder", Variant::Outline, Role::Neutral, Size::Md, cx)
+                            .on_press(move |_, w, cx| open(new_folder(name.clone()), w, cx))
+                    }))
+                    .child(hint("A form: a stray press beside it keeps what was typed.", cx)),
             )
             .child(
                 section("LONG BODY", cx)

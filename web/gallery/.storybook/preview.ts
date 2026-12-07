@@ -1,10 +1,21 @@
 import type { Preview } from '@storybook/vue3-vite'
 import { loadTheme, type Resolve } from '@tweak/theme'
-import { applyTheme, TwToaster } from '@tweak/ui'
+import { applyTheme, setWords, TwToaster } from '@tweak/ui'
 
 import './preview.css'
 
 const engine = loadTheme()
+
+// The gallery is the app here: its words, once.
+setWords({
+    close: 'Close',
+    off: 'Off',
+    on: 'On',
+    decrease: 'Decrease',
+    increase: 'Increase',
+    reveal: 'Show password',
+    clear: 'Clear',
+})
 
 /** A toolbar knob over a theme file's key; `preset` leaves it to the preset. */
 function knob(title: string, items: string[]) {
@@ -67,7 +78,7 @@ const preview: Preview = {
     },
     loaders: [async () => ({ theme: await engine })],
     decorators: [
-        (story, { globals, loaded }) => {
+        (story, { globals, loaded, parameters }) => {
             applyTheme((loaded.theme as Resolve)(themeFile(globals)))
             document.documentElement.toggleAttribute(
                 'data-touch',
@@ -75,9 +86,11 @@ const preview: Preview = {
             )
             return {
                 components: { story, TwToaster },
+                // A story of the toaster's own options mounts its own (`toaster: false`).
+                setup: () => ({ toaster: parameters.toaster !== false }),
                 template: `
                     <div class="p-u-6"><story /></div>
-                    <TwToaster label="Notifications" dismiss-label="Dismiss" />
+                    <TwToaster v-if="toaster" aria-label="Notifications" />
                 `,
             }
         },

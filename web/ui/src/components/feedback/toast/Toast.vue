@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { Tone } from '../../../tone'
+import type { Tone } from '../../../options'
 import TwButton from '../../button/Button.vue'
+import { glyphs } from '../../icon/glyphs'
 import TwIcon from '../../icon/Icon.vue'
 import { pausableTimer } from './timer'
 import type { ToastItem } from './toast'
@@ -12,18 +13,21 @@ const props = defineProps<{
     duration: number
     /** The page is in the background: every toast waits. */
     hidden: boolean
-    dismissLabel: string
+    closeLabel?: string
 }>()
 const emit = defineEmits<{ dismiss: [] }>()
 
-const ICONS: Partial<Record<Tone, string>> = {
-    success: 'icon-[lucide--circle-check]',
-    warning: 'icon-[lucide--triangle-alert]',
-    danger: 'icon-[lucide--circle-x]',
-    info: 'icon-[lucide--info]',
-}
 const tone = computed(() => props.toast.tone ?? 'neutral')
-const icon = computed(() => props.toast.icon ?? ICONS[tone.value])
+// A tone's stock glyph, as the GPUI kit's toast; neutral and accent have none.
+const icon = computed(() => {
+    const stock: Partial<Record<Tone, string>> = {
+        success: glyphs.circleCheck,
+        warning: glyphs.triangleAlert,
+        danger: glyphs.circleX,
+        info: glyphs.info,
+    }
+    return props.toast.icon ?? stock[tone.value]
+})
 
 const ms = props.toast.duration ?? props.duration
 const hovered = ref(false)
@@ -73,8 +77,6 @@ function act() {
             :tone="tone === 'neutral' ? 'accent' : tone"
             :label="toast.action.label"
             @click="act" />
-        <TwButton square size="sm" variant="ghost" :aria-label="dismissLabel" @click="emit('dismiss')">
-            <TwIcon name="icon-[lucide--x]" />
-        </TwButton>
+        <TwButton square size="sm" variant="ghost" :icon="glyphs.x" :aria-label="closeLabel" @click="emit('dismiss')" />
     </li>
 </template>

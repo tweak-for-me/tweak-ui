@@ -2,9 +2,6 @@
    derives no color. `inline reference`: a utility reads the theme's name itself and nothing is redeclared, so a value a
    host pushes wins everywhere. */
 
-/* Tailwind cannot scan a dependency's sources without it. */
-@source "./components";
-
 @theme {
     --color-*: initial;
     --radius-*: initial;
@@ -108,6 +105,23 @@
     --text-control-sm: var(--control-text-sm);
     --text-control-md: var(--control-text-md);
     --text-control-lg: var(--control-text-lg);
+
+    /* Density units on every spacing utility: `p-u-4` is 4 of `--unit` (16px at comfortable), `-mt-u-1`, `size-u-5`.
+       A closed scale, as the GPUI kit's `u(..)`: a step not here draws nothing, and a test says so. */
+    --spacing-u-0\.5: calc(var(--unit) * 0.5);
+    --spacing-u-1: var(--unit);
+    --spacing-u-1\.5: calc(var(--unit) * 1.5);
+    --spacing-u-2: calc(var(--unit) * 2);
+    --spacing-u-2\.5: calc(var(--unit) * 2.5);
+    --spacing-u-3: calc(var(--unit) * 3);
+    --spacing-u-3\.5: calc(var(--unit) * 3.5);
+    --spacing-u-4: calc(var(--unit) * 4);
+    --spacing-u-5: calc(var(--unit) * 5);
+    --spacing-u-6: calc(var(--unit) * 6);
+    --spacing-u-7: calc(var(--unit) * 7);
+    --spacing-u-8: calc(var(--unit) * 8);
+    --spacing-u-10: calc(var(--unit) * 10);
+    --spacing-u-12: calc(var(--unit) * 12);
 }
 
 /* Global stacking (`layer-*`): what opens over the page clears any dialog; local stacking stays below 30. */
@@ -121,114 +135,4 @@
 
 @utility layer-* {
     z-index: --value(--layer-*);
-}
-
-/* Density units: `p-u-4` is 4 of `--unit` (16px at comfortable); halves work (`p-u-3.5`). */
-@utility p-u-* {
-    padding: calc(var(--unit) * --value(number));
-}
-
-@utility px-u-* {
-    padding-inline: calc(var(--unit) * --value(number));
-}
-
-@utility py-u-* {
-    padding-block: calc(var(--unit) * --value(number));
-}
-
-@utility pt-u-* {
-    padding-top: calc(var(--unit) * --value(number));
-}
-
-@utility pr-u-* {
-    padding-right: calc(var(--unit) * --value(number));
-}
-
-@utility pb-u-* {
-    padding-bottom: calc(var(--unit) * --value(number));
-}
-
-@utility pl-u-* {
-    padding-left: calc(var(--unit) * --value(number));
-}
-
-@utility gap-u-* {
-    gap: calc(var(--unit) * --value(number));
-}
-
-@utility gap-x-u-* {
-    column-gap: calc(var(--unit) * --value(number));
-}
-
-@utility gap-y-u-* {
-    row-gap: calc(var(--unit) * --value(number));
-}
-
-/* The device's safe area, non-zero only under `viewport-fit=cover` on a notched screen; named as Tailwind's `p*`. */
-@utility safe-p {
-    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-        env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-}
-
-@utility safe-px {
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-}
-
-@utility safe-py {
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-@utility safe-pt {
-    padding-top: env(safe-area-inset-top, 0px);
-}
-
-@utility safe-pb {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-/* Touch: a coarse pointer, or a page that asks for it (`data-touch` on the root). A finger's size, not a theme's, so
-   `--touch` (44px under it, 0 elsewhere) does not follow density. A small control alone gets an unseen hit area that
-   big; a row grows to it; controls side by side grow themselves (`max(.., var(--touch))`). */
-@custom-variant touch {
-    @media (pointer: coarse) {
-        @slot;
-    }
-
-    &:where([data-touch], [data-touch] *) {
-        @slot;
-    }
-}
-
-:root {
-    --touch: 0px;
-
-    @variant touch {
-        --touch: 2.75rem;
-    }
-}
-
-@utility touch-target {
-    @variant touch {
-        :where(&) {
-            position: relative;
-        }
-
-        &::after {
-            content: "";
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: max(100%, var(--touch));
-            height: max(100%, var(--touch));
-            translate: -50% -50%;
-        }
-    }
-}
-
-@utility touch-row {
-    @variant touch {
-        min-height: var(--touch);
-    }
 }

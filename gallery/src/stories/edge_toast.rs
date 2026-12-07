@@ -1,4 +1,6 @@
-use gpui_kit::{AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window, prelude::*};
+use std::sync::Arc;
+
+use gpui_kit::{AnyView, App, AppContext, Context, Entity, Image, ImageFormat, IntoElement, Render, Window, div, prelude::*, rgb};
 use tweak_ui::{
     Role,
     widgets::{
@@ -9,14 +11,28 @@ use tweak_ui::{
 
 use super::{page, row, section, view};
 
+/// A 16:9 picture made here for a card's lead: a sky over hills.
+const SCENE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#33506b"/><circle cx="118" cy="30" r="12" fill="#e8c26a"/><path d="M0 70 40 45 75 65 110 40 160 68V90H0Z" fill="#4a6b3a"/></svg>"##;
+
 struct Demo {
     toasts: Entity<EdgeToasts>,
     pushed: u32,
+    scene: Arc<Image>,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     let toasts = cx.new(|_| EdgeToasts::default());
-    view(cx, |_| Demo { toasts, pushed: 0 })
+    let scene = Arc::new(Image::from_bytes(ImageFormat::Svg, SCENE.as_bytes().to_vec()));
+    view(cx, |_| Demo { toasts, pushed: 0, scene })
+}
+
+/// A picture in the lead, a tone of any color, the danger role.
+fn leads(scene: &Arc<Image>) -> [EdgeToast; 3] {
+    [
+        edge_toast("Saved a shot").detail("To the album").picture(scene.clone()).trail(Trail::Count("3 / 12".into())),
+        edge_toast("Night falls").detail("A tint of any color").tint(rgb(0xb06bd6).into()),
+        edge_toast("The game closed").detail("Its overlay went with it").role(Role::Danger),
+    ]
 }
 
 fn samples() -> [EdgeToast; 6] {
@@ -54,6 +70,11 @@ impl Render for Demo {
                         "A card: a tone's stripe, a glyph or a picture, a title, a detail cut to a line, a key, a word and a key, or a count. A pill: a dot, the title and the key. The tone colors the stripe, the glyph and the bar; a role brings its stock glyph, or `tint` any color.",
                         cx,
                     )),
+            )
+            .child(
+                section("PICTURE, TINT, DANGER", cx)
+                    .child(div().id("leads").child(edge_stack(&leads(&self.scene), now, cx).w(EDGE_AREA.width)))
+                    .child(hint("A 16:9 picture in the glyph's place; `tint` a tone of any color, with no stock glyph; danger's own.", cx)),
             )
             .child(
                 section("STACK", cx)

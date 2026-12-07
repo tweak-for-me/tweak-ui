@@ -37,6 +37,13 @@ impl Render for Pages {
                 ),
             )
             .child(
+                section("FILL", cx)
+                    .child(
+                        tabs("fill", "Pages", PAGES, self.top, setter(cx, |this: &mut Self, at| this.top = at)).fill().w(px(420.)),
+                    )
+                    .child(hint("`fill`: the tabs share the strip's width, each centered in its share; it never scrolls.", cx)),
+            )
+            .child(
                 section("COMPACT", cx)
                     .child(
                         tabs("many", "Settings", MANY, self.many, setter(cx, |this: &mut Self, at| this.many = at))

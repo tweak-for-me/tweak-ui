@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwEyebrow, TwIcon } from '@tweak/ui'
+import { type ButtonText, SIZES, TONES, TwButton, TwEyebrow } from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -12,14 +12,14 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const VARIANTS = ['solid', 'soft', 'outline', 'ghost', 'link'] as const
-const TONES = [
-    'neutral',
-    'accent',
-    'success',
-    'warning',
-    'danger',
-    'info',
-] as const
+const TEXTS = [
+    'label',
+    'name',
+    'heading',
+    'lead',
+    'title',
+    'headline',
+] as const satisfies readonly ButtonText[]
 
 export const Playground: Story = {}
 
@@ -42,15 +42,15 @@ export const Variants: Story = {
 
 export const States: Story = {
     render: () => ({
-        components: { TwButton, TwIcon },
+        components: { TwButton },
+        setup: () => ({ SIZES }),
         template: `
             <div class="flex flex-wrap items-center gap-u-2">
-                <TwButton size="sm" label="Small" />
-                <TwButton size="lg" tone="accent" label="Large" />
+                <TwButton v-for="size in SIZES" :key="size" :size :label="size" />
                 <TwButton loading tone="accent" label="Starting" />
                 <TwButton disabled label="Disabled" />
-                <TwButton variant="ghost" square aria-label="Close"><TwIcon name="icon-[lucide--x]" /></TwButton>
-                <TwButton variant="soft" tone="accent" round square aria-label="Play"><TwIcon name="icon-[lucide--play]" /></TwButton>
+                <TwButton variant="ghost" square aria-label="Close" icon="icon-[lucide--x]" />
+                <TwButton variant="soft" tone="accent" round square aria-label="Play" icon="icon-[lucide--play]" solid />
             </div>
         `,
     }),
@@ -62,16 +62,45 @@ export const IconsAndToggles: Story = {
         setup: () => ({ starred: ref(true), pinned: ref(false) }),
         template: `
             <div class="flex max-w-md flex-col gap-u-3">
-                <TwEyebrow>Glyphs, a toggle, a heading caption, a cut caption</TwEyebrow>
+                <TwEyebrow>Glyphs and toggles</TwEyebrow>
                 <div class="flex items-center gap-u-2">
                     <TwButton variant="outline" size="sm" icon="icon-[lucide--plus]" label="Folder" />
                     <TwButton variant="outline" square aria-label="Star" icon="icon-[lucide--star]" :pressed="starred" @click="starred = !starred" />
                     <TwButton variant="ghost" square aria-label="Pin" icon="icon-[lucide--pin]" :pressed="pinned" @click="pinned = !pinned" />
                 </div>
-                <TwButton variant="link" text="headline" icon-end="icon-[lucide--chevron-down]" label="Field notes" class="self-start" />
-                <div class="flex w-48 gap-u-2">
-                    <TwButton variant="soft" size="sm" truncate class="max-w-full" icon="icon-[lucide--folder]" label="A folder with a long name" />
+            </div>
+        `,
+    }),
+}
+
+/** The caption's role, for a button that is a heading too; a link reads as the text around it. */
+export const Captions: Story = {
+    render: () => ({
+        components: { TwButton },
+        setup: () => ({ TEXTS }),
+        template: `
+            <div class="flex flex-col items-start gap-u-2">
+                <TwButton v-for="text in TEXTS" :key="text" variant="link" :text :label="text" icon-end="icon-[lucide--chevron-down]" />
+            </div>
+        `,
+    }),
+}
+
+/** Blocks share a row; a caption that wraps or is cut, in a bounded width; a link's element. */
+export const Layout: Story = {
+    render: () => ({
+        components: { TwButton },
+        template: `
+            <div class="flex max-w-sm flex-col gap-u-3">
+                <div class="flex gap-u-2">
+                    <TwButton variant="outline" block label="Cancel" />
+                    <TwButton tone="accent" block label="Save" />
                 </div>
+                <div class="flex w-48 flex-col gap-u-2">
+                    <TwButton variant="soft" size="sm" wrap icon="icon-[lucide--folder]" label="A folder with a long name" />
+                    <TwButton variant="soft" size="sm" truncate icon="icon-[lucide--folder]" label="A folder with a long name" />
+                </div>
+                <TwButton as="a" href="#" variant="link" label="A link, its own element" class="self-start" />
             </div>
         `,
     }),

@@ -29,8 +29,12 @@ const TOKEN_SOURCES = new Set([
     'src/tokens.css',
     'src/type.css',
     'src/motion.css',
+    'src/device.css',
     'src/base.css',
 ])
+// The one home of the kit's stock glyphs and of its shared scales.
+const GLYPHS = 'src/components/icon/glyphs.ts'
+const OPTIONS = 'src/options.ts'
 // The only readers of the motion level: the variants, and `applyTheme` setting it.
 const MOTION_SOURCES = new Set(['src/motion.css', 'src/theme.ts'])
 const LAYER_FLOOR = 30
@@ -265,6 +269,24 @@ const RULES: Rule[] = [
             re(/\btext-\[(?:\d|calc|clamp)[^\]]*\]/g),
             decl('font-size', LENGTH),
         ]),
+    },
+    {
+        id: 'glyph-literal',
+        why: 'A glyph the kit draws comes from `glyphs`, so an app on another icon set swaps it once (`setGlyphs`).',
+        scan: pattern([re(/icon-\[[a-z0-9-]+--[a-z0-9-]+\]/g)], {
+            exempt: (file) => file === GLYPHS,
+        }),
+    },
+    {
+        id: 'own-scale',
+        why: "A tone or a size is the kit's `Tone` or `Size` (options.ts), never a component's own list.",
+        scan: pattern(
+            [
+                re(/\b(?:size|tone)\??:\s*(['"])[\w-]+\1\s*\|/g),
+                re(/\btype\s+\w*(?:Size|Tone)\s*=/g),
+            ],
+            { exempt: (file) => file === OPTIONS },
+        ),
     },
     {
         id: 'crowded-folder',

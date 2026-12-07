@@ -1,8 +1,9 @@
 <script setup lang="ts">
-type Size = 'sm' | 'md' | 'lg'
+import type { Size } from '../../options'
 
-/** Turns at full motion only and rests otherwise. With no `label` it is decoration (a busy button names itself). */
-withDefaults(defineProps<{ size?: Size; label?: string }>(), { size: 'md' })
+/** Turns at full motion only and rests otherwise. Named by `aria-label`, it is a status; else decoration (a busy button
+ *  names itself). */
+withDefaults(defineProps<{ size?: Size }>(), { size: 'md' })
 
 const SIZES: Record<Size, string> = {
     sm: 'size-3.5',
@@ -12,7 +13,7 @@ const SIZES: Record<Size, string> = {
 </script>
 
 <template>
-    <span class="inline-flex shrink-0" :class="SIZES[size]" :role="label ? 'status' : undefined" :aria-label="label">
+    <span class="inline-flex shrink-0" :class="SIZES[size]" :role="$attrs['aria-label'] ? 'status' : undefined">
         <svg
             class="size-full motion-full:animate-spin"
             viewBox="0 0 24 24"
