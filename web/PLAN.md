@@ -51,8 +51,8 @@ lasts is in `DESIGN.md` ("Web kit") and `.claude/rules/web.md`.
 
 ## Slice 2: the panel's design
 The design (approved 2026-12-07, local): `/Users/kitbyte/repos/self/pet/impulse/docs/design/panel-redesign`, its kit
-map in `spec.md`, each component's look in `mock.css`. Two corrections to it: no Modal on a phone (dialogs are
-drawers), and the stepped slider's cells are a variant of the ticks look.
+map in `spec.md`, each component's look in `mock.css`. Two corrections to it: no Modal card on a phone (dialogs are
+drawers there, item 22), and the stepped slider's cells are a variant of the ticks look.
 10. [x] **New**: `Bar` (`edge` top or bottom: the bar face, a hairline on the inner edge, the safe area's padding),
     `ChipRow` (one line, scrolls sideways, no fade), `Callout` (a tone's soft fill and edge, an icon, `hint` text),
     `Kbd` (`tag` role, `stroke-2` edge, `--unit` × 5 tall), `NumberField` (reka's: minus, field, plus, the buttons
@@ -70,7 +70,7 @@ drawers), and the stepped slider's cells are a variant of the ticks look.
     (float error forgiven). The grip is an unseen box one tick wide, so reka's inset span and the bubble center each
     step on its tick at any width.
 14. [x] **Drawer for dialogs**: `closeLabel` puts a close button in the header (when dismissible); a confirm's answers
-    go in `footer` (a story shows one). A Modal on a phone only full screen with a close button, if one is ever needed.
+    go in `footer` (a story shows one). A Modal on a phone is this sheet (item 22).
 15. [x] **Touch mode**: the `touch` variant (`pointer: coarse` or `data-touch` on the root) and `--touch` (44 px under
     it, 0 elsewhere). `touch-target` and `touch-row` are under it, so a mouse sees no change; Switch cells,
     NumberField's buttons and Slider ticks/cells grow by `max(.., var(--touch))`. The gallery has a Touch toolbar knob.
@@ -98,6 +98,10 @@ drawers), and the stepped slider's cells are a variant of the ticks look.
 21. [x] **Gallery**: a story file per component, a Playground of its options, then Variants and States drawing every
     prop and slot (`stories.test.ts`: it renders each story's template). The Toast stories mount their own toaster
     (`parameters.toaster: false`), so its options are args.
+22. [x] **A dialog by the screen**: narrower than `sm` (640 px, `useNarrow`) `Modal` is a bottom `Drawer` with the
+    same parts (title, description, close, body, `actions`; an `alert` stays `alertdialog`), a card wider; a `Drawer`
+    is a sheet on every screen. `Modal` takes the sheet's `count` and `flush`. A sheet's answers share its width
+    (no `block` needed), a card's stand at its end.
 
 Breaking for an app on the kit (its vue-tsc does not flag an unknown prop or slot: each falls through silently):
 - `TwDrawer` `#footer` is `#actions`, `meta` is `count`, `dismissible` is `persistent` (inverted).

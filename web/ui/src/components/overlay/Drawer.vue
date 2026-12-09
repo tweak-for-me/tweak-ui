@@ -10,31 +10,24 @@ import {
     DrawerTitle,
     DrawerTrigger,
 } from 'reka-ui'
-import { computed, useAttrs } from 'vue'
+import { computed, shallowRef, useAttrs, watch } from 'vue'
 import { words } from '../../words'
 import TwButton from '../button/Button.vue'
 import { glyphs } from '../icon/glyphs'
+import type { OverlayParts } from './parts'
 import { useOpenedOnce } from './useOpenedOnce'
 
 // The root renders nothing: attributes (`class`, reka's content events) are the sheet's.
 defineOptions({ inheritAttrs: false })
 
-/** A sheet from the bottom edge, over a scrim; a swipe down closes it unless it is `persistent`. A phone's dialog too: a
- *  confirm or a short form is a title, the slot and its answers in `actions`. */
-const props = defineProps<{
-    title: string
-    description?: string
-    /** What must be answered: no swipe, press outside, Escape or close takes it away. */
-    persistent?: boolean
-    /** The title for assistive tech only: the slot brings its own heading and padding. */
-    bare?: boolean
-    /** Names the close at the header's end, the swipe's visible twin; the words' `close` without it. */
-    closeLabel?: string
-    /** How many things it holds, at the header's end. */
-    count?: string | number
-    /** The body edge to edge: its rows bring their own inset. */
-    flush?: boolean
-}>()
+/** A sheet from the bottom edge on every screen, over a scrim; a swipe down closes it unless it is `persistent`. A
+ *  dialog that is a sheet only on a phone is a `Modal`. */
+const props = defineProps<
+    OverlayParts & {
+        /** The title for assistive tech only: the slot brings its own heading and padding. */
+        bare?: boolean
+    }
+>()
 
 const open = defineModel<boolean>('open', { default: false })
 const opened = useOpenedOnce(open)
@@ -42,6 +35,11 @@ const close = computed(() => (props.persistent || props.bare ? undefined : (prop
 const attrs = useAttrs()
 // No description: none is referenced, so reka does not warn of a missing one.
 const content = () => (props.description ? attrs : { 'aria-describedby': undefined, ...attrs })
+// Reka gives the focus back to its own trigger only: an opener outside it gets it back too.
+const opener = shallowRef<HTMLElement>()
+watch(open, (on) => {
+    if (on && document.activeElement instanceof HTMLElement) opener.value = document.activeElement
+})
 
 function onOpenChange(value: boolean, details?: { cancel(): void }) {
     if (!value && props.persistent) return details?.cancel()
@@ -58,6 +56,7 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
             <DrawerOverlay
                 class="fixed inset-0 layer-overlay bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
             <DrawerContent
+                :final-focus="opener ?? true"
                 v-bind="content()"
                 class="tw-drawer tw-pop fixed inset-x-0 bottom-0 layer-overlay flex max-h-[92dvh] flex-col rounded-t-xl border-b-0 safe-px safe-pb">
                 <DrawerHandle class="mx-auto mt-2.5 h-1 w-9 shrink-0 cursor-grab rounded-full bg-stroke-2" />
@@ -76,7 +75,8 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
                 <div class="tw-scroll flex-1" :class="!bare && (flush ? 'pt-u-4 pb-u-6' : 'p-u-6')">
                     <slot />
                 </div>
-                <footer v-if="$slots.actions" class="flex justify-end gap-u-2 p-u-6 pt-0">
+                <!-- The answers share the sheet's width, each no narrower than its caption. -->
+                <footer v-if="$slots.actions" class="flex justify-end gap-u-2 p-u-6 pt-0 *:flex-1">
                     <slot name="actions" />
                 </footer>
             </DrawerContent>

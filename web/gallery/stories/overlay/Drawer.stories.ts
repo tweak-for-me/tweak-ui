@@ -28,7 +28,7 @@ export const Playground: Story = {
     }),
 }
 
-/** A phone's confirm: its answers at the thumb, not a dialog in the middle. */
+/** A confirm at the thumb: its answers share the sheet's width. */
 export const Confirm: Story = {
     render: () => ({
         components: { TwDrawer, TwButton },
@@ -37,8 +37,8 @@ export const Confirm: Story = {
             <TwDrawer v-model:open="open" title="Delete Drafts?" description="Its files stay on this device.">
                 <template #trigger><TwButton tone="danger" variant="outline" label="Delete" /></template>
                 <template #actions>
-                    <TwButton variant="outline" block label="Cancel" @click="open = false" />
-                    <TwButton tone="danger" block label="Delete" @click="open = false" />
+                    <TwButton variant="outline" label="Cancel" @click="open = false" />
+                    <TwButton tone="danger" label="Delete" @click="open = false" />
                 </template>
             </TwDrawer>
         `,
@@ -62,8 +62,8 @@ export const States: Story = {
                     <template #trigger><TwButton variant="outline" label="Persistent" /></template>
                     <p class="type-body text-fg-2">The service changed what it keeps.</p>
                     <template #actions>
-                        <TwButton variant="outline" block label="Decline" @click="terms = false" />
-                        <TwButton tone="accent" block label="Accept" @click="terms = false" />
+                        <TwButton variant="outline" label="Decline" @click="terms = false" />
+                        <TwButton tone="accent" label="Accept" @click="terms = false" />
                     </template>
                 </TwDrawer>
                 <TwDrawer v-model:open="list" title="Folders" :count="FOLDERS.length" close-label="Close the folders" flush>

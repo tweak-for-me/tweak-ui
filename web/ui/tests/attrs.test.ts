@@ -142,6 +142,40 @@ test("a dialog's and a sheet's attributes are the card's; the close takes the ap
     expect(sheet.textContent).toContain('3')
 })
 
+test('on a phone a dialog is a sheet with its parts, still read as an alert', async () => {
+    const wide = globalThis.matchMedia
+    globalThis.matchMedia = (() => ({
+        matches: true,
+        addEventListener() {},
+        removeEventListener() {},
+    })) as unknown as typeof matchMedia
+    try {
+        setWords({ close: 'Close' })
+        await mount(
+            TwModal,
+            {
+                open: true,
+                title: 'Erase?',
+                count: 2,
+                alert: true,
+                class: 'h-1/2',
+            },
+            { actions: () => 'Erase' },
+        )
+        const sheet = document.querySelector('.tw-drawer') as HTMLElement
+        expect([
+            document.querySelector('.tw-modal'),
+            sheet.getAttribute('role'),
+            sheet.classList.contains('h-1/2'),
+            sheet.querySelector('footer')?.textContent,
+            named(sheet.querySelector('button')),
+        ]).toEqual([null, 'alertdialog', true, 'Erase', 'Close'])
+        expect(sheet.textContent).toContain('2')
+    } finally {
+        globalThis.matchMedia = wide
+    }
+})
+
 test("a part the kit draws takes the app's word, its own prop first, and is left out with neither", async () => {
     const plain = await mount(TwSwitch, { pair: true, 'aria-label': 'Sounds' })
     const stepless = await mount(TwNumberField, { 'aria-label': 'Copies' })

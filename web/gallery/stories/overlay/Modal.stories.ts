@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwFormField, TwInput, TwModal } from '@tweak/ui'
+import { TwButton, TwFormField, TwInput, TwListRow, TwModal } from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -15,7 +15,8 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A form the scrim leaves open; a wider card by a class: the caller's attributes are the card's. */
+/** A form the scrim leaves open; a wider card by a class: the caller's attributes are the card's. Narrower than `sm`
+ *  (a phone) it is a bottom Drawer with the same parts. */
 export const Playground: Story = {
     render: (args) => ({
         components: { TwModal, TwButton, TwFormField, TwInput },
@@ -36,20 +37,23 @@ export const Playground: Story = {
 }
 
 /** Persistent: no close, no Escape, no scrim, only its answers. Alert: read as one, the scrim leaves it open. No
- *  description, and a close named its own way. */
+ *  description, and a close named its own way. A list: its `count` in the header, its rows edge to edge (`flush`). */
 export const States: Story = {
     render: () => ({
-        components: { TwModal, TwButton },
+        components: { TwModal, TwButton, TwListRow },
         setup: () => ({
             terms: ref(false),
             erase: ref(false),
             plain: ref(false),
+            list: ref(false),
+            folders: ['Drafts', 'Sent', 'Archive'],
         }),
         template: `
             <div class="flex flex-wrap gap-u-2">
                 <TwButton variant="outline" label="Persistent" @click="terms = true" />
                 <TwButton variant="outline" tone="danger" label="Alert" @click="erase = true" />
                 <TwButton variant="outline" label="No description" @click="plain = true" />
+                <TwButton variant="outline" label="A list" @click="list = true" />
             </div>
             <TwModal v-model:open="terms" title="New terms" description="Read them to go on." persistent>
                 <p class="type-body text-fg-2">The service changed what it keeps.</p>
@@ -66,6 +70,11 @@ export const States: Story = {
             </TwModal>
             <TwModal v-model:open="plain" title="Shortcuts" close-label="Close the shortcuts">
                 <p class="type-body text-fg-2">Press / to search, Escape to leave.</p>
+            </TwModal>
+            <TwModal v-model:open="list" title="Folders" :count="folders.length" flush>
+                <ul class="flex flex-col divide-y divide-stroke-1 border-y border-stroke-1">
+                    <TwListRow v-for="folder in folders" :key="folder" as="li" :title="folder" flush />
+                </ul>
             </TwModal>
         `,
     }),
