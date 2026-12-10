@@ -1,15 +1,13 @@
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, HighlightStyle, Hsla, ParentElement, Pixels, SharedString, Styled, TextTransform,
+    App, Div, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, IntoElement, ObjectFit, ParentElement, Pixels, SharedString,
+    Styled, StyledImage, TextTransform,
     component::text::{TextView, TextViewStyle},
-    div, px, relative, rems,
+    div, img, px, relative, rems,
 };
 
 use tweak_theme::Type;
 
-use crate::{Radius, Role, Text, Tokens, tokens, widgets::icon};
-
-/// A tag's glyph, in px.
-const GLYPH: f32 = 10.;
+use crate::{Radius, Role, Text, Tokens, tokens};
 
 /// `element` in `face`'s family and the fallbacks for the scripts it does not cover.
 pub(crate) fn typeset<E: Styled>(mut element: E, face: Type, t: &Tokens) -> E {
@@ -53,33 +51,6 @@ pub fn figure(content: impl Into<SharedString>, cx: &App) -> Div {
     text(Text::Figure, content, cx).text_color(tokens(cx).color.text_1)
 }
 
-/// A small tag in a role's wash.
-pub fn badge(content: impl Into<SharedString>, role: Role, cx: &App) -> Div {
-    let t = tokens(cx);
-    let tone = t.color.tone(role);
-    text(Text::Tag, content, cx).flex_none().px(t.u(2.)).py(px(1.)).rounded(t.radius(Radius::Full)).bg(tone.soft).text_color(tone.ink)
-}
-
-/// A tag in a hairline frame in a role's color, a small glyph before the word when given: a state some value is in
-/// ("synced"), where a `badge`'s wash would read as a button.
-pub fn badge_outline(content: impl Into<SharedString>, role: Role, glyph: Option<&'static str>, cx: &App) -> Div {
-    let t = tokens(cx);
-    let tone = t.color.tone(role);
-    let word = text(Text::Tag, content, cx).text_color(tone.ink);
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(t.u(1.))
-        .px(t.u(1.5))
-        .py(px(1.))
-        .rounded(t.radius(Radius::Sm))
-        .border_1()
-        .border_color(tone.edge)
-        .children(glyph.map(|path| icon(path, GLYPH, tone.ink)))
-        .child(word)
-}
-
 /// A square in a role's wash and edge, what it holds centered in the role's ink: an account's initial, a feature's glyph.
 pub fn tile(role: Role, side: f32, cx: &App) -> Div {
     let t = tokens(cx);
@@ -97,9 +68,57 @@ pub fn tile(role: Role, side: f32, cx: &App) -> Div {
         .text_color(tone.ink)
 }
 
-/// A round mark of `color`, `side` px across, before what it marks.
-pub fn dot(color: impl Into<Hsla>, side: f32) -> Div {
-    div().flex_none().size(px(side)).rounded_full().bg(color.into())
+/// An item's art, or its initials (the first letters of its first two words, in `face`) while there is none, it loads
+/// or it fails: a `side` px square beside its name.
+pub fn cover(name: &str, art: Option<ImageSource>, side: f32, face: Text, cx: &App) -> Div {
+    let t = tokens(cx);
+    let initials: SharedString =
+        name.split_whitespace().filter_map(|word| word.chars().next()).take(2).flat_map(char::to_uppercase).collect::<String>().into();
+    let radius = t.radius(Radius::Sm);
+    // The letters only while the art loads or fails: a picture's clear parts show the frame, not them.
+    let letters = move || div().size_full().flex().items_center().justify_center().child(initials.clone()).into_any_element();
+    let shown = match art {
+        Some(art) => img(art)
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .rounded((radius - px(1.)).max(px(0.)))
+            .with_loading(letters.clone())
+            .with_fallback(letters)
+            .into_any_element(),
+        None => letters(),
+    };
+    styled(div(), face, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(side))
+        .overflow_hidden()
+        .rounded(radius)
+        .border_1()
+        .border_color(t.color.stroke_1)
+        .bg(t.color.neutral.soft)
+        .text_color(t.color.text_3)
+        .child(shown)
+}
+
+/// A value read off something live after its key, "SENT 99,999": the key an eyebrow, the value in code's face and
+/// `role`'s ink (neutral: the first voice).
+pub fn readout(key: impl Into<SharedString>, value: impl Into<SharedString>, role: Role, cx: &App) -> Div {
+    let t = tokens(cx);
+    div()
+        .flex()
+        .flex_none()
+        .items_baseline()
+        .gap(t.u(2.))
+        .whitespace_nowrap()
+        .child(eyebrow(key, cx))
+        .child(text(Text::Code, value, cx).text_color(t.color.tone(role).ink))
+}
+
+/// A mark of `color`, `side` px across, before what it marks: round as the style's full radius.
+pub fn dot(color: impl Into<Hsla>, side: f32, cx: &App) -> Div {
+    div().flex_none().size(px(side)).rounded(tokens(cx).radius(Radius::Full)).bg(color.into())
 }
 
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the

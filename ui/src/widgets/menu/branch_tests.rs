@@ -61,13 +61,13 @@ impl Run {
 
     /// The middle of row `at` of the list: under the 30 px trigger and a 4 px gap, inside the list's inset.
     fn row(&self, at: usize) -> (f32, f32) {
-        (100., 34. + self.inset + 30. * at as f32 + 15.)
+        (100., 34. + self.inset + 32. * at as f32 + 16.)
     }
 
     /// The middle of item `at` of the list beside row 1: from its right edge and 2 px, inside the list's inset, as high as
     /// the row.
     fn item(&self, at: usize) -> (f32, f32) {
-        (200. - self.inset + 2. + self.inset + 60., 34. + self.inset + 30. + self.inset + 30. * at as f32 + 15.)
+        (200. - self.inset + 2. + self.inset + 60., 34. + self.inset + 32. + self.inset + 32. * at as f32 + 16.)
     }
 
     fn hover(&mut self, (x, y): (f32, f32)) {

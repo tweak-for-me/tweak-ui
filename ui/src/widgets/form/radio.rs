@@ -1,13 +1,13 @@
 use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Div, ElementId, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Div, ElementId, Pixels, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
 
-use super::choice::cell;
+use super::choice::{cell, sized};
 use crate::{
     Radius, Text, Tokens, tokens,
     widgets::{
-        Handler,
+        Handler, Size,
         control::control,
         forward::{bare, element},
         roving,
@@ -24,8 +24,8 @@ pub enum RadioLook {
     /// Labeled circles, one under another or side by side (`.horizontal()`).
     #[default]
     Circles,
-    /// Cells in a track. Soft: the current one in the accent's wash, in a well (the web's `ToggleGroup`). Solid: filled
-    /// with the accent, in a hairline frame (the `hud` look).
+    /// Cells in a track. Soft: the current one in the accent's wash, in a well (the web's `ToggleGroup`). Solid: in the
+    /// selected fill, in a hairline frame (the `hud` look): the accent is for what is on, not for a pick.
     Segmented,
 }
 
@@ -37,6 +37,7 @@ pub struct RadioGroup {
     options: Vec<SharedString>,
     current: usize,
     look: RadioLook,
+    size: Option<Size>,
     horizontal: bool,
     divided: bool,
     on_pick: Handler<usize>,
@@ -53,7 +54,17 @@ pub fn radio_group(
     let options = options.into_iter().map(Into::into).collect();
     let id = id.into();
     let root = div().id(id.clone()).role(Aria::RadioGroup).aria_label(name);
-    RadioGroup { root, id, options, current, look: RadioLook::default(), horizontal: false, divided: false, on_pick: Rc::new(on_pick) }
+    RadioGroup {
+        root,
+        id,
+        options,
+        current,
+        look: RadioLook::default(),
+        size: None,
+        horizontal: false,
+        divided: false,
+        on_pick: Rc::new(on_pick),
+    }
 }
 
 /// A `radio_group` drawn as `RadioLook::Segmented`.
@@ -70,6 +81,12 @@ pub fn segmented(
 impl RadioGroup {
     pub fn look(mut self, look: RadioLook) -> Self {
         self.look = look;
+        self
+    }
+
+    /// The track's height, a control's at `size`, for a row of controls; else the compact one.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = Some(size);
         self
     }
 
@@ -90,17 +107,18 @@ element!(RadioGroup, root, stateful);
 
 impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, options, current, look, horizontal, divided, on_pick, root } = self;
+        let Self { id, options, current, look, size, horizontal, divided, on_pick, root } = self;
         let (root, style) = bare(root);
         let handles = roving::stops(id, options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
+        let (height, least) = sized(size, t);
         let items = options.into_iter().zip(&handles).enumerate().map(|(index, (option, handle))| {
             let picked = index == current;
             let item = match look {
                 RadioLook::Circles => circle(&option, picked, t),
                 RadioLook::Segmented => {
                     let line = divided && index > 0 && t.character.solid_pick;
-                    segment(&option, picked, t).when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1))
+                    segment(&option, picked, t).min_w(least).when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1))
                 }
             };
             let item = control(item.id(option.clone()), Aria::RadioButton, option, cx).aria_toggled(picked.into());
@@ -109,7 +127,7 @@ impl RenderOnce for RadioGroup {
         let group = match look {
             RadioLook::Circles if horizontal => root.flex().gap(t.u(5.)),
             RadioLook::Circles => root.flex().flex_col().gap(t.u(2.)),
-            RadioLook::Segmented => track(root, t),
+            RadioLook::Segmented => track(root, height, t),
         };
         roving::pick_keys(group.refine_style(&style).children(items), handles, on_pick)
     }
@@ -141,11 +159,12 @@ fn circle(option: &SharedString, picked: bool, t: &Tokens) -> Div {
         .child(option.clone())
 }
 
-/// An option as a cell of the track, filled or washed with the accent while picked.
+/// An option as a cell of the track, in the selected fill (solid) or the accent's wash (soft) while picked.
 fn segment(option: &SharedString, picked: bool, t: &Tokens) -> Div {
     let c = t.color;
-    let lit = picked.then_some(if t.character.solid_pick { (c.accent.base, c.accent.fg) } else { (c.accent.soft, c.accent.ink) });
-    cell(option.clone(), lit, t)
+    let solid = t.character.solid_pick;
+    let lit = picked.then_some(if solid { (c.selected, c.text_1) } else { (c.accent.soft, c.accent.ink) });
+    cell(option.clone(), lit, if solid { c.text_3 } else { c.text_2 }, t)
         .flex_1()
         .h_full()
         .cursor_pointer()
@@ -153,9 +172,9 @@ fn segment(option: &SharedString, picked: bool, t: &Tokens) -> Div {
 }
 
 /// The cells' row: a hairline frame for a solid pick, else a well.
-fn track(root: Stateful<Div>, t: &Tokens) -> Stateful<Div> {
+fn track(root: Stateful<Div>, height: Pixels, t: &Tokens) -> Stateful<Div> {
     let c = t.color;
-    let track = root.flex().h(px(t.character.compact)).rounded(t.radius(Radius::Base));
+    let track = root.flex().h(height).rounded(t.radius(Radius::Base));
     if t.character.solid_pick {
         track.border_1().border_color(c.stroke_2)
     } else {

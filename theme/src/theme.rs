@@ -39,6 +39,8 @@ pub enum Role {
     Warning,
     Danger,
     Info,
+    /// A hue that stands for nothing: a kind's mark (a badge, a dot), told apart from the signals.
+    Mark,
 }
 
 /// Every fill is a face (`Material`, by `surface`) or one of these washes over whatever is beneath, so it reads the same
@@ -51,6 +53,7 @@ pub struct Palette<C = Rgba> {
     pub warning: Tone<C>,
     pub danger: Tone<C>,
     pub info: Tone<C>,
+    pub mark: Tone<C>,
     /// The page under a control over art: media's one exception, opaque enough for its caption.
     pub scrim: C,
     pub text_1: C,
@@ -84,6 +87,7 @@ impl<C: Copy> Palette<C> {
             Role::Warning => self.warning,
             Role::Danger => self.danger,
             Role::Info => self.info,
+            Role::Mark => self.mark,
         }
     }
 
@@ -95,6 +99,7 @@ impl<C: Copy> Palette<C> {
             warning: self.warning.map(&f),
             danger: self.danger.map(&f),
             info: self.info.map(&f),
+            mark: self.mark.map(&f),
             scrim: f(self.scrim),
             text_1: f(self.text_1),
             text_2: f(self.text_2),

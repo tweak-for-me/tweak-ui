@@ -20,6 +20,9 @@ const SELECTS: usize = 3;
 
 const ACTIONS: [&str; 3] = ["Copy", "Move", "Open with"];
 const OPENERS: [&str; 3] = ["Editor", "Viewer", "Browser"];
+/// Two groups: the file's, then the edit's; Open recent a branch.
+const GROUPED: [&str; 5] = ["New file", "Open recent", "Copy", "Paste", "Delete"];
+const RECENT: [&str; 3] = ["notes_v1.4.txt", "Draft (2).md", "report.csv"];
 
 struct Selects {
     /// Each select's current option, and whether its list is open.
@@ -27,6 +30,7 @@ struct Selects {
     folder: Entity<InputState>,
     folder_open: bool,
     branch_open: bool,
+    grouped_open: bool,
     /// The last pick of the select with a branch: the option, then the item of its branch.
     branch_picked: Option<(usize, Option<usize>)>,
 }
@@ -37,6 +41,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         folder: cx.new(|cx| InputState::new(window, cx).default_value(FOLDERS[0])),
         folder_open: false,
         branch_open: false,
+        grouped_open: false,
         branch_picked: None,
     })
 }
@@ -65,7 +70,27 @@ impl Selects {
         let picked = self.branch_picked.and_then(|(_, item)| item);
         Dropdown::new(move |label| select("branch", label, cx).w(px(160.)), "Action", ACTIONS, current, on_event)
             .branch(2, OPENERS, picked)
+            .commands()
             .open(open)
+    }
+
+    /// A menu in groups, a head over each, words at a row's end.
+    fn grouped(&self, cx: &mut Context<Self>) -> Dropdown {
+        let t = tokens(cx);
+        let on_event = setter(cx, |this: &mut Self, event| match event {
+            MenuEvent::Open(open) => this.grouped_open = open,
+            MenuEvent::Pick(_) | MenuEvent::PickIn(..) => this.grouped_open = false,
+        });
+        let trigger = icon_button("grouped", "More", icon(icons::MORE, 16., t.color.text_2), 30., cx);
+        Dropdown::new(move |_| trigger, "More", GROUPED, usize::MAX, on_event)
+            .group(0, "File", None)
+            .meta(1, "3 files")
+            .branch(1, RECENT, None)
+            .group(2, "Edit", Some("Ctrl".into()))
+            .meta(3, "Ctrl V")
+            .commands()
+            .width(px(300.))
+            .open(self.grouped_open)
     }
 
     /// A field with a chevron: typing is the field's, the chevron and Down open the list of folders.
@@ -107,6 +132,10 @@ impl Render for Selects {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locked = Dropdown::new(|label| select("locked", label, cx).w(px(240.)), "Surface", OPTIONS, 2, |_, _, _| {}).disabled(true);
         page(cx)
+            .child(section("A MENU IN GROUPS", cx).child(self.grouped(cx)).child(hint(
+                "`commands`: rows as captions, values otherwise; `group` a head before an option, `meta` words at its end.",
+                cx,
+            )))
             .child(section("SELECT", cx).child(self.select(0, 240., cx)))
             .child(
                 section("DISABLED", cx)

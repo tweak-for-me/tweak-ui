@@ -13,15 +13,15 @@ use gpui_kit::{
 };
 
 use crate::widgets::{
-    Callback, Handler, Side,
+    Callback, Handler, Side, Size,
     anchor::{Anchor, anchor_if, pressing},
-    button::{glyph, icon},
+    button::{caption, glyph, icon},
     clipped::{Clipped, clipped},
-    control::{Dismiss, Focus, FocusNext, FocusPrev, Press, id_of, ring, step},
+    control::{Dismiss, Focus, FocusNext, FocusPrev, Press, control, id_of, ring, step},
     forward::element,
-    menu::list::{ListBox, list_option},
+    menu::list::{ListBox, menu_head, menu_meta, menu_row},
     place::{Over, Seen, beside, seen, watch},
-    surface::pop,
+    surface::{pop, rule},
 };
 use crate::{Text, tokens};
 
@@ -42,10 +42,16 @@ struct Branch {
     current: Option<usize>,
 }
 
+/// A group's head before option `at`, a rule above it unless it comes first.
+struct Head {
+    at: usize,
+    text: SharedString,
+    meta: Option<SharedString>,
+}
+
 /// Item ids of a branch are `at << SHIFT | item`.
 const SHIFT: usize = 16;
-/// A row's height, and the most an open list shows before it scrolls.
-const ROW: Pixels = px(30.);
+/// The most an open list shows before it scrolls.
 const LIST: Pixels = px(300.);
 /// A branch's list, at least.
 const BRANCH: Pixels = px(180.);
@@ -71,6 +77,9 @@ pub struct Dropdown {
     anchor: Option<Anchor>,
     editable: Option<FocusHandle>,
     branches: Vec<Branch>,
+    heads: Vec<Head>,
+    metas: Vec<(usize, SharedString)>,
+    commands: bool,
     on_event: Handler<MenuEvent>,
 }
 
@@ -99,8 +108,30 @@ impl Dropdown {
             anchor: None,
             editable: None,
             branches: Vec::new(),
+            heads: Vec::new(),
+            metas: Vec::new(),
+            commands: false,
             on_event,
         }
+    }
+
+    /// Starts a group at option `at` under `head`, with `meta` at the head's end; heads go in the options' order.
+    pub fn group(mut self, at: usize, head: impl Into<SharedString>, meta: Option<SharedString>) -> Self {
+        self.heads.push(Head { at, text: head.into(), meta });
+        self
+    }
+
+    /// Words at the end of option `at`: what it is set to, where it leads.
+    pub fn meta(mut self, at: usize, meta: impl Into<SharedString>) -> Self {
+        self.metas.push((at, meta.into()));
+        self
+    }
+
+    /// A menu of commands, not values to pick: its rows are captions, as buttons are; values are in the field's face, as
+    /// a select shows them.
+    pub fn commands(mut self) -> Self {
+        self.commands = true;
+        self
     }
 
     /// Makes option `at` a branch: hovering it, or Right on it, opens `items` beside it with `current` marked, and Left or
@@ -205,8 +236,24 @@ impl RenderOnce for Dropdown {
 
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let Self { root, list: list_style, name, options, current, open, disabled, width, align, anchor, editable, branches, on_event } =
-            self;
+        let Self {
+            root,
+            list: list_style,
+            name,
+            options,
+            current,
+            open,
+            disabled,
+            width,
+            align,
+            anchor,
+            editable,
+            branches,
+            heads,
+            metas,
+            commands,
+            on_event,
+        } = self;
         let value = options.get(current).cloned().unwrap_or_default();
         let mut trigger = ring(root, false, cx).aria_value(value);
         if disabled {
@@ -278,9 +325,6 @@ impl Dropdown {
         if !was_open || narrowed {
             scroll.set_offset(Point::default());
         }
-        if let Some(at) = chosen.filter(|_| !was_open) {
-            scroll.scroll_to_top_of_item(at);
-        }
         let (branch, enter_branch, branch_scroll) =
             held.update(cx, |held, _| (held.branch, mem::take(&mut held.branch_enter), held.branch_scroll.clone()));
         if branch.is_none() {
@@ -290,6 +334,7 @@ impl Dropdown {
         let spots: Vec<_> = branches.iter().map(|branch| seen(&ElementId::from(("option", branch.at)), window, cx)).collect();
         let menu = Opened {
             name: name.clone(),
+            commands,
             current,
             branched: !branches.is_empty(),
             focus: focus.clone(),
@@ -300,11 +345,6 @@ impl Dropdown {
             enter_branch,
             branch_scroll,
         };
-        let rows: Vec<_> = options
-            .into_iter()
-            .enumerate()
-            .map(|(at, option)| menu.row(at, option, branches.iter().zip(&spots).find(|(branch, _)| branch.at == at), cx))
-            .collect();
         let list = pop_list("menu", width.unwrap_or(target.size.width), &scroll, cx);
         let list = match list_style {
             Some(style) => style(list),
@@ -319,9 +359,25 @@ impl Dropdown {
                 }
             })
         });
+        let mut list = ListBox::new(list, name, chosen);
+        // The list's children, heads and rules too: where the current option lies for the scroll.
+        let mut children = 0;
+        for (at, option) in options.into_iter().enumerate() {
+            for head in heads.iter().filter(|head| head.at == at) {
+                list = list.when(at > 0, |list| list.child(rule(cx))).child(menu_head(head.text.clone(), head.meta.clone(), cx));
+                children += if at > 0 { 2 } else { 1 };
+            }
+            if Some(at) == chosen && !was_open {
+                scroll.scroll_to_top_of_item(children);
+            }
+            children += 1;
+            let meta = metas.iter().find(|(of, _)| *of == at).map(|(_, meta)| meta.clone());
+            let branch = branches.iter().zip(&spots).find(|(branch, _)| branch.at == at);
+            list = list.rows([menu.row(at, option, branch, meta, cx)]);
+        }
         let field_focused = editable.as_ref().is_some_and(|field| field.is_focused(window));
         let enter_pop = enter || (!was_open && !field_focused);
-        let list = scrolled(ListBox::new(list, name, chosen).rows(rows).in_pop(enter_pop).anchor(anchor), &scroll);
+        let list = scrolled(list.in_pop(enter_pop).anchor(anchor), &scroll);
         // The focus back on the trigger, then `then` from there.
         let close = |then: fn(&mut Window, &mut App)| {
             let (focus, hide) = (focus.clone(), hide.clone());
@@ -357,6 +413,7 @@ impl Dropdown {
 /// One frame of the open list: what its rows and a branch's list share.
 struct Opened {
     name: SharedString,
+    commands: bool,
     current: usize,
     /// Some option is a branch.
     branched: bool,
@@ -373,15 +430,23 @@ struct Opened {
 
 impl Opened {
     /// Option `at`: a pick, or with `branch` (and where its row was drawn) a row that opens its list beside it.
-    fn row(&self, at: usize, option: SharedString, branch: Option<(&Branch, &Entity<Seen>)>, cx: &App) -> Stateful<Div> {
+    fn row(
+        &self,
+        at: usize,
+        option: SharedString,
+        branch: Option<(&Branch, &Entity<Seen>)>,
+        meta: Option<SharedString>,
+        cx: &App,
+    ) -> Stateful<Div> {
         let row = option_row(("option", at), option.clone(), at == self.current, cx);
-        let label = clipped(("cut", at), Text::Name, option);
+        let label = self.label(("cut", at), option, cx);
+        let meta = meta.map(|meta| menu_meta(meta, cx));
         if let Some((branch, spot)) = branch {
-            return self.branch_row(row, label, at, branch, spot, cx);
+            return self.branch_row(row.child(label.flex_1()).children(meta), at, branch, spot, cx);
         }
         // Another row under the pointer takes the open branch away.
         let held = self.held.clone();
-        self.picks(row, MenuEvent::Pick(at)).child(label).when(self.branched, |row| {
+        self.picks(row, MenuEvent::Pick(at)).child(label.flex_1()).children(meta).when(self.branched, |row| {
             row.on_hover(move |hovered, window, cx| {
                 if *hovered {
                     close_branch(&held, window, cx);
@@ -390,14 +455,12 @@ impl Opened {
         })
     }
 
-    /// A branch's row: hovering it, Right on it or a press opens its list beside it.
-    fn branch_row(&self, row: Stateful<Div>, label: Clipped, at: usize, branch: &Branch, spot: &Entity<Seen>, cx: &App) -> Stateful<Div> {
+    /// A branch's row, its words in: hovering it, Right on it or a press opens its list beside it.
+    fn branch_row(&self, row: Stateful<Div>, at: usize, branch: &Branch, spot: &Entity<Seen>, cx: &App) -> Stateful<Div> {
         let t = tokens(cx);
         let open = self.branch == Some(at);
         let (hover, activate, keys) = (self.held.clone(), self.held.clone(), self.held.clone());
         let row = row
-            .justify_between()
-            .gap(t.u(2.))
             .aria_expanded(open)
             .on_prepaint(watch(spot, None))
             .on_hover(move |hovered, window, cx| {
@@ -412,7 +475,6 @@ impl Opened {
                     cx.stop_propagation();
                 }
             })
-            .child(div().flex_1().min_w_0().child(label))
             .child(icon(glyph::CHEVRON_RIGHT, 14., t.color.text_3));
         let Some(bounds) = spot.read(cx).bounds().filter(|_| open) else { return row };
         row.child(beside(bounds, Side::Right, Align::Start, px(2.), self.over.mark_beside(self.branch_list(at, branch, cx))))
@@ -423,7 +485,7 @@ impl Opened {
         let items = branch.items.iter().enumerate().map(|(item, label)| {
             let id = at << SHIFT | item;
             let row = option_row(("branch", id), label.clone(), branch.current == Some(item), cx);
-            self.picks(row, MenuEvent::PickIn(at, item)).child(clipped(("cut-branch", id), Text::Name, label.clone()))
+            self.picks(row, MenuEvent::PickIn(at, item)).child(self.label(("cut-branch", id), label.clone(), cx).flex_1())
         });
         let (escape, left) = (self.back(), self.back());
         let list = pop_list(("branch-list", at), BRANCH, &self.branch_scroll, cx)
@@ -438,6 +500,15 @@ impl Opened {
                 _ => {}
             });
         scrolled(ListBox::new(list, self.name.clone(), branch.current).rows(items).in_pop(self.enter_branch), &self.branch_scroll)
+    }
+
+    /// An option's words, cut where they do not fit.
+    fn label(&self, id: impl Into<ElementId>, text: SharedString, cx: &App) -> Clipped {
+        match self.commands {
+            true => caption(id, text, Size::Md, cx),
+            false => clipped(id, Text::Field, text),
+        }
+        .min_w_0()
     }
 
     /// `row` picks `event`, the focus put back first.
@@ -460,10 +531,9 @@ impl Opened {
     }
 }
 
-/// An open list's row; the caller adds its label and its press.
+/// An open list's row, checked when it is the current one; the caller adds its label and its press.
 fn option_row(id: impl Into<ElementId>, label: SharedString, here: bool, cx: &App) -> Stateful<Div> {
-    let t = tokens(cx);
-    list_option(id, label, here, cx).flex_none().h(ROW).px(t.u(2.5)).text_color(if here { t.color.accent.ink } else { t.color.text_2 })
+    control(menu_row(id, here, cx), Aria::ListBoxOption, label, cx)
 }
 
 /// An open list's pop: at least `min_w` wide, scrolling past `LIST`.

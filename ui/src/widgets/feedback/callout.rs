@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Div, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px,
+};
 
 use crate::{
     Radius, Role, Text, tokens,
@@ -12,10 +14,10 @@ use crate::{
     },
 };
 
-const GLYPH: f32 = 16.;
+const GLYPH: f32 = 14.;
 
-/// A note that stays on the page, in a tone: a title and, under it, what it says. It can fold: the whole title is then
-/// a button, and the caller keeps whether it is open.
+/// A note that stays on the page, in a tone: a title and, under it, what it says, and one thing to do about it at its end.
+/// It can fold: the whole title is then a button, and the caller keeps whether it is open.
 #[derive(IntoElement)]
 pub struct Callout {
     role: Role,
@@ -23,11 +25,12 @@ pub struct Callout {
     description: Option<SharedString>,
     glyph: Option<&'static str>,
     fold: Option<(ElementId, bool, Handler<bool>)>,
+    action: Option<AnyElement>,
     root: Div,
 }
 
 pub fn callout(role: Role, title: impl Into<SharedString>) -> Callout {
-    Callout { role, title: title.into(), description: None, glyph: None, fold: None, root: div() }
+    Callout { role, title: title.into(), description: None, glyph: None, fold: None, action: None, root: div() }
 }
 
 impl Callout {
@@ -42,6 +45,12 @@ impl Callout {
         self
     }
 
+    /// What to do about it, at its end: a small button.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
+    }
+
     /// Makes it fold: closed it shows only its title. `on_toggle` gets the state asked for.
     pub fn collapsible(mut self, id: impl Into<ElementId>, open: bool, on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.fold = Some((id.into(), open, Rc::new(on_toggle)));
@@ -53,7 +62,7 @@ element!(Callout, root);
 
 impl RenderOnce for Callout {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { role, title, description, glyph, fold, root } = self;
+        let Self { role, title, description, glyph, fold, action, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let tone = t.color.tone(role);
@@ -61,22 +70,30 @@ impl RenderOnce for Callout {
             .flex()
             .items_center()
             .gap(t.u(2.5))
-            .when_some(glyph, |header, path| header.child(icon(path, GLYPH, tone.ink)))
-            .child(text(Text::Name, title.clone(), cx).text_color(tone.ink));
-        let mut body = collapsible(header);
-        if let Some((id, open, on_toggle)) = fold {
-            body = body.fold_with(id, title, open, on_toggle);
-        }
+            .min_w_0()
+            .when_some(glyph, |header, path| header.child(icon(path, GLYPH, tone.ink).flex_none()))
+            .child(text(Text::Label, title.clone(), cx).min_w_0().truncate().text_color(tone.ink));
         let note = description.map(|description| {
             let indent = if glyph.is_some() { px(GLYPH) + t.u(2.5) } else { px(0.) };
-            text(Text::Body, description, cx).pl(indent).text_color(t.color.text_2)
+            text(Text::Hint, description, cx).min_w_0().truncate().pl(indent).text_color(t.color.text_2)
         });
-        root.p(t.u(3.))
-            .rounded(t.radius(Radius::Lg))
+        // A folded note keeps no action for what it hides.
+        let action = action.filter(|_| fold.as_ref().is_none_or(|(_, open, _)| *open));
+        let body = match fold {
+            Some((id, open, on_toggle)) => collapsible(header).fold_with(id, title, open, on_toggle).children(note).into_any_element(),
+            None => div().flex().flex_col().gap(px(2.)).child(header).children(note).into_any_element(),
+        };
+        root.flex()
+            .items_center()
+            .gap(t.u(2.5))
+            .py(t.u(2.5))
+            .px(t.u(3.))
+            .rounded(t.radius(Radius::Base))
             .bg(tone.soft)
             .border_1()
             .border_color(tone.edge)
-            .child(body.children(note))
+            .child(div().flex_1().min_w_0().child(body))
+            .children(action)
             .refine_style(&style)
     }
 }

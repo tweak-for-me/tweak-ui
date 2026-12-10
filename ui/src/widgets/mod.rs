@@ -1,6 +1,7 @@
 //! Primitives: every color and size they use comes from `tokens(cx)`.
 
 mod anchor;
+mod badge;
 mod button;
 mod clipped;
 mod collapsible;
@@ -40,7 +41,8 @@ pub(crate) type Handler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 
 pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Target, anchor, anchor_if, target};
-pub use button::{Size, Variant, button, button_with_icon, caption, icon, icon_button, pressable, toggle};
+pub use badge::{Badge, badge};
+pub use button::{Size, Variant, button, button_with_icon, capped, caption, icon, icon_button, pressable, toggle};
 pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
@@ -52,12 +54,15 @@ pub use form::{
     number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,
 };
 pub use grip::{Span, grip};
-pub use menu::{ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, select};
+pub use menu::{
+    ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, menu_control,
+    menu_head, menu_meta, menu_row, select,
+};
 pub use nav::{Tabs, separator, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, rule, well};
-pub use text::{badge, badge_outline, dot, eyebrow, figure, hint, markdown, name, styled, text, tile, title};
+pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, styled, text, tile, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
-pub use toast::{Spot, Toast, ToastHandle, Toasts, note, toast};
+pub use toast::{Spot, Toast, ToastHandle, ToastLook, Toasts, note, toast};

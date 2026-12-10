@@ -23,8 +23,9 @@ use crate::{
     motion::{full, present},
     tokens,
     widgets::{
-        Callback, Press, Size, Variant, button,
+        Callback, Press, Side, Size, Variant, button,
         button::{glyph, icon, icon_button},
+        edge_toast::{self, edge_toast},
         hosts, pop, text,
     },
 };
@@ -100,6 +101,23 @@ impl Toast {
         self
     }
 
+    /// The same words as an edge card's: a description alone is its title.
+    fn edge(&self) -> edge_toast::EdgeToast {
+        let (title, detail) = match (&self.title, &self.description) {
+            (Some(title), detail) => (title.clone(), detail.clone()),
+            (None, description) => (description.clone().unwrap_or_default(), None),
+        };
+        let card = edge_toast(title).role(self.role);
+        let card = match detail {
+            Some(detail) => card.detail(detail),
+            None => card,
+        };
+        match self.glyph {
+            Some(path) => card.icon(path),
+            None => card,
+        }
+    }
+
     /// An empty text is none; two texts take a line each, so their line breaks are spaces.
     fn settled(mut self) -> Self {
         self.title = self.title.filter(|text| !text.is_empty());
@@ -131,6 +149,16 @@ impl ToastHandle {
     }
 }
 
+/// How a toast is drawn; its time, its hold and its keys are one for both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToastLook {
+    /// A pop in the stack's spot.
+    #[default]
+    Card,
+    /// The edge toast's card (`edge_toast`), flush with the window's side: its stripe, its lead, its title and detail.
+    Edge,
+}
+
 /// Where the stack stands in the window: a corner, or the middle of the top or the bottom edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Spot {
@@ -152,6 +180,23 @@ impl Spot {
             Self::BottomLeft => Anchor::BottomLeft,
             Self::BottomCenter => Anchor::BottomCenter,
             Self::BottomRight => Anchor::BottomRight,
+        }
+    }
+
+    /// Where an edge card goes: flush with a side, so a middle one goes right.
+    fn sided(self) -> Self {
+        match self {
+            Self::TopCenter => Self::TopRight,
+            Self::BottomCenter => Self::BottomRight,
+            spot => spot,
+        }
+    }
+
+    /// The window's side an edge card is flush with.
+    fn side(self) -> Side {
+        match self {
+            Self::TopLeft | Self::BottomLeft => Side::Left,
+            _ => Side::Right,
         }
     }
 
@@ -182,6 +227,7 @@ impl Toasts {
             focus: cx.focus_handle(),
             next: 0,
             spot: Spot::default(),
+            look: ToastLook::default(),
         });
         hosts::register(window.window_handle().window_id(), &host, "Toasts", cx);
         Self { host }
@@ -196,6 +242,14 @@ impl Toasts {
     pub fn place(&self, spot: Spot, cx: &mut App) {
         self.host.update(cx, |host, cx| {
             host.spot = spot;
+            cx.notify();
+        });
+    }
+
+    /// Draws every toast so, those on the stack too.
+    pub fn look(&self, look: ToastLook, cx: &mut App) {
+        self.host.update(cx, |host, cx| {
+            host.look = look;
             cx.notify();
         });
     }
@@ -249,6 +303,7 @@ struct Host {
     focus: FocusHandle,
     next: u64,
     spot: Spot,
+    look: ToastLook,
 }
 
 impl Host {
@@ -356,33 +411,64 @@ impl Render for Host {
             window.request_animation_frame();
         }
         self.wake_at(now, cx);
+        let edge = self.look == ToastLook::Edge;
+        let spot = if edge { self.spot.sided() } else { self.spot };
         let mut stack =
-            ToastStack::new("toasts", self.state.clone()).placement(self.spot.anchor()).motion(motion(cx)).focus_handle(self.focus.clone());
+            ToastStack::new("toasts", self.state.clone()).placement(spot.anchor()).motion(motion(cx)).focus_handle(self.focus.clone());
         for (&id, toast, status) in self.manager.visible(SHOWN) {
             let ending = status == ToastTransitionStatus::Ending;
             let shown = present((("toast", id), "shown"), !ending, window, cx).progress;
-            let card = card(id, toast, status, shown, cx);
+            let card = card(id, toast, status, shown, self.look, spot.side(), cx);
             stack = stack.item(("toast", id), card);
         }
         // A box of the window's size, the stack at its spot: nothing in it takes a press the page could have.
         let viewport = window.viewport_size();
-        let corner = div().w(viewport.width).h(viewport.height).p(px(MARGIN)).flex().map(|corner| match self.spot {
-            Spot::TopLeft | Spot::BottomLeft => corner.justify_start(),
-            Spot::TopCenter | Spot::BottomCenter => corner.justify_center(),
-            Spot::TopRight | Spot::BottomRight => corner.justify_end(),
-        });
-        let corner = match self.spot.at_bottom() {
+        let width = if edge { edge_toast::EDGE_AREA.width } else { px(WIDTH) };
+        let corner =
+            div().w(viewport.width).h(viewport.height).p(px(MARGIN)).when(edge, |corner| corner.px_0()).flex().map(|corner| match spot {
+                Spot::TopLeft | Spot::BottomLeft => corner.justify_start(),
+                Spot::TopCenter | Spot::BottomCenter => corner.justify_center(),
+                Spot::TopRight | Spot::BottomRight => corner.justify_end(),
+            });
+        let corner = match spot.at_bottom() {
             true => corner.items_end(),
             false => corner.items_start(),
         }
-        .child(div().w(px(WIDTH)).child(stack));
+        .child(div().w(width).child(stack));
         deferred(anchored().position(point(px(0.), px(0.))).child(corner)).with_priority(PRIORITY).into_any_element()
     }
 }
 
-fn card(id: u64, toast: &Toast, status: ToastTransitionStatus, shown: f32, cx: &mut Context<Host>) -> impl IntoElement + use<> {
+fn card(
+    id: u64,
+    toast: &Toast,
+    status: ToastTransitionStatus,
+    shown: f32,
+    look: ToastLook,
+    side: Side,
+    cx: &mut Context<Host>,
+) -> impl IntoElement + use<> {
     let t = tokens(cx);
     let c = t.color;
+    let act = toast.action.clone().map(|(label, act)| {
+        button(("toast-act", id), label, Variant::Ghost, Role::Neutral, Size::Sm, cx).on_press(cx.listener(move |host, _, window, cx| {
+            // After the toast has gone and the focus is back: an action may push a toast or open a dialog.
+            if host.dismiss_pressed(id, window, cx) {
+                let act = act.clone();
+                window.defer(cx, move |window, cx| act(window, cx));
+            }
+        }))
+    });
+    let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, GLYPH, c.text_3), CLOSE, cx).on_press(cx.listener(
+        move |host, _, window, cx| {
+            host.dismiss_pressed(id, window, cx);
+        },
+    ));
+    // The card takes the pointer: no hover or press reaches what lies under it.
+    if look == ToastLook::Edge {
+        let face = edge_toast::face(id, &toast.edge(), side, shown, cx).occlude().children(act).child(close);
+        return Root::new(("toast-root", id)).transition_status(status).child(face);
+    }
     let (name, hint) = (t.character.of_text(Text::Name).size, t.character.of_text(Text::Hint).size);
     let line = t.text(name.max(hint)) * LEADING;
     let gap = t.u(0.5);
@@ -405,21 +491,6 @@ fn card(id: u64, toast: &Toast, status: ToastTransitionStatus, shown: f32, cx: &
         }));
     let ink = if toast.role == Role::Neutral { c.text_2 } else { c.tone(toast.role).ink };
     let before = toast.glyph.or_else(|| stock(toast.role)).map(|path| icon(path, GLYPH, ink));
-    let act = toast.action.clone().map(|(label, act)| {
-        button(("toast-act", id), label, Variant::Ghost, Role::Neutral, Size::Sm, cx).on_press(cx.listener(move |host, _, window, cx| {
-            // After the toast has gone and the focus is back: an action may push a toast or open a dialog.
-            if host.dismiss_pressed(id, window, cx) {
-                let act = act.clone();
-                window.defer(cx, move |window, cx| act(window, cx));
-            }
-        }))
-    });
-    let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, GLYPH, c.text_3), CLOSE, cx).on_press(cx.listener(
-        move |host, _, window, cx| {
-            host.dismiss_pressed(id, window, cx);
-        },
-    ));
-    // The card takes the pointer: no hover or press reaches what lies under it.
     let body = pop(cx)
         .occlude()
         .py(t.u(3.))
@@ -442,7 +513,7 @@ pub(super) fn stock(role: Role) -> Option<&'static str> {
         Role::Warning => Some(glyph::TRIANGLE_ALERT),
         Role::Danger => Some(glyph::CIRCLE_X),
         Role::Info => Some(glyph::INFO),
-        Role::Neutral | Role::Accent => None,
+        Role::Neutral | Role::Accent | Role::Mark => None,
     }
 }
 

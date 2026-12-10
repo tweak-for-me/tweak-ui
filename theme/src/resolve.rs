@@ -68,6 +68,8 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         warning: signal(overrides.warning, Oklch::new(0.82, 0.16, 75.), Oklch::new(0.72, 0.16, 70.), 0.14),
         danger: signal(overrides.danger, Oklch::new(0.68, 0.2, 25.), Oklch::new(0.56, 0.22, 25.), 0.16),
         info: signal(overrides.info, Oklch::new(0.74, 0.14, 235.), Oklch::new(0.58, 0.19, 250.), 0.16),
+        // The series' lightness and chroma, at a violet no signal takes.
+        mark: status(Oklch::new(if dark { 0.72 } else { 0.6 }, 0.13, 300.), 0.16, k),
         scrim: bg_base.alpha(0.75).into(),
         text_1: text_1.into(),
         text_2: voice(if dark { 0.72 } else { 0.66 }),

@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 
 use super::{
-    clipped::{Clipped, clipped},
+    clipped::{Clipped, clipped, keycap},
     control::control,
     text::styled,
 };
@@ -79,6 +79,33 @@ fn inks(t: &Tokens, variant: Variant, role: Role) -> (Hsla, Hsla) {
 pub fn caption(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Size, cx: &App) -> Clipped {
     let t = tokens(cx);
     clipped(id, Text::Label, text).text_size(t.text(t.character.controls[size as usize].text))
+}
+
+/// Ends `face`, a control of `size` drawn as `variant` in `role`, with a keycap of `keys` as a text field's side: as far
+/// from its end as from its top and bottom, as tall as that leaves; on a solid face, in its caption's ink.
+pub fn capped(
+    face: Stateful<Div>,
+    id: impl Into<ElementId>,
+    keys: impl Into<SharedString>,
+    variant: Variant,
+    role: Role,
+    size: Size,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = tokens(cx);
+    // Inside a 1 px edge, drawn or not.
+    let inset = t.u(1.25) + px(1.);
+    let height = px(t.character.controls[size as usize].height) - inset * 2.;
+    // At the end of a face wider than its content too.
+    let cap = keycap(id, keys, cx).flex_none().ml_auto().h(height).py(px(0.)).px(t.u(1.5));
+    let cap = match variant {
+        Variant::Solid => {
+            let ink = inks(t, variant, role).0;
+            cap.bg(ink.opacity(0.)).border_color(ink.opacity(0.45)).text_color(ink)
+        }
+        _ => cap,
+    };
+    face.pr(inset).child(cap)
 }
 
 /// A button that is on or off, named `name`: a soft accent when on, an outline when off. The caller adds `on_press`;

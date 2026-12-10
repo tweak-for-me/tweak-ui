@@ -9,15 +9,15 @@ use gpui_kit::{
 };
 
 use crate::widgets::{
-    Callback, Handler, Side,
-    clipped::clipped,
+    Callback, Handler, Side, Size as Control,
+    button::caption,
     control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
-    menu::list::{ListBox, list_row},
+    menu::list::{ListBox, menu_row},
     place::{Over, beside},
     surface::{self, overlay, pop},
 };
-use crate::{Text, motion::present, tokens};
+use crate::{motion::present, tokens};
 
 /// A command of a context menu.
 pub struct Item {
@@ -143,13 +143,9 @@ impl RenderOnce for ContextMenu {
             }
             let (pick, close) = (on_pick.clone(), close.clone());
             let tone = t.color.danger;
-            let row = control(list_row(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
-                .flex_none()
-                .h(px(30.))
-                .px(t.u(2.5))
-                .text_color(if danger { tone.ink } else { t.color.text_1 })
-                .when(danger, |row| row.no_hover().hover(move |style| style.bg(tone.soft)))
-                .child(clipped(("cut", index), Text::Name, label));
+            let row = control(menu_row(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
+                .when(danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
+                .child(caption(("cut", index), label, Control::Md, cx).min_w_0());
             let row = if disabled {
                 row.unavailable()
             } else {

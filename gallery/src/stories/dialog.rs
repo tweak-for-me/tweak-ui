@@ -95,6 +95,7 @@ fn discard() -> Dialog {
     dialog("Discard draft?", |this, _, cx| {
         let (cancel, confirm) = (this.clone(), this.clone());
         dialog_card()
+            .tile("icons/triangle-alert.svg", Role::Danger)
             .title("Discard draft?")
             .description("What you wrote is not saved anywhere else. Escape, or Keep editing, keeps it.")
             .actions([

@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
 use tweak_ui::{
     Role,
-    widgets::{Callout, callout},
+    widgets::{Callout, Press, Size, Variant, button, callout},
 };
 
 use crate::stories::{page, section, setter, view};
@@ -24,6 +24,15 @@ impl Render for Callouts {
             .child(
                 section("GLYPH", cx)
                     .child(wide(callout(Role::Warning, "A newer build is out").description(TEXT).glyph("icons/circle-alert.svg"))),
+            )
+            .child(
+                section("ACTION", cx).child(
+                    callout(Role::Warning, "4 files did not open")
+                        .description("They are marked below.")
+                        .glyph("icons/triangle-alert.svg")
+                        .action(button("show", "Show them", Variant::Outline, Role::Neutral, Size::Md, cx).on_press(|_, _, _| {}))
+                        .w(px(560.)),
+                ),
             )
             .child(section("COLLAPSIBLE", cx).children(self.0.iter().enumerate().map(|(at, &open)| {
                 let note = callout(Role::Neutral, format!("Details {}", at + 1)).description(TEXT).collapsible(

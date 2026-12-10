@@ -2,8 +2,8 @@ use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude:
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Press, Size, Variant, badge, badge_outline, button, button_with_icon, caption, dot, hint, icon, icon_button, keycap, keycap_button,
-        pressable, text, tile, toggle,
+        Press, Size, Variant, badge, button, button_with_icon, capped, caption, cover, dot, hint, icon, icon_button, keycap, keycap_button,
+        pressable, readout, text, tile, toggle,
     },
 };
 
@@ -56,11 +56,20 @@ impl Render for Buttons {
                             pressable("parts", "Inbox, 3 new", Variant::Soft, Role::Neutral, Size::Md, cx)
                                 .child(icon("icons/inbox.svg", 16., t.color.text_2))
                                 .child(caption("parts-caption", "Inbox", Size::Md, cx))
-                                .child(badge("3", Role::Accent, cx))
+                                .child(badge("3", Role::Accent))
                                 .on_press(|_, _, _| {}),
                         ),
                     )
                     .child(hint("A button's face with no content (`pressable`), its caption cut where it does not fit (`caption`).", cx)),
+            )
+            .child(
+                section("ENDED BY A KEYCAP", cx)
+                    .child(row(cx).children(sizes.iter().enumerate().map(|(at, &(size, name))| {
+                        let (variant, role) = if at == 2 { (Variant::Solid, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+                        let face = pressable(("capped", at), name, variant, role, size, cx).child(name).on_press(|_, _, _| {});
+                        capped(face, ("capped-key", at), "Enter", variant, role, size, cx)
+                    })))
+                    .child(hint("`capped`: the cap as far from the end as from the top and bottom, as a text field's side.", cx)),
             )
             .child(section("UNAVAILABLE", cx).child(row(cx).children(variants.iter().enumerate().map(|(at, &(variant, name))| {
                 button(("off", at), name, variant, Role::Neutral, Size::Md, cx).on_press_unless(true, |_, _, _| {})
@@ -74,19 +83,21 @@ impl Render for Buttons {
                 },
             ))))
             .child(
-                section("BADGES", cx).child(
-                    row(cx).children(
-                        [Role::Accent, Role::Neutral, Role::Success, Role::Warning, Role::Danger, Role::Info]
-                            .map(|role| badge(format!("{role:?}"), role, cx)),
-                    ),
-                ),
+                section("BADGES", cx)
+                    .child(row(cx).children(
+                        [Role::Accent, Role::Neutral, Role::Success, Role::Warning, Role::Danger, Role::Info, Role::Mark]
+                            .map(|role| badge(format!("{role:?}"), role)),
+                    ))
+                    .child(row(cx).children([Role::Accent, Role::Warning, Role::Mark, Role::Info].map(|role| badge(format!("{role:?}"), role).small())))
+                    .child(row(cx).children([Role::Neutral, Role::Mark, Role::Info].map(|role| badge(format!("{role:?}"), role).outline(None).small())))
+                    .child(hint("`small` for a dense row: 13 px, the tag's face a pixel smaller. `Mark` is a hue that stands for nothing: a kind's badge.", cx)),
             )
             .child(
                 section("OUTLINE BADGES", cx)
                     .child(row(cx).children([Role::Success, Role::Neutral, Role::Warning, Role::Danger].map(|role| {
-                        badge_outline(format!("{role:?}"), role, Some("icons/circle-check.svg"), cx)
+                        badge(format!("{role:?}"), role).outline(Some("icons/circle-check.svg"))
                     })))
-                    .child(row(cx).children([Role::Accent, Role::Info].map(|role| badge_outline(format!("{role:?}"), role, None, cx))))
+                    .child(row(cx).children([Role::Accent, Role::Info].map(|role| badge(format!("{role:?}"), role).outline(None))))
                     .child(hint("A state a value is in: a hairline in the role's color and, when given, a small glyph; no wash, so it is not a button.", cx)),
             )
             .child(
@@ -94,8 +105,14 @@ impl Render for Buttons {
                     .child(row(cx).children(
                         [Role::Accent, Role::Info, Role::Warning].map(|role| tile(role, 36., cx).child(text(Text::Heading, "A", cx))),
                     ))
-                    .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(t.color.tone(role).ink, 8.))))
+                    .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(t.color.tone(role).ink, 8., cx))))
                     .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about.", cx)),
+            )
+            .child(
+                section("COVERS AND READOUTS", cx)
+                    .child(row(cx).child(cover("Ashfall Frontier", None, 62., Text::Lead, cx)).child(cover("Velvet Tides", None, 44., Text::Tag, cx)).child(cover("Rust Mesa", None, 22., Text::Tag, cx)))
+                    .child(row(cx).child(readout("Sent", "99,999", Role::Neutral, cx)).child(readout("Game", "1,250", Role::Accent, cx)))
+                    .child(hint("A cover is an item's art, or its initials while there is none; a readout, a value read off something live.", cx)),
             )
             .child(
                 section("KEYCAPS", cx)

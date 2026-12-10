@@ -1,23 +1,25 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
 use tweak_ui::{
-    Role,
-    widgets::{Press, Size, Variant, badge, button, hint, separator, tabs, toolbar},
+    Role, Text, tokens,
+    widgets::{Press, Size, Variant, badge, button, hint, separator, tabs, text, toolbar},
 };
 
 use crate::stories::{page, section, setter, view};
 
 const PAGES: [&str; 3] = ["General", "Shortcuts", "About"];
 const SECTIONS: [&str; 4] = ["Appearance", "Language", "Updates", "About"];
+const ENGINES: [&str; 2] = ["Wand", "Cheat Engine"];
 const MANY: [&str; 9] = ["Appearance", "Overlay", "Hotkeys", "Sounds", "App", "Resources", "Sync", "Plugins", "About"];
 
 struct Pages {
     top: usize,
     rail: usize,
     many: usize,
+    engine: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Pages { top: 0, rail: 0, many: 0 })
+    view(cx, |_| Pages { top: 0, rail: 0, many: 0, engine: 1 })
 }
 
 fn tool(id: &'static str, name: &'static str, cx: &App) -> impl IntoElement {
@@ -29,7 +31,7 @@ impl Render for Pages {
         let rail = tabs("rail", "Settings", SECTIONS, self.rail, setter(cx, |this: &mut Self, at| this.rail = at))
             .vertical()
             .w(px(200.))
-            .badge(2, "1 update", badge("1", Role::Accent, cx));
+            .badge(2, "1 update", badge("1", Role::Accent));
         page(cx)
             .child(
                 section("TABS", cx).child(tabs("pages", "Pages", PAGES, self.top, setter(cx, |this: &mut Self, at| this.top = at))).child(
@@ -55,6 +57,21 @@ impl Render for Pages {
                         cx,
                     )),
             )
+            .child({
+                let pick = setter(cx, |this: &mut Self, at| this.engine = at);
+                let count = |n: &'static str| text(Text::Meta, n, cx).text_color(tokens(cx).color.text_3);
+                section("BOXED", cx)
+                    .child(tabs("engines", "Engine", ENGINES, self.engine, pick).boxed().badge(0, "9 mods", count("9")).badge(1, "41 mods", count("41")))
+                    .child(
+                        tabs("engines-live", "Engine", ENGINES, 1, |_, _, _| {})
+                            .boxed()
+                            .live(1)
+                            .locked(0, "icons/ban.svg", "One run at a time")
+                            .badge(0, "9 mods", count("9"))
+                            .badge(1, "41 mods", count("41")),
+                    )
+                    .child(hint("`boxed`: a few tabs in a frame. A live tab leads with a dot; a locked one shows its glyph and its reason as a tip, and takes no pick.", cx))
+            })
             .child(
                 section("TOOLBAR", cx)
                     .child(

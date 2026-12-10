@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
 use tweak_ui::{
     Role,
-    widgets::{Press, Size, Spot, Toast, Toasts, Variant, button, hint, note, toast},
+    widgets::{Press, Size, Spot, Toast, ToastLook, Toasts, Variant, button, hint, note, toast},
 };
 
 use super::{page, row, section, view};
@@ -119,6 +119,18 @@ impl Render for Demo {
                         "A corner, or the middle of the top or the bottom edge. It is the window's, and it starts at the bottom right.",
                         cx,
                     )),
+            )
+            .child(
+                section("LOOK", cx)
+                    .child(row(cx).children([("card", "Card", ToastLook::Card), ("edge", "Edge", ToastLook::Edge)].map(|(id, label, look)| {
+                        button(id, label, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(move |_, w, cx| {
+                            if let Some(toasts) = Toasts::of(w, cx) {
+                                toasts.look(look, cx);
+                            }
+                            show(toast("Preset deleted").description("Drawn this way from now on.").action("Undo", |_, _| {}), w, cx);
+                        })
+                    })))
+                    .child(hint("Edge: the edge toast's card, flush with the window's side; its time, hold and keys stay the stack's.", cx)),
             )
             .child(
                 section("STACK", cx)

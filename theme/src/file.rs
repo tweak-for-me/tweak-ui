@@ -221,7 +221,7 @@ mod tests {
             }
         }
         let hud = read(&[&extending("hud")]).0;
-        assert_eq!((hud.style, hud.radius, &*hud.font), (Style::Hud, 0., "Chakra Petch"));
+        assert_eq!((hud.style, hud.radius, &*hud.font), (Style::Hud, 10., "Chakra Petch"));
     }
 
     #[test]

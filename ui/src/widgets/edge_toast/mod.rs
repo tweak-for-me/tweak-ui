@@ -158,6 +158,11 @@ impl EdgeToast {
     }
 }
 
+/// `toast` drawn as a card on `side`, come in as far as `came`, with no bar: for a host of its own (the window's `Toasts`).
+pub(crate) fn face(id: u64, toast: &EdgeToast, side: Side, came: f32, cx: &App) -> gpui_kit::Div {
+    card::card(id, toast, side, came, None, cx)
+}
+
 /// A cut text still breaks at a newline, past the card's fixed height.
 fn one_line(text: SharedString) -> SharedString {
     if text.contains(['\r', '\n']) { text.replace(['\r', '\n'], " ").into() } else { text }

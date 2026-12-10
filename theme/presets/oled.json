@@ -8,7 +8,7 @@
   "tint": 0.08,
   "surface": "flat",
   "stage": "grid",
-  "radius": 0,
+  "radius": 10,
   "text": 14.8,
   "font": "Chakra Petch",
   "mono": "JetBrains Mono",

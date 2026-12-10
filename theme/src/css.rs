@@ -21,6 +21,7 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
         ("warning", p.warning),
         ("danger", p.danger),
         ("info", p.info),
+        ("mark", p.mark),
     ];
     for (role, t) in tones {
         let parts = [

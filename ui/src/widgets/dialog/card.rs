@@ -3,19 +3,22 @@ use gpui_kit::{
 };
 
 use crate::{
-    Text, tokens,
+    Role, Text, tokens,
     widgets::{
-        DialogHandle, Press,
+        DialogHandle, Press, Size,
         button::glyph,
         forward::{bare, dress, element},
-        icon, icon_button, name, pop, text,
+        icon, icon_button, pop, text, tile,
     },
 };
 
-/// The width a card is its own up to; a narrower window narrows it.
-const WIDTH: f32 = 420.;
+/// The width a card is its own up to (`.w(..)` sets another); a narrower window narrows it.
+const WIDTH: f32 = 560.;
 /// A headed card's title bar.
 const BAR: f32 = 44.;
+/// The tile before a title, and its glyph.
+const TILE: f32 = 44.;
+const TILE_GLYPH: f32 = 18.;
 
 /// What a dialog is made of: a `pop` with a title, a description, a body (its children) and actions at the end.
 #[derive(IntoElement)]
@@ -27,6 +30,7 @@ pub struct DialogCard {
     close: Option<DialogHandle>,
     close_label: SharedString,
     headed: bool,
+    tile: Option<(&'static str, Role)>,
     root: Div,
 }
 
@@ -39,6 +43,7 @@ pub fn dialog_card() -> DialogCard {
         close: None,
         close_label: "Close".into(),
         headed: false,
+        tile: None,
         root: div(),
     }
 }
@@ -51,6 +56,12 @@ impl DialogCard {
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// A tile before the title with the icon at `glyph` in `role`'s tone: what the dialog is about at a glance.
+    pub fn tile(mut self, glyph: &'static str, role: Role) -> Self {
+        self.tile = Some((glyph, role));
         self
     }
 
@@ -91,19 +102,23 @@ element!(DialogCard, root);
 impl RenderOnce for DialogCard {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = tokens(cx);
-        let Self { title, description, body, actions, close, close_label, headed, root } = self;
+        let Self { title, description, body, actions, close, close_label, headed, tile: mark, root } = self;
         debug_assert!(!headed || (description.is_none() && actions.is_empty()), "a headed card's body brings its own text and buttons");
         let (root, style) = bare(root);
         let cross = close.map(|handle| {
-            icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), 26., cx)
+            let side = t.character.controls[Size::Md as usize].height;
+            icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), side, cx)
                 .on_press(move |_, window, cx| handle.close(window, cx))
         });
-        let title = title.map(|title| match headed {
-            true => text(Text::Heading, title, cx).text_color(t.color.text_1).into_any_element(),
-            false => name(title, cx).into_any_element(),
+        let title = title.map(|title| {
+            text(if headed { Text::Heading } else { Text::Lead }, title, cx).flex_1().min_w_0().truncate().text_color(t.color.text_1)
+        });
+        let mark = mark.filter(|_| !headed).map(|(glyph, role)| {
+            let ink = t.color.tone(role).ink;
+            tile(role, TILE, cx).child(icon(glyph, TILE_GLYPH, ink))
         });
         let head = (title.is_some() || cross.is_some()).then(|| {
-            let head = div().flex().items_center().justify_between().gap(t.u(2.)).children(title).children(cross);
+            let head = div().flex().items_center().gap(t.u(3.5)).children(mark).children(title).children(cross);
             match headed {
                 true => head.h(px(BAR)).flex_none().pl(t.u(4.)).pr(t.u(1.5)).border_b_1().border_color(t.color.stroke_1),
                 false => head,
@@ -114,13 +129,13 @@ impl RenderOnce for DialogCard {
             return card.overflow_hidden().children(body).refine_style(&style);
         }
         // A body taller than the window scrolls between the title and the actions, which stay in view.
-        card.p(t.u(5.))
-            .gap(t.u(3.))
+        card.p(t.u(6.))
+            .gap(t.u(4.))
             .children(description.map(|text_| text(Text::Body, text_, cx).text_color(t.color.text_2)))
             .when(!body.is_empty(), |card| {
                 card.child(div().id("body").flex().flex_col().gap(t.u(3.)).min_h_0().overflow_y_scroll().children(body))
             })
-            .when(!actions.is_empty(), |card| card.child(div().flex().justify_end().gap(t.u(2.)).pt(t.u(2.)).children(actions)))
+            .when(!actions.is_empty(), |card| card.child(div().flex().justify_end().gap(t.u(2.)).pt(t.u(1.)).children(actions)))
             .refine_style(&style)
     }
 }

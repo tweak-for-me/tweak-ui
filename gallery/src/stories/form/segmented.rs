@@ -1,5 +1,5 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
-use tweak_ui::widgets::{hint, segmented};
+use tweak_ui::widgets::{Size, hint, segmented};
 
 use crate::stories::{page, section, setter, view};
 
@@ -30,6 +30,14 @@ impl Render for Segments {
                 self.size,
                 setter(cx, |this: &mut Self, at| this.size = at),
             )))
+            .child(
+                section("IN A ROW OF CONTROLS", cx)
+                    .child(
+                        segmented("size-md", "Size", ["7.5", "7.7"], self.size.min(1), setter(cx, |this: &mut Self, at| this.size = at))
+                            .size(Size::Md),
+                    )
+                    .child(hint("`.size(..)`: as tall as a control of that size; without it, the compact track.", cx)),
+            )
             .child(
                 section("DIVIDED", cx)
                     .child(

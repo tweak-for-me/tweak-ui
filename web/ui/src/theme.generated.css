@@ -42,6 +42,13 @@
   --info-soft: #38b8f629;
   --info-soft-hover: #38b8f642;
   --info-edge: #38b8f666;
+  --mark-base: #b191ea;
+  --mark-hover: #be9df7;
+  --mark-fg: #000000;
+  --mark-ink: #b191ea;
+  --mark-soft: #b191ea29;
+  --mark-soft-hover: #b191ea42;
+  --mark-edge: #b191ea66;
   --text-1: #f3f5f8;
   --text-2: #ffffffb8;
   --text-3: #ffffff80;
@@ -228,6 +235,12 @@
   --info-soft: #007dd629;
   --info-soft-hover: #007dd642;
   --info-edge: #007dd666;
+  --mark-base: #8d6cc2;
+  --mark-hover: #9978cf;
+  --mark-ink: #8d6cc2;
+  --mark-soft: #8d6cc229;
+  --mark-soft-hover: #8d6cc242;
+  --mark-edge: #8d6cc266;
   --text-1: #191b1d;
   --text-2: #000000a8;
   --text-3: #0000008a;

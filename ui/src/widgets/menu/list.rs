@@ -1,19 +1,27 @@
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, InteractiveElement, MouseButton, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, App, Div, ElementId, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
     component::input::{MoveDown, MoveUp},
     div,
     prelude::*,
+    px,
 };
 
 use crate::{
-    Radius, tokens,
+    Radius, Text, tokens,
     widgets::{
+        Size,
         anchor::{Anchor, anchor_if},
+        button::{caption, glyph, icon},
         control::{control, id_of},
         forward::element,
         roving,
+        text::styled,
     },
 };
+
+/// A menu row's height and its check column's width.
+pub(crate) const MENU_ROW: Pixels = px(32.);
+const CHECK: f32 = 14.;
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
 /// the arrows, Home and End move the focus, Enter and Space activate. A row is `control(.., ListBoxOption, ..)` with
@@ -166,6 +174,55 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<
         true => row.bg(wash),
         false => row.hover(move |style| style.bg(c.hover)),
     })
+}
+
+/// A menu's row: a check column (`checked` marks it and lights the row's ink), then the caller's label (`caption` at the
+/// medium size) and trailing parts (`menu_meta`, a chevron). Lit under the pointer; its collection gives it a role and a
+/// press.
+pub fn menu_row(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
+    let t = tokens(cx);
+    let c = t.color;
+    let check = div().w(px(CHECK)).flex_none().when(checked, |column| column.child(icon(glyph::CHECK, CHECK, c.accent.ink)));
+    row_box(cx)
+        .id(id)
+        .rounded(t.radius(Radius::Sm))
+        .cursor_pointer()
+        .text_color(if checked { c.text_1 } else { c.text_2 })
+        .hover(move |style| style.bg(c.hover).text_color(c.text_1))
+        .child(check)
+}
+
+/// A menu row of a setting: its name, cut where it does not fit, then its `control` (a switch, a keycap).
+pub fn menu_control(id: impl Into<ElementId>, name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
+    let name = caption(id, name, Size::Md, cx).min_w_0().text_color(tokens(cx).color.text_2);
+    row_box(cx).justify_between().child(name).child(control)
+}
+
+/// A menu row's box: its height, inset and gap.
+fn row_box(cx: &App) -> Div {
+    let t = tokens(cx);
+    div().flex().flex_none().items_center().h(MENU_ROW).px(t.u(2.5)).gap(t.u(2.5))
+}
+
+/// A menu row's trailing words, at its end.
+pub fn menu_meta(text: impl Into<SharedString>, cx: &App) -> Div {
+    let t = tokens(cx);
+    styled(div(), Text::Meta, t).flex_none().ml_auto().text_color(t.color.text_3).child(text.into())
+}
+
+/// A group's head in a menu, with `meta` at its end; a `rule` goes above each but the first.
+pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: &App) -> Div {
+    let t = tokens(cx);
+    styled(div(), Text::Eyebrow, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(28.))
+        .px(t.u(2.5))
+        .gap(t.u(2.))
+        .text_color(t.color.text_3)
+        .child(text.into())
+        .when_some(meta, |head, meta| head.child(div().ml_auto().text_color(t.color.text_4).child(meta)))
 }
 
 /// A `list_row` that is a `ListBox`'s option named `name`: its role and its ring. The caller adds `on_activate`.

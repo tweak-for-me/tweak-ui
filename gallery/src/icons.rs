@@ -3,3 +3,4 @@
 pub const CLOSE: &str = "icons/close.svg";
 pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
 pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
+pub const MORE: &str = "icons/ellipsis.svg";

@@ -1,6 +1,6 @@
-use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, div, prelude::*, px};
+use gpui_kit::{App, Div, ElementId, Hsla, Pixels, Role as Aria, SharedString, Stateful, div, prelude::*, px};
 
-use crate::widgets::{control::control, text::styled};
+use crate::widgets::{Size, control::control, text::styled};
 use crate::{Radius, Text, Tokens, tokens};
 
 /// A color to pick, named `name`, ringed while picked; the caller adds `on_press`.
@@ -20,8 +20,8 @@ pub fn swatch(id: impl Into<ElementId>, name: impl Into<SharedString>, color: im
     control(face, Aria::RadioButton, name, cx)
 }
 
-/// An option's box: `lit` is its fill and ink, else it is muted.
-pub(super) fn cell(text: impl Into<SharedString>, lit: Option<(Hsla, Hsla)>, t: &Tokens) -> Div {
+/// An option's box: `lit` is its fill and ink, else its ink is `rest`.
+pub(super) fn cell(text: impl Into<SharedString>, lit: Option<(Hsla, Hsla)>, rest: Hsla, t: &Tokens) -> Div {
     styled(div(), Text::Tag, t)
         .flex()
         .justify_center()
@@ -30,7 +30,15 @@ pub(super) fn cell(text: impl Into<SharedString>, lit: Option<(Hsla, Hsla)>, t: 
         .rounded(t.radius(Radius::Sm))
         .map(|cell| match lit {
             Some((fill, ink)) => cell.bg(fill).text_color(ink),
-            None => cell.text_color(t.color.text_2),
+            None => cell.text_color(rest),
         })
         .child(text.into())
+}
+
+/// A track's height and its cells' least width at `size`; `None` is the compact track.
+pub(super) fn sized(size: Option<Size>, t: &Tokens) -> (Pixels, Pixels) {
+    match size {
+        None => (px(t.character.compact), t.u(7.)),
+        Some(size) => (px(t.character.controls[size as usize].height), t.u([7., 10., 12.][size as usize])),
+    }
 }

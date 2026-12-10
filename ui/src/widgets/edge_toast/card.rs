@@ -45,20 +45,22 @@ pub(super) fn card(id: u64, toast: &EdgeToast, side: Side, came: f32, left: Opti
     let tone = toast.color(cx);
     let root = panel(cx).rounded_none().relative().flex().flex_none().items_center().opacity(came);
     let root = if side == Side::Left { root.border_l_0() } else { root.border_r_0() };
-    let title = text(Text::Name, toast.title.clone(), cx).text_color(t.color.text_1).truncate();
+    let title = text(Text::Name, toast.title.clone(), cx).text_color(t.color.text_1);
     let root = match toast.look {
         EdgeLook::Card => {
             // It grows down once the card is mostly in.
             let grown = ((came - 0.25) / 0.75).clamp(0., 1.);
             let stripe = div().absolute().left_0().top_0().w(px(STRIPE)).h(relative(grown)).bg(tone);
             let detail = toast.detail.clone().map(|detail| text(Text::Hint, detail, cx).text_color(t.color.text_3).truncate());
+            // A title alone has the detail's line too.
+            let title = if detail.is_some() { title.truncate() } else { title.line_clamp(2).text_ellipsis() };
             let words = div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(title).children(detail);
             let root = root.w(px(WIDTH)).h(px(CARD)).pl(t.u(4.)).pr(t.u(3.)).gap(t.u(3.));
             root.child(stripe).children(lead(toast, tone)).child(words)
         }
         EdgeLook::Pill => {
             let dot = div().flex_none().size(px(DOT)).bg(tone);
-            root.max_w(px(WIDTH)).h(px(PILL)).pl(t.u(3.5)).pr(t.u(2.)).gap(t.u(2.5)).child(dot).child(title)
+            root.max_w(px(WIDTH)).h(px(PILL)).pl(t.u(3.5)).pr(t.u(2.)).gap(t.u(2.5)).child(dot).child(title.truncate())
         }
     };
     let bar = left.map(|left| div().absolute().left_0().bottom_0().h(px(BAR)).w(relative(left)).bg(tone.opacity(0.85)));
