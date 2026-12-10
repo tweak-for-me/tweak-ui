@@ -48,7 +48,7 @@ pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card, dim};
 pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast};
-pub use feedback::{Callout, Progress, Shade, callout, progress, spinner};
+pub use feedback::{Callout, DropTarget, Progress, Shade, callout, drop_target, progress, spinner};
 pub use form::{
     Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,
     number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,
