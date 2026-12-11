@@ -58,7 +58,7 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
             <DrawerContent
                 :final-focus="opener ?? true"
                 v-bind="content()"
-                class="tw-drawer tw-pop fixed inset-x-0 bottom-0 layer-overlay flex max-h-[92dvh] flex-col rounded-t-xl border-b-0 safe-px safe-pb">
+                class="tw-drawer tw-pop fixed inset-x-0 bottom-0 layer-overlay flex max-h-[92dvh] flex-col rounded-t-xl border-x-0 border-b-0 safe-px safe-pb">
                 <DrawerHandle class="mx-auto mt-2.5 h-1 w-9 shrink-0 cursor-grab rounded-full bg-stroke-2" />
                 <header :class="bare ? 'sr-only' : 'flex items-start gap-u-3 px-u-6 pt-u-4'">
                     <div class="min-w-0 flex-1">

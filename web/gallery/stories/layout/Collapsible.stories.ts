@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwCollapsible, TwIcon } from '@tweak/ui'
+import { TwButton, TwCollapsible, TwIcon, TwListRow } from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -61,6 +61,30 @@ export const States: Story = {
                 </TwCollapsible>
                 <TwCollapsible v-model:open="open[2]" title="Locked" disabled>
                     <div class="type-body p-u-4 text-fg-2">It stays as it was left.</div>
+                </TwCollapsible>
+            </div>
+        `,
+    }),
+}
+
+/** A section holding rows, a `level` sub-header with rows at its depth, a row with a child, and an `inline` fold line. */
+export const Nested: Story = {
+    render: () => ({
+        components: { TwCollapsible, TwListRow },
+        setup: () => ({ open: ref([true, true, false]) }),
+        template: `
+            <div class="tw-panel max-w-md overflow-hidden rounded-xl">
+                <TwCollapsible v-model:open="open[0]" title="Cheats" :count="6">
+                    <TwListRow title="God mode" description="Take no damage." />
+                    <TwCollapsible v-model:open="open[1]" :level="1" title="Movement" :count="3">
+                        <TwListRow title="Fly" :guides="1" />
+                        <TwListRow title="Speed" description="Scales the walk." :guides="1" />
+                        <TwListRow title="Sprint" description="Needs speed." :guides="2" />
+                    </TwCollapsible>
+                    <TwCollapsible v-model:open="open[2]" inline title="2 not supported: Lua, text">
+                        <TwListRow title="Lua" description="Not on this build." class="text-fg-3" />
+                        <TwListRow title="Text" description="Not on this build." class="text-fg-3" />
+                    </TwCollapsible>
                 </TwCollapsible>
             </div>
         `,

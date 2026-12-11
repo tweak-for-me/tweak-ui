@@ -104,3 +104,23 @@ export const Flush: Story = {
         `,
     }),
 }
+
+/** A nested row moves in by its `guides`, one line per level, the lines as tall as the row and its `body`; a row in a
+ *  deeper group by its `level` first, with no line. */
+export const Guides: Story = {
+    render: () => ({
+        components: { TwListRow, TwSlider },
+        setup: () => ({ volume: ref(4) }),
+        template: `
+            <div class="tw-panel flex max-w-md flex-col rounded-xl p-u-2">
+                <TwListRow title="Speed" description="A parent row." />
+                <TwListRow title="Sprint" description="One level in." :guides="1" />
+                <TwListRow title="Volume" description="Two levels in, with a control." :guides="2">
+                    <template #body><TwSlider v-model="volume" :max="10" discrete aria-label="Volume" /></template>
+                </TwListRow>
+                <TwListRow title="Arrows" description="In a group one level in." :level="1" />
+                <TwListRow title="Fire arrows" description="In that group, under Arrows." :level="1" :guides="1" />
+            </div>
+        `,
+    }),
+}

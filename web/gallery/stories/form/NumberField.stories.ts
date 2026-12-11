@@ -2,11 +2,11 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { SIZES, TwFormField, TwNumberField, TwSlider } from '@tweak/ui'
 import { ref } from 'vue'
 
+// A generic component: Storybook cannot infer its props, so they are listed.
 const meta = {
     title: 'Form/NumberField',
-    component: TwNumberField,
     args: { min: 1, max: 99, step: 1 },
-} satisfies Meta<typeof TwNumberField>
+} satisfies Meta
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -44,6 +44,7 @@ export const States: Story = {
             weight: ref(2.5),
             ratio: ref(1.25),
             zoom: ref(1.5),
+            gift: ref<number | undefined>(undefined),
         }),
         template: `
             <div class="flex max-w-sm flex-col gap-u-4">
@@ -61,6 +62,9 @@ export const States: Story = {
                 </TwFormField>
                 <TwFormField label="Locked">
                     <TwNumberField v-model="copies" disabled />
+                </TwFormField>
+                <TwFormField label="Gift" description="Typed fresh each time: blank until then.">
+                    <TwNumberField v-model="gift" :min="0" :step="100" placeholder="value" />
                 </TwFormField>
                 <div class="flex items-center gap-u-3">
                     <TwSlider v-model="zoom" :min="0.5" :max="3" :step="0.25" look="ticks" cells aria-label="Zoom" />

@@ -3,6 +3,24 @@
         min-height: max(calc(var(--unit) * 11), var(--touch));
     }
 
+    /* A sub-header or a fold line: the band's side padding, then one indent per `--level`. */
+    .tw-collapsible-nested {
+        padding-inline-start: calc(
+            var(--unit) *
+            4 +
+            var(--indent) *
+            var(--level)
+        );
+    }
+
+    .tw-collapsible-sub {
+        min-height: max(34px, var(--touch));
+    }
+
+    .tw-collapsible-inline {
+        min-height: max(36px, var(--touch));
+    }
+
     /* One line under an open head and one between titled neighbours: a folded one or a card's first doubles none. */
     .tw-collapsible-head[data-state="open"] {
         border-bottom: 1px solid var(--panel-stroke);

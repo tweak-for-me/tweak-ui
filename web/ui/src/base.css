@@ -83,6 +83,11 @@
 }
 
 @layer components {
+    /* The one indent rule: a level is five units in. A sub-header, a fold line and a row's guides all read it. */
+    .tw-indent {
+        --indent: calc(var(--unit) * 5);
+    }
+
     /* A tone (`data-tone`, `Tone`) as `--tone-*`: what a tinted component reads, as the GPUI kit's `tone(role)`. */
     [data-tone="neutral"] {
         --tone-base: var(--neutral-base);

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="Value extends number | undefined">
 import { NumberFieldDecrement, NumberFieldIncrement, NumberFieldInput, NumberFieldRoot } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Size } from '../../options'
@@ -14,7 +14,8 @@ const NAME = ['aria-label']
 /** A number between `-` and `+`, as the GPUI kit's `number_input`: Up and Down step it, it clamps to its range on a step
  *  and when it is left, and the buttons take no focus. `staged`: an edit not sent yet, on the accent's edge. `compact`:
  *  the field alone, for a value another control sets too (a slider's). Named by a `TwFormField` or `aria-label`; its
- *  buttons by the words' `decrease` and `increase`, or `decrementLabel` and `incrementLabel`, and left out without. */
+ *  buttons by the words' `decrease` and `increase`, or `decrementLabel` and `incrementLabel`, and left out without.
+ *  `placeholder`: it may be blank (`undefined`), showing that, for a value typed fresh each time. */
 const props = withDefaults(
     defineProps<{
         min?: number
@@ -30,11 +31,12 @@ const props = withDefaults(
         /** A typed value moves to the nearest step; off, any value in the range stays as typed. */
         snap?: boolean
         size?: Size
+        placeholder?: string
     }>(),
     { step: 1, snap: true, size: 'md' },
 )
 
-const model = defineModel<number>({ default: 0 })
+const model = defineModel<Value>()
 const field = useField()
 const steppers = computed(() => {
     const decrement = props.decrementLabel ?? words().decrease
@@ -42,15 +44,16 @@ const steppers = computed(() => {
     return !props.compact && decrement && increment ? { decrement, increment } : undefined
 })
 
-// Reka commits a blank field as no value; the field shows the last one back, so the caller always holds a number.
+// Reka commits a blank field as no value; without a placeholder the field shows the last one back, so the caller always
+// holds a number.
 const shown = ref<number | undefined>(model.value)
 watch(model, (value) => {
     shown.value = value
 })
 async function commit(value: number | undefined) {
     shown.value = value
-    if (value !== undefined) {
-        model.value = value
+    if (value !== undefined || props.placeholder !== undefined) {
+        model.value = value as Value
         return
     }
     await nextTick()
@@ -87,7 +90,8 @@ async function commit(value: number | undefined) {
             :aria-label="$attrs['aria-label'] as string | undefined"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
-            class="type-field min-w-0 flex-1 bg-transparent text-center tabular-nums text-fg-1 outline-none"
+            :placeholder
+            class="type-field min-w-0 flex-1 bg-transparent text-center tabular-nums text-fg-1 outline-none placeholder:text-fg-3"
             :class="steppers && 'border-x border-stroke-1'" />
         <NumberFieldIncrement
             v-if="steppers"

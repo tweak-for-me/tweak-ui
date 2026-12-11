@@ -31,3 +31,19 @@
         }
     }
 }
+
+@layer components {
+    /* A nested row starts in by its groups' `--level`, as a sub-header of that level; its guides come after. */
+    .tw-list-row-nested {
+        padding-inline-start: calc(var(--indent) * var(--level));
+    }
+
+    /* One guide: a slot of one level (`.tw-indent`) with a hairline in its middle, as tall as the row's content. */
+    .tw-guide {
+        flex: none;
+        align-self: stretch;
+        width: calc(var(--indent) / 2);
+        margin-inline-start: calc(var(--indent) / 2);
+        border-inline-start: 1px solid var(--stroke-2);
+    }
+}
