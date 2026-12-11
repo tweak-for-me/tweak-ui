@@ -391,3 +391,28 @@ fn a_headed_card_stays_in_the_window_whatever_its_body_and_its_cross_closes_it()
     run.press("tab enter");
     assert!(!run.cx.update(|cx| handle.is_open(cx)), "the cross is the first stop and closes it");
 }
+
+struct Watcher;
+
+#[test]
+fn an_observer_hears_a_dialog_open_and_close() {
+    let mut run = Run::new(Motion::None);
+    let heard = Rc::new(Cell::new(0));
+    let dialogs = run.dialogs.clone();
+    let _watcher = run
+        .cx
+        .update_window(run.window, |_, window, cx| {
+            let heard = heard.clone();
+            cx.new(|cx| {
+                dialogs.observe(window, cx, move |_: &mut Watcher, _, _| heard.set(heard.get() + 1)).detach();
+                Watcher
+            })
+        })
+        .unwrap();
+    run.open("one", ["one-a", "one-b"], false);
+    let opened = heard.get();
+    assert!(opened > 0, "an open");
+    run.press("escape");
+    run.wait(0);
+    assert!(heard.get() > opened, "a close");
+}

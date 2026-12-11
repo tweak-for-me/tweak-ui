@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
-    RenderOnce, SharedString, Size, Styled, WeakEntity, Window, WindowId, anchored,
+    RenderOnce, SharedString, Size, Styled, Subscription, WeakEntity, Window, WindowId, anchored,
     base::{AlertDialog, Dialog as Base},
     deferred, div, hsla, point, px,
 };
@@ -157,6 +157,16 @@ impl Dialogs {
     /// Whether any is open: a closing one is not.
     pub fn any_open(&self, cx: &App) -> bool {
         self.host.read(cx).top().is_some()
+    }
+
+    /// Calls `changed` as one opens or closes: what waits until none is open asks `any_open` then.
+    pub fn observe<T: 'static>(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        mut changed: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+    ) -> Subscription {
+        cx.observe_in(&self.host, window, move |this, _, window, cx| changed(this, window, cx))
     }
 
     /// Puts the focus back in the top card, if one is open: something that came up late took it.
