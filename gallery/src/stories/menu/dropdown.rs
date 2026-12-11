@@ -23,6 +23,9 @@ const OPENERS: [&str; 3] = ["Editor", "Viewer", "Browser"];
 /// Two groups: the file's, then the edit's; Open recent a branch.
 const GROUPED: [&str; 5] = ["New file", "Open recent", "Copy", "Paste", "Delete"];
 const RECENT: [&str; 3] = ["notes_v1.4.txt", "Draft (2).md", "report.csv"];
+/// Two groups of files, then the footer's commands.
+const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "+ Add file...", "All files"];
+const FILE_ACTIONS: [&str; 2] = ["Show", "Remove"];
 
 struct Selects {
     /// Each select's current option, and whether its list is open.
@@ -31,6 +34,8 @@ struct Selects {
     folder_open: bool,
     branch_open: bool,
     grouped_open: bool,
+    /// The files' select: its current file, whether it is open, the last action pressed.
+    files: (usize, bool, Option<(usize, usize)>),
     /// The last pick of the select with a branch: the option, then the item of its branch.
     branch_picked: Option<(usize, Option<usize>)>,
 }
@@ -42,6 +47,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         folder_open: false,
         branch_open: false,
         grouped_open: false,
+        files: (0, false, None),
         branch_picked: None,
     })
 }
@@ -91,6 +97,31 @@ impl Selects {
             .commands()
             .width(px(300.))
             .open(self.grouped_open)
+    }
+
+    /// Files in groups, each of the first with its own actions, and commands at the list's end.
+    fn files(&self, cx: &mut Context<Self>) -> Dropdown {
+        let on_event = setter(cx, |this: &mut Self, event| match event {
+            MenuEvent::Pick(at) if at < 3 => this.files = (at, false, None),
+            MenuEvent::Pick(_) | MenuEvent::PickIn(..) => this.files.1 = false,
+            MenuEvent::Open(open) => this.files.1 = open,
+        });
+        let on_act = setter(cx, |this: &mut Self, (file, action)| this.files = (this.files.0, false, Some((file, action))));
+        let actions = || [("icons/eye.svg", FILE_ACTIONS[0].into()), (icons::CLOSE, FILE_ACTIONS[1].into())];
+        let (current, open, _) = self.files;
+        Dropdown::new(move |label| select("files", label, cx).w(px(200.)), "File", FILES, current, on_event)
+            .group(0, "Yours", None)
+            .meta(0, "41 · 2 Dec")
+            .meta(1, "63 · 28 Nov")
+            .actions(0, actions())
+            .actions(1, actions())
+            .group(2, "From a folder", Some("3 files".into()))
+            .meta(2, "44")
+            .footer(3)
+            .meta(4, "Settings")
+            .on_act(move |file, action, window, cx| on_act((file, action), window, cx))
+            .width(px(320.))
+            .open(open)
     }
 
     /// A field with a chevron: typing is the field's, the chevron and Down open the list of folders.
@@ -151,6 +182,13 @@ impl Render for Selects {
                     )
                     .child(hint("The first list lines up with its trigger's start, the second with its end.", cx)),
             )
+            .child(section("OPTIONS WITH ACTIONS", cx).child(self.files(cx)).child(hint(
+                match self.files.2 {
+                    Some((file, action)) => format!("{} on {}.", FILE_ACTIONS[action], FILES[file]),
+                    None => "`actions`: buttons at an option's end, under the pointer or by Tab from it; `footer`: commands.".into(),
+                },
+                cx,
+            )))
             .child(
                 section("A BRANCH", cx)
                     .child(self.branched(cx))

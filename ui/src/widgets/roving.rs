@@ -1,5 +1,7 @@
 //! Roving focus: a collection is one tab stop; keys move the focus within it.
 
+use std::hash::Hash;
+
 use gpui_kit::{App, Div, ElementId, FocusHandle, InteractiveElement, Stateful, Window};
 use rustc_hash::FxHashMap;
 
@@ -16,25 +18,32 @@ pub(super) fn stops(
     cx: &mut App,
 ) -> Vec<FocusHandle> {
     let state = window.use_keyed_state((id, "roving"), cx, |_, _| FxHashMap::<ElementId, FocusHandle>::default());
-    let handles: Vec<FocusHandle> = state.update(cx, |map, cx| {
-        if map.is_empty() {
-            return items.into_iter().map(|item| map.entry(item).or_insert_with(|| cx.focus_handle()).clone()).collect();
-        }
-        let mut next = FxHashMap::with_capacity_and_hasher(map.len(), Default::default());
-        let handles = items
-            .into_iter()
-            .map(|item| {
-                let handle = map.remove(&item).or_else(|| next.get(&item).cloned()).unwrap_or_else(|| cx.focus_handle());
-                next.insert(item, handle.clone());
-                handle
-            })
-            .collect();
-        *map = next;
-        handles
-    });
+    let handles: Vec<FocusHandle> = state.update(cx, |map, cx| kept(map, items, cx));
     let last = handles.len().saturating_sub(1);
     let stop = rest.map(|rest| handles.iter().position(|handle| handle.is_focused(window)).unwrap_or(rest.min(last)));
     handles.into_iter().enumerate().map(|(at, handle)| handle.tab_stop(Some(at) == stop)).collect()
+}
+
+/// A focus handle per item of `items`, in order: `map`'s for an item it had, a new one else; the rest dropped.
+pub(super) fn kept<K: Hash + Eq + Clone>(
+    map: &mut FxHashMap<K, FocusHandle>,
+    items: impl IntoIterator<Item = K>,
+    cx: &mut App,
+) -> Vec<FocusHandle> {
+    if map.is_empty() {
+        return items.into_iter().map(|item| map.entry(item).or_insert_with(|| cx.focus_handle()).clone()).collect();
+    }
+    let mut next = FxHashMap::with_capacity_and_hasher(map.len(), Default::default());
+    let handles = items
+        .into_iter()
+        .map(|item| {
+            let handle = map.remove(&item).or_else(|| next.get(&item).cloned()).unwrap_or_else(|| cx.focus_handle());
+            next.insert(item, handle.clone());
+            handle
+        })
+        .collect();
+    *map = next;
+    handles
 }
 
 /// The item `key` moves the focus to from the focused one: an arrow to a neighbor, Home and End to the ends.

@@ -158,7 +158,10 @@ sends commands back, nothing else.
    user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of
    its own beside it (a chevron on the row; the pointer over it, or Right, opens it; Left or Escape closes it, another
    row under the pointer or an arrow takes it away): a pick in it is `MenuEvent::PickIn(at, item)`, and a press in it is
-   no press outside the menu. `context_menu(name,
+   no press outside the menu. `.actions(at, [(glyph, label)])` ends option `at` with buttons seen while its row is
+   under the pointer or one of them has the focus (Tab from the row goes through them, then out); a press is
+   `.on_act`'s `(option, action)`, never a pick. `.footer(at)` makes the options from `at` commands under a rule,
+   never the current one. `context_menu(name,
    area, items, on_pick)` opens a menu of `Item`s (`danger`, `disabled`, a `rule` above) at a right press on `area`: a
    `PopoverState` placed at the point (flipped and shifted), the first command focused, a backdrop over the area for
    a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first. `.open(open,

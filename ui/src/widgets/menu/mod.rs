@@ -1,11 +1,14 @@
 //! Lists of options, the select that opens one, and the menu of commands at a right press.
 
 #[cfg(test)]
+mod act_tests;
+#[cfg(test)]
 mod branch_tests;
 mod context;
 mod dropdown;
 mod list;
 mod long;
+mod opened;
 mod select;
 #[cfg(test)]
 mod tests;
