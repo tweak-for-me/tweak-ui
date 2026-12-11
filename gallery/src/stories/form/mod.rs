@@ -1,5 +1,6 @@
 //! The form controls' stories, as the kit's `widgets/form/`.
 
+pub mod check_tile;
 pub mod checkbox;
 pub mod field;
 pub mod input;

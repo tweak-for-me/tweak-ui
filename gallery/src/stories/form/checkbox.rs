@@ -10,11 +10,12 @@ const ITEMS: [&str; 3] = ["Overlay", "Sound cues", "Auto update"];
 
 struct Checkboxes {
     on: bool,
+    labelled: bool,
     items: [bool; ITEMS.len()],
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Checkboxes { on: true, items: [true, false, true] })
+    view(cx, |_| Checkboxes { on: true, labelled: false, items: [true, false, true] })
 }
 
 impl Render for Checkboxes {
@@ -39,6 +40,25 @@ impl Render for Checkboxes {
             .child(section("STATES", cx).child(
                 row(cx).gap(t.u(6.)).child(state(Check::Off, "Off")).child(state(Check::On, "On")).child(state(Check::Mixed, "Mixed")),
             ))
+            .child(
+                section("LABEL", cx)
+                    .child(labelled(
+                        checkbox("label-play", "Sound cues", self.labelled, cx).labelled().on_press(cx.listener(|this, _, _, cx| {
+                            this.labelled = !this.labelled;
+                            cx.notify();
+                        })),
+                        "`.labelled()`: a press on the words toggles too",
+                        cx,
+                    ))
+                    .child(
+                        row(cx)
+                            .gap(t.u(6.))
+                            .child(checkbox("label-on", "Checked", Check::On, cx).labelled())
+                            .child(checkbox("label-off", "Unchecked", Check::Off, cx).labelled())
+                            .child(checkbox("label-off-disabled", "Disabled", Check::Off, cx).labelled().disabled(true))
+                            .child(checkbox("label-on-disabled", "Disabled on", Check::On, cx).labelled().disabled(true)),
+                    ),
+            )
             .child(
                 section("SELECT ALL", cx)
                     .child(labelled(

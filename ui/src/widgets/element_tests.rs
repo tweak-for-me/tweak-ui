@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 
 use super::{
-    Dropdown, Item, ListBox, Slider, callout, clipped, collapsible, context_menu, dialog_card, field, keycap_button, list_option,
-    long_list, navigable, number_input, pager, popover, popover_at, progress, radio_group, rows, segmented, tabs, text_field,
+    Dropdown, Item, ListBox, Slider, callout, check_tile, clipped, collapsible, context_menu, dialog_card, field, keycap_button,
+    list_option, long_list, navigable, number_input, pager, popover, popover_at, progress, radio_group, rows, segmented, tabs, text_field,
 };
 use crate::{
     Role, Text,
@@ -40,6 +40,7 @@ fn builders() -> Vec<(&'static str, Make)> {
         ("progress", Box::new(|hits, _, _| used(progress("e", "E", 0.5), hits))),
         ("pager", Box::new(|hits, _, _| used(pager("p", "P", 0, 3).on_page(|_, _, _| {}), hits))),
         ("clipped", Box::new(|hits, _, _| used(clipped("f", Text::Body, "Clipped"), hits))),
+        ("check tile", Box::new(|hits, _, cx| used(check_tile("ct", "Tile", false, cx), hits))),
         ("keycap button", Box::new(|hits, _, cx| used(keycap_button("k", "Ctrl K", "Bind", cx), hits))),
         (
             "number input",

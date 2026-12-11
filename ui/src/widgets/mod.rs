@@ -50,15 +50,15 @@ pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, dialog, dialog_card,
 pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast};
 pub use feedback::{Callout, DropTarget, Progress, Shade, callout, drop_target, progress, spinner};
 pub use form::{
-    Check, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, checkbox, field, input,
-    number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,
+    Check, CheckTile, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, check_tile,
+    checkbox, field, input, number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,
 };
 pub use grip::{Span, grip};
 pub use menu::{
     ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, menu_control,
     menu_head, menu_meta, menu_row, select,
 };
-pub use nav::{Tabs, separator, tabs, toolbar};
+pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;

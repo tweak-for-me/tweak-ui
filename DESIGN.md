@@ -217,7 +217,7 @@ visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `
 
 A control composes like an element, since an app lays it out and decorates it: a function returns a `Div` or a
 `Stateful<Div>`, a builder (`Slider`, `Tabs`, `Callout`, `Field`, `Progress`, `Collapsible`, `Rows`, `NumberInput`,
-`TextField`, `Textarea`, `RadioGroup`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
+`TextField`, `Textarea`, `CheckTile`, `RadioGroup`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
 `Styled` (`.w(..)`, `.mt(..)`, `.opacity(..)`) and handlers on its root, and `Checkbox` and `Switch`, whose root is
 gpui-base's primitive, take hover, focus and tab stops from the element at render. Roles and names are set when a
 control is made; a caller's handle, tab stops and hover are read back at render (`Focus::of`), so they win, through
@@ -247,12 +247,12 @@ with the controlled value and the wrapper's focus to settle (gpui-base's `Slider
 on the handle it tracks).
 
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch` (`switch_pair`: the off-on pair whatever the pick),
-`checkbox` (a builder; `Check::Mixed` for a select-all), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
+`checkbox` (a builder; `Check::Mixed` for a select-all; `.labelled()` draws its name beside the box, the whole row one control), `check_tile` (a builder: a large choice card that is a checkbox, a header of the checkbox's box and the name in `Lead` over the caller's children; accent edge and soft fill when checked; `.on_press`, `.disabled`; the box is the labelled checkbox's, `checkbox::tick`), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
 its cell; `.prefix(..)` is a short dimmed text before the value as wide as it is (an axis, a unit), no cell; `.dense()` takes two units of room at the edge of bare text, not three, for a short value in a narrow box; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
 `textarea` (its editor at the smallest size, so its text sits where a text field's does: the frame adds what the editor's own padding leaves), `number_input`, `Field` (a caption, a hint or an error around a control: it only draws, the control keeps
-its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the current index), `toolbar` (gpui-base's `Toolbar`: Left and
+its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the current index), `steps(id, labels, at, cx)` (a numbered, labelled step indicator, not interactive: numbers are `keycap`s, the current step lit and the earlier ones read, a hairline between two growing with the width given; a list whose current item is `aria_selected`, as the fork has no current property), `toolbar` (gpui-base's `Toolbar`: Left and
 Right walk its controls, wrapping, with Tab walking them too; `separator` between groups), `pager` (one thing in several pages, a picture among
 a pin's: arrows over its content at its sides, `n / count` at its foot, Left, Right, Home and End while the focus is inside, the keys bound in `PAGER_CONTEXT` by `bind_keys`;
 it draws no page and keeps none: `at` is the one shown, `on_page` hears the one asked for and the pages go round; the arrows' names are `Words::previous` and `next`, their

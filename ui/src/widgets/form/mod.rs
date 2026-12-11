@@ -1,5 +1,6 @@
 //! Controls that take a value: switches, picks, sliders, text.
 
+mod check_tile;
 mod checkbox;
 mod choice;
 mod field;
@@ -13,6 +14,7 @@ mod tests;
 mod text_field;
 mod textarea;
 
+pub use check_tile::{CheckTile, check_tile};
 pub use checkbox::{Check, Checkbox, checkbox};
 pub use choice::swatch;
 pub use field::{Field, field};

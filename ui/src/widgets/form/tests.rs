@@ -7,7 +7,7 @@ use gpui_kit::{
     component::input::InputState, div, point, prelude::*, px,
 };
 
-use super::{Check, checkbox, input::caret_safe, number_input, radio_group, switch};
+use super::{Check, check_tile, checkbox, input::caret_safe, number_input, radio_group, switch};
 use crate::{
     Text,
     testing::{app, click, draw, press, right_click, set_knobs, window_of},
@@ -43,6 +43,35 @@ fn a_checkbox_is_a_tab_stop_that_space_and_enter_press() {
     assert!(on.get());
     press(&mut cx, window, "enter");
     assert!(!on.get());
+}
+
+/// A check tile that counts its presses, with a body.
+struct Tile {
+    root: FocusHandle,
+    presses: Rc<Cell<u32>>,
+}
+
+impl Render for Tile {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let presses = self.presses.clone();
+        navigable(div().size_full())
+            .track_focus(&self.root)
+            .child(check_tile("tile", "Tile", false, cx).on_press(move |_, _, _| presses.set(presses.get() + 1)).child(div().h(px(20.))))
+    }
+}
+
+#[test]
+fn a_check_tile_is_a_tab_stop_that_space_and_enter_press() {
+    let mut cx = app();
+    let presses = Rc::new(Cell::new(0));
+    let window = window_of(&mut cx, {
+        let presses = presses.clone();
+        move |root| Tile { root, presses }
+    });
+    press(&mut cx, window, "tab space");
+    assert_eq!(presses.get(), 1);
+    press(&mut cx, window, "enter");
+    assert_eq!(presses.get(), 2);
 }
 
 #[test]
