@@ -1,15 +1,15 @@
 //! Edge toasts: notes that slide in from a screen's edge into a box their caller keeps (`EDGE_AREA`, room for three
-//! cards) and go by themselves. They take no input: a key on one is a hint. A card has a tone's stripe, a lead (a glyph
+//! cards) and go by themselves. They take no input but an action's and a close's: a key on one is a hint. A card has a tone's stripe, a lead (a glyph
 //! or a picture), a title, a detail and a trail; a pill, for a line alone, a dot, the title and the trail.
 
 mod card;
 mod stack;
 
-use std::{sync::Arc, time::Duration};
+use std::{rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{
-    App, Context, ElementId, Hsla, ImageSource, IntoElement, Pixels, Render, RenderImage, SharedString, Size, Task, Window, div,
-    prelude::*, px,
+    App, Context, ElementId, HoverListenerMode, Hsla, ImageSource, IntoElement, Pixels, Render, RenderImage, SharedString, Size, Task,
+    Window, div, prelude::*, px,
 };
 use stack::Stack;
 
@@ -26,6 +26,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 pub const EDGE_AREA: Size<Pixels> =
     Size { width: px(card::WIDTH), height: px(card::CARD * stack::LIMIT as f32 + card::GAP * (stack::LIMIT - 1) as f32) };
 
+type Act = Rc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(Clone)]
 pub struct EdgeToast {
     title: SharedString,
@@ -35,6 +37,8 @@ pub struct EdgeToast {
     trail: Trail,
     timeout: Duration,
     look: EdgeLook,
+    action: Option<(SharedString, Act)>,
+    closable: bool,
 }
 
 #[derive(Clone)]
@@ -83,6 +87,8 @@ pub fn edge_toast(title: impl Into<SharedString>) -> EdgeToast {
         trail: Trail::None,
         timeout: TIMEOUT,
         look: EdgeLook::Card,
+        action: None,
+        closable: false,
     }
 }
 
@@ -133,6 +139,19 @@ impl EdgeToast {
         self
     }
 
+    /// A text button after the trail: a press runs `on_press` and the toast leaves at once. It makes the toast closable.
+    pub fn action(mut self, label: impl Into<SharedString>, on_press: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.action = Some((label.into(), Rc::new(on_press)));
+        self.closable = true;
+        self
+    }
+
+    /// A close button at the end. A closable toast takes the pointer over its card and waits while it is there.
+    pub fn closable(mut self) -> Self {
+        self.closable = true;
+        self
+    }
+
     fn color(&self, cx: &App) -> Hsla {
         let c = &tokens(cx).color;
         match self.tone {
@@ -160,7 +179,7 @@ impl EdgeToast {
 
 /// `toast` drawn as a card on `side`, come in as far as `came`, with no bar: for a host of its own (the window's `Toasts`).
 pub(crate) fn face(id: u64, toast: &EdgeToast, side: Side, came: f32, cx: &App) -> gpui_kit::Div {
-    card::card(id, toast, side, came, None, cx)
+    card::card(id, toast, side, came, None, None, cx)
 }
 
 /// A cut text still breaks at a newline, past the card's fixed height.
@@ -224,6 +243,21 @@ impl EdgeToasts {
         }
     }
 
+    /// The shown toast `id` leaves, for a press on its action or its close: whether this press made it.
+    fn leave(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
+        let first = self.stack.dismiss_shown(id, cx.background_executor().now());
+        if first {
+            self.changed(cx);
+        }
+        first
+    }
+
+    /// The pointer came onto or left a closable toast: its time waits meanwhile.
+    fn hold(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
+        self.stack.hold(id, on, cx.background_executor().now());
+        self.changed(cx);
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.wake = self.stack.deadline().map(|at| {
             cx.spawn(async move |host, cx| {
@@ -261,7 +295,29 @@ impl Render for EdgeToasts {
             let at = motion::slide_to(ElementId::from(("edge-toast-top", shown.id)), top, window, cx);
             top += card::height(shown.toast.look) + card::GAP;
             let away = px(-(1. - came) * card::WIDTH);
-            let card = card::card(shown.id, &shown.toast, side, came, full.then(|| shown.left(now)), cx).absolute().top(px(at));
+            let (id, closable) = (shown.id, shown.toast.closable);
+            let act = shown.toast.action.as_ref().map(|(_, act)| act.clone());
+            // A leaving card's buttons are no stops: what they would dismiss is gone.
+            let leave = (closable && shown.gone.is_none()).then(|| -> card::OnLeave {
+                Rc::new(cx.listener(move |host, run: &bool, window, cx| {
+                    // After the toast is leaving: the action may push to this host, which is busy now.
+                    if host.leave(id, cx)
+                        && *run
+                        && let Some(act) = act.clone()
+                    {
+                        window.defer(cx, move |window, cx| act(window, cx));
+                    }
+                }))
+            });
+            let card = card::card(id, &shown.toast, side, came, full.then(|| shown.left(now)), leave.as_ref(), cx);
+            // A plain card's hover state must not carry over to a closable one pushed in its place.
+            let card = card.id(ElementId::from((if closable { "edge-toast-held" } else { "edge-toast-card" }, id))).absolute().top(px(at));
+            // Only these cards take the pointer: the rest of the host lets it through.
+            let card = card.when(closable, |card| {
+                card.occlude()
+                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+                    .on_hover(cx.listener(move |host, on: &bool, _, cx| host.hold(id, *on, cx)))
+            });
             root = root.child(match side {
                 Side::Left => card.left(away),
                 _ => card.right(away),
@@ -275,29 +331,4 @@ impl Render for EdgeToasts {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui_kit::AppContext;
-
-    use super::*;
-    use crate::{motion::LEAVE, testing::app};
-
-    #[test]
-    fn toasts_go_on_their_deadlines_undrawn_and_the_waiting_take_their_place() {
-        let cx = app();
-        let toasts = cx.update(|cx| cx.new(|_| EdgeToasts::default()));
-        cx.update(|cx| {
-            toasts.update(cx, |toasts, cx| {
-                for key in ["a", "b", "c", "d"] {
-                    toasts.push(key, edge_toast(key), cx);
-                }
-            })
-        });
-        for _ in 0..2 {
-            cx.executor().advance_clock(TIMEOUT);
-            cx.run_until_parked();
-            cx.executor().advance_clock(LEAVE);
-            cx.run_until_parked();
-        }
-        assert!(cx.update(|cx| toasts.read(cx).is_empty()));
-    }
-}
+mod tests;

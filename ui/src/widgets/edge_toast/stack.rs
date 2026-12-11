@@ -17,13 +17,20 @@ pub(super) struct Shown {
     pub ends: Instant,
     /// Leaving: when its exit ends.
     pub gone: Option<Instant>,
+    /// Since when the pointer is on its card: its time waits.
+    pub held: Option<Instant>,
 }
 
 impl Shown {
     /// How much of its time is left, 0 to 1.
     pub fn left(&self, now: Instant) -> f32 {
         let total = self.toast.timeout.as_secs_f32().max(f32::MIN_POSITIVE);
-        (self.ends.saturating_duration_since(now).as_secs_f32() / total).min(1.)
+        (self.ends.saturating_duration_since(self.held.unwrap_or(now)).as_secs_f32() / total).min(1.)
+    }
+
+    /// When its time runs out: never while it leaves or is held.
+    fn expires(&self) -> Option<Instant> {
+        (self.gone.is_none() && self.held.is_none()).then_some(self.ends)
     }
 }
 
@@ -39,6 +46,8 @@ impl Stack {
     pub fn push(&mut self, key: SharedString, toast: EdgeToast, now: Instant) -> Option<EdgeToast> {
         if let Some(shown) = self.shown.iter_mut().find(|shown| shown.key == key && shown.gone.is_none()) {
             shown.ends = now + toast.timeout;
+            // A card that takes no pointer gets no hover end.
+            shown.held = shown.held.filter(|_| toast.closable).map(|_| now);
             return Some(mem::replace(&mut shown.toast, toast));
         }
         if let Some((_, waiting)) = self.waiting.iter_mut().find(|(waiting, _)| *waiting == key) {
@@ -60,10 +69,30 @@ impl Stack {
         None
     }
 
+    /// One shown toast leaves; whether it was still staying.
+    pub fn dismiss_shown(&mut self, id: u64, now: Instant) -> bool {
+        let Some(shown) = self.shown.iter_mut().find(|shown| shown.id == id && shown.gone.is_none()) else { return false };
+        shown.gone = Some(now + LEAVE);
+        true
+    }
+
+    /// The pointer is `on` the card of toast `id`: its time waits, and what it waited is added back when it leaves.
+    pub fn hold(&mut self, id: u64, on: bool, now: Instant) {
+        let Some(shown) = self.shown.iter_mut().find(|shown| shown.id == id) else { return };
+        match (on, shown.held) {
+            (true, None) => shown.held = Some(now),
+            (false, Some(since)) => {
+                shown.ends += now.saturating_duration_since(since);
+                shown.held = None;
+            }
+            _ => {}
+        }
+    }
+
     /// Those whose time ran out leave, those that left go and come back, the waiting take their places.
     pub fn advance(&mut self, now: Instant) -> Vec<EdgeToast> {
         for shown in &mut self.shown {
-            if shown.gone.is_none() && shown.ends <= now {
+            if shown.expires().is_some_and(|ends| ends <= now) {
                 shown.gone = Some(now + LEAVE);
             }
         }
@@ -80,7 +109,7 @@ impl Stack {
 
     /// When the next one leaves or goes.
     pub fn deadline(&self) -> Option<Instant> {
-        self.shown.iter().map(|shown| shown.gone.unwrap_or(shown.ends)).min()
+        self.shown.iter().filter_map(|shown| shown.gone.or(shown.expires())).min()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -94,7 +123,7 @@ impl Stack {
     fn admit(&mut self, now: Instant) {
         while self.shown.len() < LIMIT {
             let Some((key, toast)) = self.waiting.pop_front() else { break };
-            self.shown.insert(0, Shown { id: self.next, key, ends: now + toast.timeout, toast, gone: None });
+            self.shown.insert(0, Shown { id: self.next, key, ends: now + toast.timeout, toast, gone: None, held: None });
             self.next += 1;
         }
     }
@@ -178,6 +207,19 @@ mod tests {
         let gone = stack.advance(now + LEAVE);
         assert_eq!(gone.len(), 1);
         assert_eq!(titles(&stack), ["a2"]);
+    }
+
+    #[test]
+    fn a_held_toast_waits_and_gets_back_the_time_it_waited() {
+        let (mut stack, now) = (Stack::default(), Instant::now());
+        stack.push("a".into(), edge_toast("a").closable().timeout(TTL), now);
+        let id = stack.shown[0].id;
+        stack.hold(id, true, now + Duration::from_secs(2));
+        assert!(stack.deadline().is_none());
+        stack.advance(now + TTL * 3);
+        assert_eq!(titles(&stack), ["a"]);
+        stack.hold(id, false, now + Duration::from_secs(12));
+        assert_eq!(stack.shown[0].ends, now + TTL + Duration::from_secs(10));
     }
 
     #[test]

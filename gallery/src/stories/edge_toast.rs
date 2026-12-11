@@ -26,6 +26,14 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |_| Demo { toasts, pushed: 0, scene })
 }
 
+/// A toast with an action, and one that is only closable: both take the pointer over their card and wait under it.
+fn handed() -> [EdgeToast; 2] {
+    [
+        edge_toast("Removed").detail("Three items").action("Undo", |_, _| {}),
+        edge_toast("Saved a shot").detail("Stays while the pointer is on it").role(Role::Success).closable(),
+    ]
+}
+
 /// A picture in the lead, a tone of any color, the danger role.
 fn leads(scene: &Arc<Image>) -> [EdgeToast; 3] {
     [
@@ -56,6 +64,14 @@ impl Render for Demo {
                 demo.toasts.update(cx, |toasts, cx| toasts.push(key, toast, cx));
             }))
         };
+        let undo = |key: &'static str, toast: EdgeToast, cx: &mut Context<Self>| {
+            button(key, if key == "undo" { "Push Removed, Undo" } else { "Push a closable" }, Variant::Outline, Role::Neutral, Size::Md, cx)
+                .on_press(cx.listener(move |demo, _, _, cx| {
+                    let toast = toast.clone();
+                    demo.toasts.update(cx, |toasts, cx| toasts.push(key, toast, cx));
+                }))
+        };
+        let [removed, closable] = handed();
         let now = self.toasts.read(cx).side();
         let picker = segmented("side", "Side", ["Left", "Right"], usize::from(now != Side::Left), {
             let toasts = self.toasts.clone();
@@ -79,9 +95,10 @@ impl Render for Demo {
             .child(
                 section("STACK", cx)
                     .child(row(cx).child(push("new", "Push", None, cx)).child(push("same", "Push the same key", Some("same"), cx)).child(picker))
+                    .child(row(cx).child(undo("undo", removed, cx)).child(undo("close", closable, cx)))
                     .child(area)
                     .child(hint(
-                        "It slides in from its side, the newest on top; three show and the rest wait. The same key is replaced in place, its time anew. The bar drains while it shows.",
+                        "It slides in from its side, the newest on top; three show and the rest wait. The same key is replaced in place, its time anew. The bar drains while it shows. One with an action or a close takes the pointer over its card, waits while it is there and leaves when it is pressed; `action` is `Removed, Undo`, a key pushed again replaces it.",
                         cx,
                     )),
             )
