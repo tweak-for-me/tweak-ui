@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Text, tokens,
-    widgets::{Edge, bar, brackets, chrome, frame, grid, hint, panel, pop, rows, text, well},
+    widgets::{Edge, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, pop, rows, text, well},
 };
 
 use super::{page, row, section, view};
@@ -59,6 +59,25 @@ impl Render for Surfaces {
                                 .child(rows().flush().row(line("Flush: no panel of its own")).row(line("For a host that frames it"))),
                         ),
                 ),
+            )
+            .child(
+                section("NESTED ROWS", cx)
+                    .child(div().w(px(320.)).child(rows().rows(
+                        [(0, "A group"), (1, "Inside it"), (2, "Inside that"), (1, "Back one level")].into_iter().enumerate().map(
+                            |(at, (level, label))| {
+                                div()
+                                    .min_h(px(36.))
+                                    .px(t.u(3.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(t.u(2.))
+                                    .child(div().flex().self_stretch().children(guides(level, cx)))
+                                    .child(keycap(("depth", at), format!("{}", at + 1), cx))
+                                    .child(text(Text::Body, label, cx))
+                            },
+                        ),
+                    )))
+                    .child(hint("`guides`: a line per level before the index, as tall as the row.", cx)),
             )
             .child(
                 section("BARS", cx).child(

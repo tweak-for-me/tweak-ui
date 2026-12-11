@@ -64,21 +64,27 @@ pub fn hover(cx: &mut TestAppContext, window: AnyWindowHandle, x: f32, y: f32) {
 
 /// A press and a release of the left button at `(x, y)`, then a frame.
 pub fn click(cx: &mut TestAppContext, window: AnyWindowHandle, x: f32, y: f32) {
-    pointer(cx, window, MouseButton::Left, x, y);
+    pointer(cx, window, MouseButton::Left, (x, y), (x, y));
 }
 
 /// The same with the right button.
 pub fn right_click(cx: &mut TestAppContext, window: AnyWindowHandle, x: f32, y: f32) {
-    pointer(cx, window, MouseButton::Right, x, y);
+    pointer(cx, window, MouseButton::Right, (x, y), (x, y));
 }
 
-fn pointer(cx: &mut TestAppContext, window: AnyWindowHandle, button: MouseButton, x: f32, y: f32) {
-    let (position, modifiers) = (point(px(x), px(y)), Default::default());
+/// A press of the left button at `from`, moved to `to` and released there, then a frame.
+pub fn release_at(cx: &mut TestAppContext, window: AnyWindowHandle, from: (f32, f32), to: (f32, f32)) {
+    pointer(cx, window, MouseButton::Left, from, to);
+}
+
+fn pointer(cx: &mut TestAppContext, window: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32), (to_x, to_y): (f32, f32)) {
+    let (from, to, modifiers) = (point(px(x), px(y)), point(px(to_x), px(to_y)), Default::default());
     let events = [
-        PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }),
-        PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
+        Some(PlatformInput::MouseDown(MouseDownEvent { button, position: from, modifiers, click_count: 1, first_mouse: false })),
+        (from != to).then_some(PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: Some(button), modifiers })),
+        Some(PlatformInput::MouseUp(MouseUpEvent { button, position: to, modifiers, click_count: 1 })),
     ];
-    for event in events {
+    for event in events.into_iter().flatten() {
         cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx)).unwrap();
     }
     draw(cx, window);

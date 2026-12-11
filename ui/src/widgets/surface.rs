@@ -112,6 +112,18 @@ impl RenderOnce for Rows {
     }
 }
 
+/// How far a row `level` deep is moved in: the one rule for a sub-header, a fold line and a row's guides.
+pub fn indent(level: usize, cx: &App) -> Pixels {
+    tokens(cx).u(5.) * level as f32
+}
+
+/// The lines a row `levels` deep shows before its index, one per level: each as tall as the row, a slot of `indent(1)`
+/// with its hairline in the middle, so a nested row moves in as far as a deeper header. The caller sets no gap between.
+pub fn guides(levels: usize, cx: &App) -> impl Iterator<Item = Div> + use<> {
+    let (line, half) = (tokens(cx).color.stroke_2, indent(1, cx) / 2.);
+    (0..levels).map(move |_| div().self_stretch().flex_none().w(half).ml(half).border_l_1().border_color(line))
+}
+
 /// A float over the page: menus, popovers, dialogs.
 pub fn pop(cx: &App) -> Div {
     let t = tokens(cx);
@@ -208,6 +220,22 @@ mod tests {
 
     use super::*;
     use crate::testing::app;
+
+    #[test]
+    fn a_level_is_five_units_in_and_a_guide_is_a_hairline_in_the_middle_of_a_levels_slot() {
+        let cx = app();
+        cx.update(|cx| {
+            assert_eq!(indent(0, cx), px(0.));
+            assert_eq!(indent(2, cx), tokens(cx).u(5.) * 2.);
+            let mut all: Vec<Div> = guides(3, cx).collect();
+            assert_eq!(all.len(), 3);
+            let style = all[0].style();
+            let half = indent(1, cx) / 2.;
+            assert_eq!((style.size.width, style.margin.left), (Some(half.into()), Some(half.into())));
+            assert_eq!(style.border_color, Some(tokens(cx).color.stroke_2));
+            assert_eq!(guides(0, cx).count(), 0);
+        });
+    }
 
     fn nose_on(target: Bounds<Pixels>) -> NoseShape {
         nose_in(px(200.), Nose::toward(target, px(28.), px(10.), px(6.), px(5.)))

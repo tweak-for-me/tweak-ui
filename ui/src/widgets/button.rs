@@ -1,6 +1,6 @@
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, ParentElement, Role as Aria, SharedString, Stateful, Styled, Svg, Toggled,
-    div, prelude::*, px, svg,
+    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Role as Aria, SharedString, Stateful, Styled,
+    Svg, Toggled, div, prelude::*, px, svg,
 };
 
 use super::{
@@ -92,12 +92,24 @@ pub fn capped(
     size: Size,
     cx: &App,
 ) -> Stateful<Div> {
+    end(face, keycap(id, keys, cx), variant, role, size, cx)
+}
+
+/// `capped` with a `cap` the caller made, a `keycap_button` that binds a key: a press on it is its own, the face's does
+/// not fire. A `toggle`'s `variant` and `role` are `toggle_look`'s.
+pub fn capped_with(face: Stateful<Div>, cap: Clipped, variant: Variant, role: Role, size: Size, cx: &App) -> Stateful<Div> {
+    // The face never sees the press start: released over the face, it is still no press of the face.
+    end(face, cap.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()), variant, role, size, cx)
+}
+
+/// A look-only cap's press is the face's.
+fn end(face: Stateful<Div>, cap: Clipped, variant: Variant, role: Role, size: Size, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
     // Inside a 1 px edge, drawn or not.
     let inset = t.u(1.25) + px(1.);
     let height = px(t.character.controls[size as usize].height) - inset * 2.;
     // At the end of a face wider than its content too.
-    let cap = keycap(id, keys, cx).flex_none().ml_auto().h(height).py(px(0.)).px(t.u(1.5));
+    let cap = cap.flex_none().ml_auto().h(height).py(px(0.)).px(t.u(1.5));
     let cap = match variant {
         Variant::Solid => {
             let ink = inks(t, variant, role).0;
@@ -108,10 +120,15 @@ pub fn capped(
     face.pr(inset).child(cap)
 }
 
+/// The variant and role of a `toggle` that is `on`.
+pub fn toggle_look(on: bool) -> (Variant, Role) {
+    if on { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) }
+}
+
 /// A button that is on or off, named `name`: a soft accent when on, an outline when off. The caller adds `on_press`;
-/// a group of them to pick from is `segmented`.
+/// a group of them to pick from is `segmented`. `capped_with` ends it with a key.
 pub fn toggle(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool, size: Size, cx: &App) -> Stateful<Div> {
-    let (variant, role) = if on { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
+    let (variant, role) = toggle_look(on);
     button(id, name, variant, role, size, cx).aria_toggled(if on { Toggled::True } else { Toggled::False })
 }
 
@@ -204,10 +221,17 @@ pub fn icon_button(id: impl Into<ElementId>, name: impl Into<SharedString>, glyp
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AssetSource, assets::Assets};
+    use std::{cell::Cell, rc::Rc};
 
-    use super::{Variant, glyph, inks};
-    use crate::{Role, testing::app, tokens};
+    use gpui_kit::{App, AssetSource, ClickEvent, Context, IntoElement, Render, Window, assets::Assets, div, prelude::*, px};
+
+    use super::{Size, Variant, capped, capped_with, glyph, inks, pressable, toggle, toggle_look};
+    use crate::{
+        Role,
+        testing::{app, click, draw, release_at, window_of},
+        tokens,
+        widgets::{Press, keycap_button},
+    };
 
     #[test]
     fn an_icon_follows_its_captions_color() {
@@ -226,5 +250,65 @@ mod tests {
         for path in paths.into_iter().chain([glyph::CHEVRON_LEFT, glyph::CHEVRON_RIGHT, glyph::EYE, glyph::EYE_OFF]) {
             assert!(matches!(Assets.load(path), Ok(Some(_))), "{path} is not in the default assets");
         }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Face {
+        Button,
+        Toggle,
+        /// `capped`'s keycap, a look only.
+        Looked,
+    }
+
+    /// A 300 px capped face and what a press on each of its parts reached.
+    struct Capped {
+        face: Face,
+        faces: Rc<Cell<usize>>,
+        caps: Rc<Cell<usize>>,
+    }
+
+    impl Render for Capped {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let (faces, caps) = (self.faces.clone(), self.caps.clone());
+            let cap = keycap_button("cap", "K", "Bind", cx).on_press(move |_, _, _| caps.set(caps.get() + 1));
+            let on = move |_: &ClickEvent, _: &mut Window, _: &mut App| faces.set(faces.get() + 1);
+            let button = || pressable("face", "Face", Variant::Solid, Role::Accent, Size::Md, cx).w(px(300.)).child("Face");
+            let (variant, role) = (Variant::Solid, Role::Accent);
+            div().child(match self.face {
+                Face::Button => capped_with(button().on_press(on), cap, variant, role, Size::Md, cx),
+                Face::Toggle => {
+                    let (variant, role) = toggle_look(true);
+                    capped_with(toggle("face", "Freeze", true, Size::Md, cx).w(px(300.)).on_press(on), cap, variant, role, Size::Md, cx)
+                }
+                Face::Looked => capped(button().on_press(on), "cap", "K", variant, role, Size::Md, cx),
+            })
+        }
+    }
+
+    /// What a click on the cap, one on the face, and a press on the cap released on the face reached: (faces, caps).
+    fn presses(face: Face) -> [(usize, usize); 3] {
+        let mut cx = app();
+        let (faces, caps) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let window = window_of(&mut cx, {
+            let (faces, caps) = (faces.clone(), caps.clone());
+            move |_| Capped { face, faces, caps }
+        });
+        draw(&mut cx, window);
+        let mut seen = [(0, 0); 3];
+        click(&mut cx, window, 282., 16.);
+        seen[0] = (faces.get(), caps.get());
+        click(&mut cx, window, 20., 16.);
+        seen[1] = (faces.get(), caps.get());
+        release_at(&mut cx, window, (282., 16.), (20., 16.));
+        seen[2] = (faces.get(), caps.get());
+        seen
+    }
+
+    #[test]
+    fn a_press_on_a_keys_button_cap_is_its_alone_even_released_on_the_face_and_a_look_only_cap_is_the_faces() {
+        for face in [Face::Button, Face::Toggle] {
+            assert_eq!(presses(face), [(0, 1), (1, 1), (1, 1)], "{face:?}");
+        }
+        assert_eq!(presses(Face::Looked)[..2], [(1, 0), (2, 0)]);
     }
 }

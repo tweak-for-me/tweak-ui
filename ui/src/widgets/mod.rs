@@ -42,7 +42,9 @@ pub(crate) type Handler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Target, anchor, anchor_if, target};
 pub use badge::{Badge, badge};
-pub use button::{Size, Variant, button, button_with_icon, capped, caption, icon, icon_button, pressable, toggle};
+pub use button::{
+    Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, toggle, toggle_look,
+};
 pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
@@ -62,7 +64,7 @@ pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
-pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, overlay, panel, pop, pop_toward, rows, rule, well};
+pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, pop, pop_toward, rows, rule, well};
 pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, styled, text, tile, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, ToastLook, Toasts, note, toast};

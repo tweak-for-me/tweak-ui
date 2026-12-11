@@ -165,7 +165,7 @@ sends commands back, nothing else.
    on_open)` lets the caller keep whether it is open, as a `Dropdown`'s does (`on_open(true)` at the press, `(false)` at
    each close the menu makes): a page that closes it itself, or answers Escape before it. A disabled `Dropdown` is
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
-   a pointer and a stronger border under it); `grid(step, color)` fills a `relative` box with the stage's grid.
+   a pointer and a stronger border under it); `capped_with(face, cap, variant, role, size, cx)` ends a control with such a cap (`capped` is it with a look-only one), and a press on the cap is its alone, never the face's: a `toggle` takes one the same way (`toggle_look(on)` gives the variant and role it draws); `grid(step, color)` fills a `relative` box with the stage's grid.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left), a tab ending
    with a badge whose text assistive tech reads as the tab's description. `.compact()` is the dense strip (the tag's face); a strip
    along the top wider than its box scrolls (wheel or touch; `fill` never does), brought to the picked tab when it first
@@ -259,7 +259,7 @@ it draws no page and keeps none: `at` is the one shown, `on_page` hears the one 
 glyphs `.glyphs(..)`, `.label(..)` names the page in the counter, and nothing is drawn over one page; a press on an arrow goes no further). Feedback: `progress`
 (a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
-`.trailing(..)` controls beside it that a press on never folds; the callout is built on it), `grip` (a side panel's
+`.trailing(..)` controls beside it that a press on never folds; `.level(n)` a sub-header of a deeper group, a fold with no body of its own (the chevron first, 34 px, sunken on the root so a list rounds it, the start in by `indent(n)`, its name, count and aside the caller's; without a fold no button, the chevron's room kept), `.inline(n)` the fold line that opens a hidden group of rows (no fill, 36 px, meta text); for a flat list in `rows()`, where groups and children are sibling rows; `guides(levels, cx)` the lines a nested row shows before its index, one `indent(1)` slot per level with no gap between, and `indent(level, cx)` the one rule for a level's width (unit x 5); the callout is built on it), `grip` (a side panel's
 trailing edge, dragged to size it: gpui-base's `resize_handle` owns the band, its cursor and the drag, the kit draws an
 accent line by its state and resolves the size by `Span`: free from `min` to `max`, and stops under it, a rail or 0,
 each taken only once the pointer reaches it; a hidden panel's edge waits at the start, lit when the pointer finds it;

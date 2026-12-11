@@ -2,17 +2,18 @@ use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude:
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Press, Size, Variant, badge, button, button_with_icon, capped, caption, cover, dot, hint, icon, icon_button, keycap, keycap_button,
-        pressable, readout, text, tile, toggle,
+        Press, Size, Variant, badge, button, button_with_icon, capped, capped_with, caption, cover, dot, hint, icon, icon_button, keycap,
+        keycap_button, pressable, readout, text, tile, toggle, toggle_look,
     },
 };
 
 use super::{page, row, section, view};
 
-struct Buttons([bool; 3]);
+/// The plain toggles' states, then the capped ones'.
+struct Buttons([bool; 5]);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Buttons([true, false, false]))
+    view(cx, |_| Buttons([true, false, false, true, false]))
 }
 
 impl Render for Buttons {
@@ -31,6 +32,13 @@ impl Render for Buttons {
         // The stock bundle's (`gpui_kit::assets::Assets`): a glyph outside it draws nothing.
         let glyphs =
             [("Star", "icons/star.svg"), ("Copy", "icons/copy.svg"), ("Search", "icons/search.svg"), ("Settings", "icons/settings.svg")];
+        // The toggle of state `at`, flipped by its press.
+        let flip = |id: &'static str, at: usize, name: &'static str, cx: &Context<Self>| {
+            toggle((id, at), name, self.0[at], Size::Md, cx).on_press(cx.listener(move |this: &mut Self, _, _, cx| {
+                this.0[at] = !this.0[at];
+                cx.notify();
+            }))
+        };
         page(cx)
             .child(section("VARIANTS", cx).children(roles.iter().enumerate().map(|(r, &role)| {
                 row(cx).children(
@@ -71,17 +79,29 @@ impl Render for Buttons {
                     })))
                     .child(hint("`capped`: the cap as far from the end as from the top and bottom, as a text field's side.", cx)),
             )
+            .child(
+                section("CAPPED BY A KEY'S BUTTON", cx)
+                    .child(row(cx).children([("Freeze", "Shift+6"), ("Money = 100000", "Shift+7")].iter().enumerate().map(
+                        |(at, &(name, keys))| {
+                            let (variant, role) = toggle_look(self.0[3 + at]);
+                            let cap = keycap_button(("bound-key", at), keys, "Change the key", cx).on_press(|_, _, _| {});
+                            capped_with(flip("bound", 3 + at, name, cx), cap, variant, role, Size::Md, cx)
+                        },
+                    )))
+                    .child(row(cx).child({
+                        let face = pressable("bound-button", "Apply", Variant::Outline, Role::Neutral, Size::Md, cx).child("Apply").on_press(|_, _, _| {});
+                        let cap = keycap_button("bound-button-key", "Ctrl+Enter", "Change the key", cx).on_press(|_, _, _| {});
+                        capped_with(face, cap, Variant::Outline, Role::Neutral, Size::Md, cx)
+                    }))
+                    .child(hint("`capped_with`: the cap is a button of its own; a press on it never reaches the face.", cx)),
+            )
             .child(section("UNAVAILABLE", cx).child(row(cx).children(variants.iter().enumerate().map(|(at, &(variant, name))| {
                 button(("off", at), name, variant, Role::Neutral, Size::Md, cx).on_press_unless(true, |_, _, _| {})
             }))))
-            .child(section("TOGGLES", cx).child(row(cx).children(["Bold", "Italic", "Underline"].iter().enumerate().map(
-                |(at, &label)| {
-                    toggle(("toggle", at), label, self.0[at], Size::Md, cx).on_press(cx.listener(move |this, _, _, cx| {
-                        this.0[at] = !this.0[at];
-                        cx.notify();
-                    }))
-                },
-            ))))
+            .child(
+                section("TOGGLES", cx)
+                    .child(row(cx).children(["Bold", "Italic", "Underline"].iter().enumerate().map(|(at, &label)| flip("toggle", at, label, cx)))),
+            )
             .child(
                 section("BADGES", cx)
                     .child(row(cx).children(

@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    Text,
     motion::slide,
     tokens,
     widgets::{
@@ -15,10 +16,28 @@ use crate::{
         control::{Press, control},
         forward::{bare, element},
         icon,
+        surface::indent,
+        text::styled,
     },
 };
 
 const GLYPH: f32 = 14.;
+/// A header with the chevron first: its start and end padding, and the gap after the chevron.
+const SIDE: f32 = 16.;
+const AFTER: f32 = 8.;
+/// A fold's button, which lights its chevron on hover.
+const GROUP: &str = "fold";
+
+/// A header with no body of its own, at `level`.
+#[derive(Clone, Copy)]
+enum Look {
+    /// A deeper group's sub-header, on a sunken fill.
+    Sub(usize),
+    /// The fold line that opens a hidden group of rows: no fill, its text in the meta role.
+    Inline(usize),
+    /// A list's section head: no fill, the chevron at its end.
+    Section,
+}
 
 struct Fold {
     id: ElementId,
@@ -35,20 +54,14 @@ pub struct Collapsible {
     header: AnyElement,
     trailing: Option<AnyElement>,
     fold: Option<Fold>,
-    glyphs: (&'static str, &'static str),
+    glyphs: Option<(&'static str, &'static str)>,
+    look: Option<Look>,
     body: Vec<AnyElement>,
     root: Div,
 }
 
 pub fn collapsible(header: impl IntoElement) -> Collapsible {
-    Collapsible {
-        header: header.into_any_element(),
-        trailing: None,
-        fold: None,
-        glyphs: (glyph::CHEVRON_DOWN, glyph::CHEVRON_UP),
-        body: Vec::new(),
-        root: div(),
-    }
+    Collapsible { header: header.into_any_element(), trailing: None, fold: None, glyphs: None, look: None, body: Vec::new(), root: div() }
 }
 
 impl Collapsible {
@@ -83,7 +96,27 @@ impl Collapsible {
 
     /// The svgs of the chevron closed and open, paths in the app's assets, over the stock down and up.
     pub fn glyphs(mut self, closed: &'static str, open: &'static str) -> Self {
-        self.glyphs = (closed, open);
+        self.glyphs = Some((closed, open));
+        self
+    }
+
+    /// A sub-header of a group `level` deep: the chevron first, a sunken fill, the start in by `indent(level)`. The
+    /// header holds the name, a count and an aside at its end. Without a fold it is no button and keeps the chevron's room.
+    pub fn level(mut self, level: usize) -> Self {
+        self.look = Some(Look::Sub(level));
+        self
+    }
+
+    /// The fold line that opens a hidden group of rows at `level`: no fill, the header in the meta role.
+    pub fn inline(mut self, level: usize) -> Self {
+        self.look = Some(Look::Inline(level));
+        self
+    }
+
+    /// A list's section head, 40 px tall with the chevron at its end; as `level`'s, its padding is the button's, so a
+    /// press anywhere on the line folds.
+    pub fn section(mut self) -> Self {
+        self.look = Some(Look::Section);
         self
     }
 }
@@ -98,7 +131,7 @@ element!(Collapsible, root);
 
 impl RenderOnce for Collapsible {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { header, trailing, fold, glyphs, body, root } = self;
+        let Self { header, trailing, fold, glyphs, look, body, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let gap = t.u(2.);
@@ -111,20 +144,39 @@ impl RenderOnce for Collapsible {
             }
             None => head,
         };
-        let Some(Fold { id, name, open, on_toggle }) = fold else {
+        if fold.is_none() && look.is_none() {
             return column.child(beside(header, trailing)).children(body).refine_style(&style);
+        }
+        let ink = t.color.text_3;
+        let header = div().min_w_0().flex_1().child(header);
+        let (closed, shown) = glyphs.unwrap_or(match look {
+            None => (glyph::CHEVRON_DOWN, glyph::CHEVRON_UP),
+            Some(_) => (glyph::CHEVRON_RIGHT, glyph::CHEVRON_DOWN),
+        });
+        let lit = t.color.text_1;
+        let chevron = fold.as_ref().map(|fold| {
+            let glyph = icon(if fold.open { shown } else { closed }, GLYPH, ink);
+            glyph.group_hover(GROUP, move |style| style.text_color(lit)).into_any_element()
+        });
+        let row = div().flex().items_center().w_full();
+        let (row, column) = match look {
+            None => (row.justify_between().gap(gap).child(header).children(chevron), column),
+            // The height is the root's, a list's divider in it; the button fills what is left.
+            Some(Look::Section) => (row.flex_1().gap(gap).px(px(SIDE)).child(header).children(chevron), column.min_h(px(40.))),
+            Some(Look::Sub(level) | Look::Inline(level)) => {
+                let sub = matches!(look, Some(Look::Sub(_)));
+                let header = if sub { header } else { styled(header, Text::Meta, t).text_color(ink) };
+                // Without a fold (a filter on) the chevron's room stays, so the name does not move.
+                let chevron = chevron.unwrap_or_else(|| div().w(px(GLYPH)).flex_none().into_any_element());
+                let row = row.min_h(px(if sub { 34. } else { 36. })).gap(px(AFTER)).pl(px(SIDE) + indent(level, cx)).pr(px(SIDE));
+                // The fill is the root's: a list rounds the root at its ends.
+                (row.child(chevron).child(header), column.when(sub, |column| column.bg(t.color.sunken)))
+            }
         };
-        let chevron = icon(if open { glyphs.1 } else { glyphs.0 }, GLYPH, t.color.text_3);
-        let row = div()
-            .id(id.clone())
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(gap)
-            .w_full()
-            .cursor_pointer()
-            .child(div().min_w_0().flex_1().child(header))
-            .child(chevron);
+        let Some(Fold { id, name, open, on_toggle }) = fold else {
+            return column.child(beside(row.into_any_element(), trailing)).children(body).refine_style(&style);
+        };
+        let row = row.id(id.clone()).group(GROUP).cursor_pointer();
         let head = control(row, Aria::Button, name, cx).aria_expanded(open).on_press(move |_, window, cx| on_toggle(!open, window, cx));
         let head = beside(head.into_any_element(), trailing);
         let body = body.and_then(|body| {
@@ -153,11 +205,12 @@ impl RenderOnce for Collapsible {
 mod tests {
     use std::{cell::Cell, rc::Rc, time::Duration};
 
-    use gpui_kit::{Context, Render, TestAppContext};
+    use gpui_kit::{Context, Render, TestAppContext, base::ElementExt};
     use tweak_theme::{Knobs, Motion};
 
     use super::*;
     use crate::testing::{app, draw, set_knobs, window_of};
+    use crate::widgets::surface::indent;
 
     /// A folding header over a 40 px body, and the height the pair is drawn at.
     struct Fold {
@@ -246,5 +299,75 @@ mod tests {
         assert_eq!((folds.get(), marks.get()), (0, 1), "the control is the control's");
         crate::testing::click(&mut cx, window, 20., 15.);
         assert_eq!((folds.get(), marks.get()), (1, 1), "the rest of the header folds");
+    }
+
+    /// A closed fold in a 300 px box, its header 20 px tall: the fold's height and where its header starts.
+    struct Looked {
+        look: fn(Collapsible) -> Collapsible,
+        seen: Rc<Cell<(f32, f32)>>,
+    }
+
+    impl Render for Looked {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (height, start) = (self.seen.clone(), self.seen.clone());
+            let header = div().h(px(20.)).on_prepaint(move |bounds, _, _| start.set((start.get().0, bounds.origin.x.into())));
+            let fold = (self.look)(collapsible(header).fold("fold", "Group", false, |_, _, _| {}));
+            div()
+                .w(px(300.))
+                .on_children_prepainted(move |bounds, _, _| height.set((bounds[0].size.height.into(), height.get().1)))
+                .child(fold)
+        }
+    }
+
+    /// The height of a fold in `look` and the x its header starts at, with `indent(level)` the window's.
+    fn looked(look: fn(Collapsible) -> Collapsible) -> (f32, f32) {
+        let mut cx: TestAppContext = app();
+        let seen = Rc::new(Cell::new((0., 0.)));
+        let window = window_of(&mut cx, {
+            let seen = seen.clone();
+            move |_| Looked { look, seen }
+        });
+        draw(&mut cx, window);
+        draw(&mut cx, window);
+        seen.get()
+    }
+
+    #[test]
+    fn a_sub_header_is_34_px_tall_and_a_fold_line_36_with_the_chevron_before_the_header() {
+        let unit = |level| {
+            let cx = app();
+            cx.update(|cx| f32::from(indent(level, cx)))
+        };
+        // The start padding 16, the chevron 14, the gap 8, and the level's units.
+        assert_eq!(looked(|c| c.level(1)), (34., 16. + 14. + 8. + unit(1)));
+        assert_eq!(looked(|c| c.level(2)), (34., 16. + 14. + 8. + unit(2)));
+        assert_eq!(looked(|c| c.inline(1)), (36., 16. + 14. + 8. + unit(1)));
+        assert_eq!(looked(|c| c), (20., 0.), "the stock fold keeps its chevron at the end");
+        assert_eq!(looked(Collapsible::section), (40., 16.), "a section's chevron is at its end too");
+        assert_eq!(looked(|c| c.section().border_t_1()).0, 40., "a list's divider is in a section's height");
+    }
+
+    /// A section head 300 px wide, and how often it folded.
+    struct Section(Rc<Cell<usize>>);
+
+    impl Render for Section {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let folds = self.0.clone();
+            div().w(px(300.)).child(collapsible("Player").section().fold("fold", "Player", true, move |_, _, _| folds.set(folds.get() + 1)))
+        }
+    }
+
+    #[test]
+    fn a_press_on_a_sections_padding_folds_it() {
+        let mut cx: TestAppContext = app();
+        let folds = Rc::new(Cell::new(0));
+        let window = window_of(&mut cx, {
+            let folds = folds.clone();
+            move |_| Section(folds)
+        });
+        draw(&mut cx, window);
+        crate::testing::click(&mut cx, window, 4., 3.);
+        crate::testing::click(&mut cx, window, 296., 37.);
+        assert_eq!(folds.get(), 2);
     }
 }
