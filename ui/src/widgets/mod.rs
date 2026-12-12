@@ -43,7 +43,8 @@ pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Target, anchor, anchor_if, target};
 pub use badge::{Badge, badge};
 pub use button::{
-    Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, toggle, toggle_look,
+    Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, pressable_on_media, toggle,
+    toggle_look,
 };
 pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};

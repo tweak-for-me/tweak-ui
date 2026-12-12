@@ -1,6 +1,6 @@
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Role as Aria, SharedString, Stateful, Styled,
-    Svg, Toggled, div, prelude::*, px, svg,
+    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Rgba, Role as Aria, SharedString, Stateful,
+    Styled, Svg, Toggled, div, prelude::*, px, svg,
 };
 
 use super::{
@@ -75,6 +75,36 @@ fn inks(t: &Tokens, variant: Variant, role: Role) -> (Hsla, Hsla) {
     }
 }
 
+/// A face's fill at rest (none: what is under it shows) and under the pointer; over media, the scrim under both.
+fn fills(t: &Tokens, variant: Variant, role: Role, media: bool) -> (Option<Hsla>, Hsla) {
+    let (c, tone) = (&t.color, t.color.tone(role));
+    let (fill, lifted) = match variant {
+        Variant::Solid => (Some(tone.base), tone.hover),
+        Variant::Soft => (Some(tone.soft), tone.soft_hover),
+        Variant::Outline => (None, c.hover),
+        Variant::Ghost => (None, if role == Role::Danger { tone.soft } else { c.hover }),
+        Variant::Link => unreachable!("a link has no face"),
+    };
+    match media {
+        true => (Some(over(fill.unwrap_or_default(), c.scrim)), over(lifted, c.scrim)),
+        false => (fill, lifted),
+    }
+}
+
+/// `top` laid on `under`, alpha and all (source-over): `Hsla::blend` keeps `under`'s alpha, which would let a
+/// translucent hover show more of the media than its own face does.
+fn over(top: Hsla, under: Hsla) -> Hsla {
+    match top.a {
+        ..=0. => return under,
+        1.0.. => return top,
+        _ => {}
+    }
+    let (t, u) = (Rgba::from(top), Rgba::from(under));
+    let a = t.a + u.a * (1. - t.a);
+    let mix = |top: f32, under: f32| (top * t.a + under * u.a * (1. - t.a)) / a;
+    Rgba { r: mix(t.r, u.r), g: mix(t.g, u.g), b: mix(t.b, u.b), a }.into()
+}
+
 /// A `pressable`'s caption cut where it does not fit, as `button` draws its text at `size`.
 pub fn caption(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Size, cx: &App) -> Clipped {
     let t = tokens(cx);
@@ -141,9 +171,22 @@ pub fn pressable(
     size: Size,
     cx: &App,
 ) -> Stateful<Div> {
+    pressable_on_media(false, id, name, variant, role, size, cx)
+}
+
+/// `pressable`, laid over media (art, a video) while `media`: the scrim stays under its face at rest and under the
+/// pointer, where a hover's wash alone would let the media through.
+pub fn pressable_on_media(
+    media: bool,
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    variant: Variant,
+    role: Role,
+    size: Size,
+    cx: &App,
+) -> Stateful<Div> {
     let t = tokens(cx);
-    let c = &t.color;
-    let tone = c.tone(role);
+    let tone = t.color.tone(role);
     let sizing = t.character.controls[size as usize];
     let (rest, lit) = inks(t, variant, role);
     let ring = |color| BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset();
@@ -159,19 +202,14 @@ pub fn pressable(
         .px(px(if size == Size::Lg { 16. } else { 12. }))
         .rounded(t.radius(Radius::Base))
         .text_size(t.text(sizing.text));
-    let face = match variant {
-        Variant::Solid => base.bg(tone.base).text_color(rest).hover(move |style| style.bg(tone.hover)),
-        Variant::Soft => base.bg(tone.soft).text_color(rest).hover(move |style| style.bg(tone.soft_hover)),
-        Variant::Outline => {
-            let hover = c.hover;
-            base.text_color(rest).shadow(vec![ring(tone.edge)]).hover(move |style| style.bg(hover).text_color(lit))
-        }
-        Variant::Ghost => {
-            let hover = if role == Role::Danger { tone.soft } else { c.hover };
-            base.text_color(rest).hover(move |style| style.bg(hover).text_color(lit))
-        }
-        Variant::Link => unreachable!("a link has no face"),
-    };
+    let (fill, lifted) = fills(t, variant, role, media);
+    // A solid or soft face's caption keeps its color under the pointer: a caller's own one too.
+    let lights = matches!(variant, Variant::Outline | Variant::Ghost);
+    let face = base.text_color(rest).when_some(fill, |face, fill| face.bg(fill)).hover(move |style| {
+        let style = style.bg(lifted);
+        if lights { style.text_color(lit) } else { style }
+    });
+    let face = if variant == Variant::Outline { face.shadow(vec![ring(tone.edge)]) } else { face };
     control(face, Aria::Button, name, cx)
 }
 
@@ -225,7 +263,7 @@ mod tests {
 
     use gpui_kit::{App, AssetSource, ClickEvent, Context, IntoElement, Render, Window, assets::Assets, div, prelude::*, px};
 
-    use super::{Size, Variant, capped, capped_with, glyph, inks, pressable, toggle, toggle_look};
+    use super::{Size, Variant, capped, capped_with, fills, glyph, inks, pressable, toggle, toggle_look};
     use crate::{
         Role,
         testing::{app, click, draw, release_at, window_of},
@@ -241,6 +279,22 @@ mod tests {
             assert_eq!(inks(t, Variant::Ghost, Role::Neutral), (c.text_2, c.text_1));
             assert_eq!(inks(t, Variant::Solid, Role::Accent), (c.accent.fg, c.accent.fg));
             assert_eq!(inks(t, Variant::Ghost, Role::Danger), (c.tone(Role::Danger).ink, c.tone(Role::Danger).ink));
+        });
+    }
+
+    #[test]
+    fn a_face_over_media_keeps_the_scrim_under_its_hover() {
+        let cx = app();
+        cx.update(|cx| {
+            let (t, c) = (tokens(cx), &tokens(cx).color);
+            assert_eq!(fills(t, Variant::Outline, Role::Neutral, false), (None, c.hover));
+            let (fill, lifted) = fills(t, Variant::Outline, Role::Neutral, true);
+            assert_eq!(fill, Some(c.scrim));
+            assert!(lifted.a >= c.scrim.a && lifted != c.scrim, "the hover lights the face and shows no more of the media");
+            // A solid face hides what is under it already.
+            assert_eq!(fills(t, Variant::Solid, Role::Accent, true), (Some(c.accent.base), c.accent.hover));
+            let (_, solid) = fills(t, Variant::Solid, Role::Neutral, true);
+            assert!(solid.a > c.neutral.hover.a, "a translucent hover over the scrim is more opaque than alone");
         });
     }
 

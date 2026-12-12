@@ -37,6 +37,7 @@ pub struct Tabs {
     fill: bool,
     compact: bool,
     boxed: bool,
+    media: bool,
     icons: Vec<&'static str>,
     badges: Vec<(usize, SharedString, AnyElement)>,
     live: Option<usize>,
@@ -63,6 +64,7 @@ pub fn tabs(
         fill: false,
         compact: false,
         boxed: false,
+        media: false,
         icons: Vec::new(),
         badges: Vec::new(),
         live: None,
@@ -98,6 +100,13 @@ impl Tabs {
         self
     }
 
+    /// A boxed strip over media (a banner's art): its frame takes the scrim a button over media has, so what scrolls
+    /// beneath never shows bright through it.
+    pub fn on_media(mut self, media: bool) -> Self {
+        self.media = media;
+        self
+    }
+
     /// A glyph before each label, in tab order. A lock takes its place.
     pub fn icons(mut self, paths: impl IntoIterator<Item = &'static str>) -> Self {
         self.icons = paths.into_iter().collect();
@@ -127,7 +136,7 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, labels, current, on_pick, vertical, fill, compact, boxed, icons, badges, live, locked, root } = self;
+        let Self { id, labels, current, on_pick, vertical, fill, compact, boxed, media, icons, badges, live, locked, root } = self;
         let rail = vertical && !boxed;
         let (root, style) = bare(root);
         let locked = Rc::new(locked);
@@ -265,6 +274,7 @@ impl RenderOnce for Tabs {
                 .border_1()
                 .border_color(c.stroke_2)
                 .rounded(t.radius(Radius::Base))
+                .when(media, |frame| frame.bg(c.scrim))
                 .overflow_hidden();
             return roving::pick_keys(frame.refine_style(&style).children(tabs), handles, on_pick);
         }
