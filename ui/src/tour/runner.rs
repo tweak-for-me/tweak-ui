@@ -75,6 +75,8 @@ struct Run {
     trail: Vec<usize>,
     /// The target did not show in time: the tip centers.
     lost: bool,
+    /// The user has no way out: no End tour, Escape does nothing. The app's `exit` still ends it.
+    required: bool,
     /// The step's focus is still to give: a press's to its target, a show's to Next.
     focus: bool,
     restore: Option<FocusHandle>,
@@ -99,7 +101,13 @@ impl Tours {
     }
 
     pub fn start(&mut self, tour: &'static Tour, cx: &mut Context<Self>) {
-        self.later(cx, move |tours, window, cx| tours.begin(tour, window, cx));
+        self.later(cx, move |tours, window, cx| tours.begin(tour, false, window, cx));
+    }
+
+    /// `start`, with no way out for the user: no End tour, Escape does nothing; Skip still moves past a step the user
+    /// could not finish. A first start's tour, which the user must see once.
+    pub fn start_required(&mut self, tour: &'static Tour, cx: &mut Context<Self>) {
+        self.later(cx, move |tours, window, cx| tours.begin(tour, true, window, cx));
     }
 
     /// A tour is under way: the app's own shortcuts would open what the tour covers.
@@ -139,7 +147,7 @@ impl Tours {
         });
     }
 
-    fn begin(&mut self, tour: &'static Tour, window: &mut Window, cx: &mut Context<Self>) {
+    fn begin(&mut self, tour: &'static Tour, required: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.end(TourEvent::Exited, window, cx);
         self.guide.go(tour.start, window, cx);
         // Where the route left it: the way there may remove what held it.
@@ -151,7 +159,7 @@ impl Tours {
                 this.update(cx, |tours, cx| tours.key(&event.keystroke, window, cx)).ok();
             }
         });
-        self.run = Some(Run { tour, at: 0, trail: Vec::new(), lost: false, focus: false, restore, _keys: keys, _patience: None });
+        self.run = Some(Run { tour, at: 0, trail: Vec::new(), lost: false, required, focus: false, restore, _keys: keys, _patience: None });
         self.forward(0, window, cx);
     }
 
@@ -266,16 +274,17 @@ impl Tours {
         cx.notify();
     }
 
-    /// Escape exits; Tab cycles the target and the tip's buttons, as a dialog's; another key leaves the focus in them,
-    /// and a shortcut is the app's, which the step blocks.
+    /// Escape exits, unless the tour is required; Tab cycles the target and the tip's buttons, as a dialog's; another key
+    /// leaves the focus in them, and a shortcut is the app's, which the step blocks.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(run) = &self.run else { return };
-        let modifiers = keystroke.modifiers;
+        let (modifiers, required) = (keystroke.modifiers, run.required);
         if matches!(run.tour.steps[run.at].does, Does::Wait(_)) {
             return;
         }
         match keystroke.key.as_str() {
             _ if modifiers.control || modifiers.alt || modifiers.platform => {}
+            "escape" if required => {}
             "escape" => self.end(TourEvent::Exited, window, cx),
             "tab" => {
                 let (stops, at) = self.stops(window, cx);
@@ -309,13 +318,25 @@ impl Tours {
         let target = self.target.borrow();
         let entry = target.entry().filter(|_| pressing).cloned();
         let inside = entry.is_some() && target.focused(window, cx);
-        let stops: Vec<_> = entry.into_iter().chain(self.shown().iter().map(|&which| self.buttons[which as usize].clone())).collect();
+        let stops: Vec<_> = entry.into_iter().chain(self.shown().map(|which| self.buttons[which as usize].clone())).collect();
         let at = if inside { Some(0) } else { stops.iter().position(|stop| stop.contains_focused(window, cx)) };
         (stops, at)
     }
 
-    /// The tip's buttons; none while it waits for its target.
-    fn shown(&self) -> &'static [Button] {
+    /// The tip's buttons; none while it waits for its target. A required tour moves on instead of ending: Exit goes, or
+    /// becomes Skip where nothing else leads on (a wait's signal may never come, a target may not take a press).
+    fn shown(&self) -> impl Iterator<Item = Button> + '_ {
+        let offered = self.offered();
+        let required = self.run.as_ref().is_some_and(|run| run.required);
+        let onward = offered.iter().any(|which| matches!(which, Button::Next | Button::Skip));
+        offered.iter().filter_map(move |&which| match which {
+            Button::Exit if required && onward => None,
+            Button::Exit if required => Some(Button::Skip),
+            other => Some(other),
+        })
+    }
+
+    fn offered(&self) -> &'static [Button] {
         use Button::*;
         let Some(run) = &self.run else { return &[] };
         let found = self.target.borrow().drawn.is_some();
@@ -375,7 +396,7 @@ impl Render for Tours {
         };
         let t = tokens(cx);
         let says = |text| self.guide.says(text, cx);
-        let buttons = div().flex().justify_end().gap(t.u(2.)).children(self.shown().iter().map(|&which| self.button(which, last, cx)));
+        let buttons = div().flex().justify_end().gap(t.u(2.)).children(self.shown().map(|which| self.button(which, last, cx)));
         if matches!(step.does, Does::Wait(_)) {
             let banner = pop(cx)
                 .id("tour-banner")

@@ -228,6 +228,24 @@ fn the_app_ends_a_tour_as_its_end_tour_does_and_keeps_the_focus_it_gave() {
 }
 
 #[test]
+fn a_required_tour_has_no_way_out_but_the_apps_and_still_passes_a_missing_target() {
+    let mut run = Run::new(Rc::default(), Rc::default());
+    run.update(|tours, cx| tours.start_required(&TOUR, cx));
+    press(&mut run.cx, run.window, "escape");
+    assert!(run.cx.read(|cx| run.tours.read(cx).is_running()), "Escape does nothing");
+    press(&mut run.cx, run.window, "tab enter");
+    let running = run.cx.read(|cx| run.tours.read(cx).is_running());
+    assert!(running && run.events.borrow().is_empty(), "the press step's tip has Skip where End tour was: it moves on");
+    run.update(|tours, cx| tours.exit(cx));
+    assert_eq!(*run.events.borrow(), [TourEvent::Exited("t")], "the app still ends it");
+    run.update(|tours, cx| tours.start_required(&LOST, cx));
+    run.cx.executor().advance_clock(Duration::from_secs(3));
+    run.frames(2);
+    press(&mut run.cx, run.window, "tab enter");
+    assert_eq!(run.events.borrow().last(), Some(&TourEvent::Finished("lost")), "Skip is still there");
+}
+
+#[test]
 fn the_focus_returns_where_the_route_left_it() {
     let mut run = Run::new(Rc::default(), Rc::default());
     let b = run.buttons[1].clone();
