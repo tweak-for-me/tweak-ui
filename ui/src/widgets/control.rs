@@ -71,7 +71,7 @@ pub(crate) fn step(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &
 /// priority, so a look-only sample or an unavailable control, never a tab stop, carries it unseen. A collection's item
 /// fills its row, edge to edge with its neighbors: its ring is inside.
 pub fn control(element: Stateful<Div>, role: Aria, name: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let item = matches!(role, Aria::ListBoxOption | Aria::ListItem | Aria::MenuItem | Aria::Row | Aria::TreeItem);
+    let item = matches!(role, Aria::ListBoxOption | Aria::ListItem | Aria::MenuItem | Aria::MenuItemCheckBox | Aria::Row | Aria::TreeItem);
     ring(element.role(role).aria_label(name), item, cx)
 }
 

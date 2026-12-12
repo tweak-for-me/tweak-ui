@@ -24,8 +24,12 @@ impl Render for Menus {
             "Right-click anywhere here",
             cx,
         ));
-        let items =
-            [Item::new(COMMANDS[0]), Item::new(COMMANDS[1]), Item::new(COMMANDS[2]).disabled(true), Item::new(COMMANDS[3]).danger().rule()];
+        let items = [
+            Item::new(COMMANDS[0]).icon("icons/file-text.svg"),
+            Item::new(COMMANDS[1]).icon("icons/copy.svg"),
+            Item::new(COMMANDS[2]).icon("icons/external-link.svg").disabled(true),
+            Item::new(COMMANDS[3]).icon("icons/delete.svg").danger().rule(),
+        ];
         let said = match self.last {
             Some(at) => format!("Picked: {}", COMMANDS[at]),
             None => "Nothing picked yet".into(),

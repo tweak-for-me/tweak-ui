@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, Pixels, Render, TestAppContext, Window, base::ElementExt as _,
+    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, MouseButton, Pixels, Render, TestAppContext, Window, base::ElementExt as _,
     component::input::InputState, div, prelude::*, px,
 };
 use tweak_theme::{Knobs, Motion};
@@ -29,15 +29,14 @@ struct Files {
 impl Render for Files {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let (picked, clicks) = (self.picked.clone(), self.clicks.clone());
-        let area = div()
-            .id("files")
-            .absolute()
-            .left(px(100.))
-            .top(px(0.))
-            .w(px(500.))
-            .h_full()
-            .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
-        let items = [Item::new("Rename"), Item::new("Duplicate"), Item::new("Share").disabled(true), Item::new("Delete").danger().rule()];
+        let area = div().id("files").absolute().left(px(100.)).top_0().w(px(500.)).h_full();
+        let area = area.on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+        let items = [
+            Item::new("Rename"),
+            Item::new("Duplicate").icon("icons/copy.svg"),
+            Item::new("Share").disabled(true),
+            Item::new("Delete").danger().rule(),
+        ];
         navigable(div().size_full())
             .track_focus(&self.root)
             .child(context_menu("File", area, items, move |at, _, _| picked.borrow_mut().push(at)))
@@ -102,8 +101,8 @@ fn row(y: f32, at: usize, ruled: bool) -> f32 {
 fn a_right_press_opens_it_at_the_point_and_a_press_on_a_command_picks_it_and_closes() {
     let mut run = Run::new();
     run.right_click(200., 150.);
-    run.click(210., row(150., 1, false));
-    assert_eq!(run.picked(), [1], "the second command, under the point");
+    run.click(220., row(150., 1, false));
+    assert_eq!(run.picked(), [1], "the icon belongs to the second command");
     assert!(!run.is_open());
     run.right_click(300., 250.);
     run.click(310., row(250., 3, true));
@@ -159,22 +158,27 @@ fn a_press_on_the_area_beside_it_closes_it_and_goes_no_further() {
     assert_eq!(run.clicks.get(), 1, "and with it closed the area gets it");
 }
 
-/// The same menu with its openness in the caller's cell, and what it was told.
+/// The same menu with its openness in the caller's cell, and what it was told; the cell `follows` what it is told.
 struct Kept {
     root: FocusHandle,
     open: Rc<Cell<bool>>,
     told: Rc<RefCell<Vec<bool>>>,
     picked: Rc<RefCell<Vec<usize>>>,
+    follows: bool,
 }
 
 impl Render for Kept {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let (open, told, picked) = (self.open.clone(), self.told.clone(), self.picked.clone());
+        let (open, told, picked, follows) = (self.open.clone(), self.told.clone(), self.picked.clone(), self.follows);
         let area = div().id("files").absolute().left(px(100.)).top(px(0.)).w(px(500.)).h_full();
+        // A press would move the focus to the root, hiding where the menu put it.
+        let area = area.when(!follows, |area| area.on_mouse_down(MouseButton::Right, |_, window, _| window.prevent_default()));
         let menu = context_menu("File", area, [Item::new("Rename"), Item::new("Delete")], move |at, _, _| picked.borrow_mut().push(at));
         let kept = self.open.get();
         navigable(div().size_full()).track_focus(&self.root).child(menu.open(kept, move |now, _, _| {
-            open.set(now);
+            if follows {
+                open.set(now);
+            }
             told.borrow_mut().push(now);
         }))
     }
@@ -187,7 +191,7 @@ fn a_menu_the_caller_keeps_says_each_open_and_close_and_the_caller_can_close_it(
     let (open, told, picked) = (Rc::new(Cell::new(false)), Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(Vec::new())));
     let window = window_of(&mut cx, {
         let (open, told, picked) = (open.clone(), told.clone(), picked.clone());
-        move |root| Kept { root, open, told, picked }
+        move |root| Kept { root, open, told, picked, follows: true }
     });
     draw(&mut cx, window);
     right_click(&mut cx, window, 200., 150.);
@@ -204,6 +208,26 @@ fn a_menu_the_caller_keeps_says_each_open_and_close_and_the_caller_can_close_it(
     draw(&mut cx, window);
     click(&mut cx, window, 210., row(150., 0, false));
     assert!(picked.borrow().is_empty(), "closed by the caller, it is gone");
+}
+
+#[test]
+fn a_right_press_the_caller_keeps_closed_leaves_the_focus_where_it_was() {
+    let mut cx = app();
+    cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+    let (open, told) = (Rc::new(Cell::new(false)), Rc::new(RefCell::new(Vec::new())));
+    let root: Rc<RefCell<Option<FocusHandle>>> = Rc::default();
+    let window = window_of(&mut cx, {
+        let (open, told, root) = (open.clone(), told.clone(), root.clone());
+        move |handle| {
+            *root.borrow_mut() = Some(handle.clone());
+            Kept { root: handle, open, told, picked: Rc::default(), follows: false }
+        }
+    });
+    draw(&mut cx, window);
+    right_click(&mut cx, window, 200., 150.);
+    assert_eq!((open.get(), told.borrow().clone()), (false, vec![true]), "asked, and declined");
+    let focused = cx.update_window(window, |_, window, _| root.borrow().as_ref().is_some_and(|root| root.is_focused(window))).unwrap();
+    assert!(focused);
 }
 
 #[test]

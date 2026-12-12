@@ -21,7 +21,7 @@ use crate::{
 
 /// A menu row's height and its check column's width.
 pub(crate) const MENU_ROW: Pixels = px(32.);
-const CHECK: f32 = 14.;
+pub(super) const CHECK: f32 = 14.;
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
 /// the arrows, Home and End move the focus, Enter and Space activate. A row is `control(.., ListBoxOption, ..)` with
@@ -136,7 +136,7 @@ impl RenderOnce for ListBox {
 /// `field`, whose text field drives the `len` rows of a list below it while the focus stays in the field: Up and Down move
 /// `active` to the next row, wrapping, ahead of the caret, and `scroll`, the list's, follows. The caller marks the active
 /// row (`list_option`'s `selected`) and picks it on Enter, which its field already says. `scroll` counts the list's
-/// children, so a heading among the rows would shift it: the rows are all it has.
+/// children: a list with headings among its rows is `drives_grouped`'s.
 pub fn drives<E: InteractiveElement>(
     field: E,
     len: usize,
@@ -144,16 +144,28 @@ pub fn drives<E: InteractiveElement>(
     scroll: Option<ScrollHandle>,
     on_move: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> E {
-    let on_move = std::rc::Rc::new(on_move);
+    drives_grouped(field, len, active, scroll, Vec::new(), on_move)
+}
+
+/// `drives` with a heading before each row in `heads` (ascending), which `scroll` counts as children.
+pub fn drives_grouped<E: InteractiveElement>(
+    field: E,
+    len: usize,
+    active: usize,
+    scroll: Option<ScrollHandle>,
+    heads: Vec<usize>,
+    on_move: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> E {
+    let (on_move, heads) = (std::rc::Rc::new(on_move), std::rc::Rc::<[usize]>::from(heads));
     let step = move |by: isize| {
-        let (scroll, on_move) = (scroll.clone(), on_move.clone());
+        let (scroll, on_move, heads) = (scroll.clone(), on_move.clone(), heads.clone());
         move |window: &mut Window, cx: &mut App| {
             if len == 0 {
                 return;
             }
             let to = (active as isize + by).rem_euclid(len as isize) as usize;
             if let Some(scroll) = &scroll {
-                scroll.scroll_to_item(to);
+                scroll.scroll_to_item(child_of(to, &heads));
             }
             on_move(to, window, cx);
             cx.stop_propagation();
@@ -161,6 +173,11 @@ pub fn drives<E: InteractiveElement>(
     };
     let (up, down) = (step(-1), step(1));
     field.capture_action(move |_: &MoveUp, window, cx| up(window, cx)).capture_action(move |_: &MoveDown, window, cx| down(window, cx))
+}
+
+/// Row `row`'s place among the list's children, after the headings before it.
+fn child_of(row: usize, heads: &[usize]) -> usize {
+    row + heads.iter().take_while(|&&head| head <= row).count()
 }
 
 /// A row's look: washed while `selected`, else lit on hover. Its collection gives it a role (`control`) and decides
@@ -191,6 +208,11 @@ pub fn menu_row(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<D
 
 pub(super) fn check(cx: &App) -> gpui_kit::Svg {
     icon(glyph::CHECK, CHECK, tokens(cx).color.accent.ink)
+}
+
+pub(super) fn menu_icon(path: &'static str, danger: bool, cx: &App) -> gpui_kit::Svg {
+    let c = &tokens(cx).color;
+    icon(path, 14., if danger { c.danger.ink } else { c.text_3 })
 }
 
 pub(super) fn menu_item(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
@@ -240,4 +262,16 @@ pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: 
 /// A `list_row` that is a `ListBox`'s option named `name`: its role and its ring. The caller adds `on_activate`.
 pub fn list_option(id: impl Into<ElementId>, name: impl Into<SharedString>, selected: bool, cx: &App) -> Stateful<Div> {
     control(list_row(id, selected, cx), Aria::ListBoxOption, name, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::child_of;
+
+    #[test]
+    fn a_driven_row_scrolls_past_the_headings_before_it() {
+        let heads = [0, 2, 5];
+        assert_eq!([0, 1, 2, 4, 5].map(|row| child_of(row, &heads)), [1, 2, 4, 6, 8]);
+        assert_eq!(child_of(3, &[]), 3);
+    }
 }

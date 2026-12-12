@@ -13,25 +13,30 @@ use super::{Dropdown, MenuEvent};
 use crate::testing::{app, click, draw, hover, press, set_knobs, window_of};
 use crate::{tokens, widgets::navigable};
 
-/// A menu that starts open: A, a branch B with x, y, z, and C; and what it was asked.
+/// A menu that starts open: A, a branch B with x, y, z, and C; and what it was asked. `switches`: B's items are switches
+/// and a pick in them keeps the menu open.
 struct Branched {
     root: FocusHandle,
     open: Rc<Cell<bool>>,
     events: Rc<RefCell<Vec<String>>>,
+    switches: bool,
 }
 
 impl Render for Branched {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (open, events, this) = (self.open.clone(), self.events.clone(), cx.weak_entity());
+        let (open, events, this, switches) = (self.open.clone(), self.events.clone(), cx.weak_entity(), self.switches);
         let on_event = move |event, _: &mut Window, cx: &mut App| {
             events.borrow_mut().push(format!("{event:?}"));
-            open.set(matches!(event, MenuEvent::Open(true)));
+            open.set(matches!(event, MenuEvent::Open(true)) || switches && matches!(event, MenuEvent::PickIn(..)));
             this.update(cx, |_, cx| cx.notify()).ok();
         };
         let select = Dropdown::new(|_| div().id("trigger").w(px(200.)).h(px(30.)), "Action", ["A", "B", "C"], 0, on_event)
-            .branch(1, ["x", "y", "z"], None)
-            .list_style(|list| list.pr(px(24.)).track_scroll(&gpui_kit::ScrollHandle::new()))
-            .open(self.open.get());
+            .icon(1, "icons/folder.svg");
+        let select = match switches {
+            true => select.branch_checked(1, ["x", "y", "z"].map(|item| (item.into(), item != "y", Some("3".into())))),
+            false => select.branch(1, ["x", "y", "z"], None),
+        };
+        let select = select.list_style(|list| list.pr(px(24.)).track_scroll(&gpui_kit::ScrollHandle::new())).open(self.open.get());
         navigable(div().size_full()).track_focus(&self.root).child(select)
     }
 }
@@ -47,12 +52,16 @@ struct Run {
 
 impl Run {
     fn new() -> Self {
+        Self::with(false)
+    }
+
+    fn with(switches: bool) -> Self {
         let mut cx = app();
         cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
         let (open, events) = (Rc::new(Cell::new(true)), Rc::new(RefCell::new(Vec::new())));
         let window = window_of(&mut cx, {
             let (open, events) = (open.clone(), events.clone());
-            move |root| Branched { root, open, events }
+            move |root| Branched { root, open, events, switches }
         });
         draw(&mut cx, window);
         draw(&mut cx, window);
@@ -93,6 +102,27 @@ fn hovering_the_branch_opens_its_list_and_a_press_in_it_picks_the_item() {
     run.hover((211., run.row(1).1));
     run.click(run.item(2));
     assert_eq!(run.events(), ["PickIn(1, 2)"], "the press in the list beside is not one outside the menu");
+    assert!(!run.open.get());
+}
+
+#[test]
+fn a_branch_of_switches_kept_open_takes_the_next_pick() {
+    let mut run = Run::with(true);
+    run.hover(run.row(1));
+    run.hover((211., run.row(1).1));
+    run.click(run.item(1));
+    run.click(run.item(2));
+    assert_eq!(run.events(), ["PickIn(1, 1)", "PickIn(1, 2)"], "its list stays beside its row");
+    assert!(run.open.get());
+}
+
+#[test]
+fn a_switch_picked_by_the_keys_keeps_the_focus_for_the_next() {
+    let mut run = Run::with(true);
+    run.press("down right enter down enter");
+    assert_eq!(run.events(), ["PickIn(1, 0)", "PickIn(1, 1)"]);
+    run.press("escape escape");
+    assert_eq!(run.events()[2..], ["Open(false)"], "Escape closes the branch, then the menu");
     assert!(!run.open.get());
 }
 

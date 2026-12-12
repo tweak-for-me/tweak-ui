@@ -22,9 +22,9 @@ const ACTIONS: [&str; 3] = ["Copy", "Move", "Open with"];
 const OPENERS: [&str; 3] = ["Editor", "Viewer", "Browser"];
 /// Two groups: the file's, then the edit's; Open recent a branch.
 const GROUPED: [&str; 5] = ["New file", "Open recent", "Copy", "Paste", "Delete"];
-const RECENT: [&str; 3] = ["notes_v1.4.txt", "Draft (2).md", "report.csv"];
+const RECENT: [(&str, &str); 3] = [("notes_v1.4.txt", "2 KB"), ("Draft (2).md", "14 KB"), ("report.csv", "1 MB")];
 /// Two groups of files, then the footer's commands.
-const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "+ Add file...", "All files"];
+const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "Add file...", "All files"];
 const FILE_ACTIONS: [&str; 2] = ["Show", "Remove"];
 
 struct Selects {
@@ -90,8 +90,13 @@ impl Selects {
         let trigger = icon_button("grouped", "More", icon(icons::MORE, 16., t.color.text_2), 30., cx);
         Dropdown::new(move |_| trigger, "More", GROUPED, usize::MAX, on_event)
             .group(0, "File", None)
+            .icon(0, "icons/plus.svg")
+            .icon(1, "icons/folder-open.svg")
+            .icon(2, "icons/copy.svg")
+            .icon(3, "icons/inbox.svg")
+            .icon(4, "icons/delete.svg")
             .meta(1, "3 files")
-            .branch(1, RECENT, None)
+            .branch_metas(1, RECENT.map(|(name, size)| (name.into(), Some(size.into()))), None)
             .group(2, "Edit", Some("Ctrl".into()))
             .meta(3, "Ctrl V")
             .commands()
@@ -118,6 +123,8 @@ impl Selects {
             .group(2, "From a folder", Some("3 files".into()))
             .meta(2, "44")
             .footer(3)
+            .icon(3, "icons/plus.svg")
+            .icon(4, "icons/folder.svg")
             .meta(4, "Settings")
             .on_act(move |file, action, window, cx| on_act((file, action), window, cx))
             .width(px(320.))

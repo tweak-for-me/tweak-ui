@@ -8,11 +8,12 @@ use gpui_kit::{
     component::scroll::ScrollableElement,
     div,
     prelude::*,
+    px,
 };
 
 use super::{
-    dropdown::{BRANCH, Branch, Held, LIST, MenuEvent, SHIFT, close_branch, open_branch},
-    list::{ListBox, check, menu_item, menu_meta},
+    dropdown::{BRANCH, Branch, Held, Item, LIST, MenuEvent, SHIFT, close_branch, open_branch},
+    list::{CHECK, ListBox, check, menu_icon, menu_item, menu_meta},
 };
 use crate::widgets::{
     Handler, Side, Size,
@@ -46,8 +47,11 @@ pub(super) struct Acts {
 pub(super) struct Opened {
     pub(super) name: SharedString,
     pub(super) commands: bool,
+    pub(super) icons: Vec<(usize, &'static str)>,
     /// The current option, unless it is none or a footer's.
     pub(super) chosen: Option<usize>,
+    /// Commands that turn something on or off, each with whether it is on (`Dropdown::checked`).
+    pub(super) checked: Vec<(usize, bool)>,
     /// Some option is a branch.
     pub(super) branched: bool,
     /// Where a pick or a closed branch puts the focus: the trigger's, or the field's.
@@ -75,7 +79,10 @@ impl Opened {
         cx: &App,
     ) -> Stateful<Div> {
         let command = self.commands || at >= self.footer;
-        let row = option_row(("option", at), option, command, meta, self.chosen == Some(at), cx);
+        let toggled = self.checked.iter().rev().find(|(of, _)| *of == at).map(|&(_, on)| on);
+        let glyph = self.icons.iter().find(|(of, _)| *of == at).map(|&(_, path)| path);
+        let item = Item { label: option, on: toggled, meta };
+        let row = option_row(("option", at), &item, command, self.chosen == Some(at), glyph, cx);
         if let Some((branch, spot)) = branch {
             return self.branch_row(row, at, branch, spot, cx);
         }
@@ -176,10 +183,14 @@ impl Opened {
 
     /// `branch`'s items: Left and Escape go back to its row.
     fn branch_list(&self, at: usize, branch: &Branch, cx: &App) -> Div {
-        let items = branch.items.iter().enumerate().map(|(item, label)| {
-            let id = at << SHIFT | item;
-            let row = option_row(("branch", id), label.clone(), self.commands, None, branch.current == Some(item), cx);
-            self.picks(row, MenuEvent::PickIn(at, item))
+        let items = branch.items.iter().enumerate().map(|(n, item)| {
+            let id = at << SHIFT | n;
+            let current = branch.current == Some(n);
+            let row = option_row(("branch", id), item, self.commands, current, None, cx);
+            match item.on {
+                Some(_) => self.switches(row, MenuEvent::PickIn(at, n)),
+                None => self.picks(row, MenuEvent::PickIn(at, n)),
+            }
         });
         let (escape, left) = (self.back(), self.back());
         let list = pop_list(("branch-list", at), BRANCH, &self.branch_scroll, cx)
@@ -205,6 +216,16 @@ impl Opened {
         })
     }
 
+    /// A switch's `row` picks `event` and keeps the focus, for the next one; the list closing gives it back.
+    fn switches(&self, row: Stateful<Div>, event: MenuEvent) -> Stateful<Div> {
+        let (held, pick) = (self.held.clone(), self.on_event.clone());
+        row.on_activate(move |_, window, cx| {
+            let focused = window.focused(cx);
+            held.update(cx, |held, _| held.switched = focused);
+            pick(event, window, cx);
+        })
+    }
+
     /// Back to the trigger, and from there into the list on the current row: the branch closed by Left or Escape.
     fn back(&self) -> impl Fn(&mut Window, &mut App) + use<> {
         let (held, focus) = (self.held.clone(), self.focus.clone());
@@ -216,22 +237,21 @@ impl Opened {
     }
 }
 
-fn option_row(
-    id: impl Into<ElementId>,
-    name: SharedString,
-    command: bool,
-    meta: Option<SharedString>,
-    here: bool,
-    cx: &App,
-) -> Stateful<Div> {
+/// A switch keeps the check's space while off. A list option's selection would hide its checkbox state.
+fn option_row(id: impl Into<ElementId>, item: &Item, command: bool, current: bool, glyph: Option<&'static str>, cx: &App) -> Stateful<Div> {
+    let here = current || item.on == Some(true);
     let label = match command {
-        true => caption("label", name.clone(), Size::Md, cx),
-        false => clipped("label", Text::Field, name.clone()),
+        true => caption("label", item.label.clone(), Size::Md, cx),
+        false => clipped("label", Text::Field, item.label.clone()),
     };
-    control(menu_item(id, here, cx), Aria::ListBoxOption, name, cx)
+    let role = if item.on.is_some() { Aria::MenuItemCheckBox } else { Aria::ListBoxOption };
+    control(menu_item(id, here, cx), role, item.label.clone(), cx)
+        .when_some(item.on, |row, on| row.aria_toggled(on.into()))
+        .when_some(glyph, |row, path| row.child(menu_icon(path, false, cx)))
         .child(label.min_w_0().flex_1())
-        .when_some(meta, |row, meta| row.child(menu_meta(meta, cx)))
+        .when_some(item.meta.clone(), |row, meta| row.child(menu_meta(meta, cx)))
         .when(here, |row| row.child(check(cx)))
+        .when(item.on == Some(false), |row| row.child(div().w(px(CHECK)).flex_none()))
 }
 
 fn list_pad(cx: &App) -> Pixels {

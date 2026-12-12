@@ -19,6 +19,7 @@ paths:
 - A control has an accessible role and a required name; a glyph it draws is a prop over a stock path; `.disabled(..)` gates its press and its focus and is read as disabled.
 - A popup over an element states a preferred `Side` and is flipped and shifted to fit, by gpui-base's `Positioner` through `place::beside`, never `anchored`; a popover is `popover(..)` on gpui-base's `PopoverState`; a tooltip is `.tip(tip(..))` through a `TipLayer`, timed by `TooltipDefaults`.
 - A tab's leading icon (`.icons`) and badge are decoration: its label alone keys its focus. A vertical rail clips the label, never the badge.
+- A menu's leading icon is decoration, never a focus stop or a replacement for the trailing check. Rows without icons keep their inset.
 - A panel's edge is `grip` over gpui-base's `resize_handle` (the band, its cursor, the drag); the kit draws the line and resolves a `Span`, the caller keeps the size. It is laid out after what it borders, so their hitboxes do not cover it.
 - Motion is a policy (durations, easings, springs, the user's level, reduced motion) over gpui-base's engine, never an engine of the kit's: a control animates through `motion::{fade, slide, fade_in, slide_in, arrive}`, never `with_animation` or a timer of its own. A lifecycle (a toast's time, its exit) runs on deadlines, drawn or not; motion only draws it.
 - Tests run in debug too (`cargo test --workspace`), not only `--release`: the fork's debug assertions (a `hover` set twice) panic only there. A style that replaces an element's hover calls `no_hover()` first.

@@ -34,8 +34,15 @@ pub enum MenuEvent {
 /// An option that opens a list of its own beside it.
 pub(super) struct Branch {
     pub(super) at: usize,
-    pub(super) items: Vec<SharedString>,
+    pub(super) items: Vec<Item>,
     pub(super) current: Option<usize>,
+}
+
+/// A branch's item; a switch's (`Dropdown::branch_checked`) says whether it is on and has a meta.
+pub(super) struct Item {
+    pub(super) label: SharedString,
+    pub(super) on: Option<bool>,
+    pub(super) meta: Option<SharedString>,
 }
 
 /// A group's head before option `at`, a rule above it unless it comes first.
@@ -54,11 +61,8 @@ pub(super) const BRANCH: Pixels = px(180.);
 
 type ListStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
-/// A select named `name` on the face `trigger` makes of the current option's label; it opens `options` under it, as wide
-/// as the trigger, while `open`: a press on it or Down and Up open it, a press outside it and the list closes, and so does
-/// scrolling it out of sight. The list opens scrolled to the current option and has a scrollbar. The open list has the
-/// focus: Escape closes it, Tab closes it and moves on; a pick or Escape gives the focus back to the trigger. The trigger is its element: its style, handlers and key context are the
-/// caller's, and its `track_focus`, `tab_index` and `tab_stop` are kept (the kit's own handle, a tab stop, otherwise).
+/// A select on the caller's trigger. Press, Down or Up opens at the current option. A pick or Escape returns focus;
+/// Tab moves on. Pressing outside or scrolling the trigger out of sight closes the list.
 #[derive(IntoElement)]
 pub struct Dropdown {
     root: Stateful<Div>,
@@ -74,7 +78,9 @@ pub struct Dropdown {
     editable: Option<FocusHandle>,
     branches: Vec<Branch>,
     heads: Vec<Head>,
+    icons: Vec<(usize, &'static str)>,
     metas: Vec<(usize, SharedString)>,
+    checked: Vec<(usize, bool)>,
     commands: bool,
     footer: usize,
     acts: Vec<(usize, Vec<Act>)>,
@@ -108,7 +114,9 @@ impl Dropdown {
             editable: None,
             branches: Vec::new(),
             heads: Vec::new(),
+            icons: Vec::new(),
             metas: Vec::new(),
+            checked: Vec::new(),
             commands: false,
             footer: usize::MAX,
             acts: Vec::new(),
@@ -145,9 +153,22 @@ impl Dropdown {
         self
     }
 
+    /// A glyph before option `at`, including a branch trigger or footer command.
+    pub fn icon(mut self, at: usize, path: &'static str) -> Self {
+        self.icons.push((at, path));
+        self
+    }
+
     /// Words at the end of option `at`: what it is set to, where it leads.
     pub fn meta(mut self, at: usize, meta: impl Into<SharedString>) -> Self {
         self.metas.push((at, meta.into()));
+        self
+    }
+
+    /// Option `at`, a command that turns something on or off (not a branch): its check shows, and assistive tech says
+    /// it, while `on`; a pick is still `Pick(at)`. The last call for an option wins.
+    pub fn checked(mut self, at: usize, on: bool) -> Self {
+        self.checked.push((at, on));
         self
     }
 
@@ -162,8 +183,28 @@ impl Dropdown {
     /// Escape closes them. A pick sends `MenuEvent::PickIn(at, item)`; pressing the option itself picks nothing. Rows are
     /// expected to stay under 65 536.
     pub fn branch(mut self, at: usize, items: impl IntoIterator<Item = impl Into<SharedString>>, current: Option<usize>) -> Self {
-        let items = items.into_iter().map(Into::into).collect();
+        let items = items.into_iter().map(|label| Item { label: label.into(), on: None, meta: None }).collect();
         self.branches.push(Branch { at, items, current });
+        self
+    }
+
+    /// `branch` with words at an item's end, as `meta` gives an option.
+    pub fn branch_metas(
+        mut self,
+        at: usize,
+        items: impl IntoIterator<Item = (SharedString, Option<SharedString>)>,
+        current: Option<usize>,
+    ) -> Self {
+        let items = items.into_iter().map(|(label, meta)| Item { label, on: None, meta }).collect();
+        self.branches.push(Branch { at, items, current });
+        self
+    }
+
+    /// `branch` of switches: each item shows its check while on, and its meta (a count) at its end. A pick is still
+    /// `PickIn(at, item)` and leaves the focus on the item: the owner may keep the list open for the next one.
+    pub fn branch_checked(mut self, at: usize, items: impl IntoIterator<Item = (SharedString, bool, Option<SharedString>)>) -> Self {
+        let items = items.into_iter().map(|(label, on, meta)| Item { label, on: Some(on), meta }).collect();
+        self.branches.push(Branch { at, items, current: None });
         self
     }
 
@@ -231,6 +272,8 @@ pub(super) struct Held {
     /// By option and action: a change in another option's actions moves no focus.
     acts: FxHashMap<(usize, usize), FocusHandle>,
     pub(super) act_from: Option<FocusHandle>,
+    /// What had the focus at a switch's pick (`branch_checked`), which kept it there.
+    pub(super) switched: Option<FocusHandle>,
 }
 
 /// Opens `at`'s list beside its row; `keys` when the keyboard did, for its first row to take the focus.
@@ -264,27 +307,8 @@ impl RenderOnce for Dropdown {
 
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let Self {
-            root,
-            list: list_style,
-            name,
-            options,
-            current,
-            open,
-            disabled,
-            width,
-            align,
-            anchor,
-            editable,
-            branches,
-            heads,
-            metas,
-            commands,
-            footer,
-            acts,
-            on_act,
-            on_event,
-        } = self;
+        let Self { root, name, options, current, open, disabled, width, align, anchor, editable, on_event, .. } = self;
+        let Self { list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, .. } = self;
         let value = options.get(current).filter(|_| current < footer).cloned().unwrap_or_default();
         let mut trigger = ring(root, false, cx).aria_value(value);
         if disabled {
@@ -304,18 +328,20 @@ impl Dropdown {
             branch_scroll: ScrollHandle::new(),
             acts: FxHashMap::default(),
             act_from: None,
+            switched: None,
         });
         let caller = Focus::of(&mut trigger);
         let drawn = seen(&id, window, cx);
         let target = drawn.read(cx).bounds().filter(|_| open);
-        let (own, was_open, enter, scroll) = held.update(cx, |held, _| {
+        let (own, was_open, enter, scroll, switched) = held.update(cx, |held, _| {
             let was = held.open;
             let enter = if target.is_some() { mem::take(&mut held.enter) } else { false };
+            let switched = if open { None } else { held.switched.take() };
             if !open {
                 (held.enter, held.branch, held.branch_enter) = (false, None, false);
             }
             held.open = target.is_some();
-            (held.trigger.clone(), was, enter, held.scroll.clone())
+            (held.trigger.clone(), was, enter, held.scroll.clone(), switched)
         });
         let toggle = on_event.clone();
         let trigger = trigger.relative().aria_expanded(open);
@@ -327,6 +353,11 @@ impl Dropdown {
                 (trigger.track_focus(&own).on_activate(move |_, window, cx| toggle(MenuEvent::Open(!open), window, cx)), own)
             }
         };
+        // A switch kept the focus; with the list gone, it goes back, as after any pick.
+        if switched.is_some_and(|row| row.is_focused(window)) {
+            let focus = focus.clone();
+            window.defer(cx, move |window, cx| focus.focus(window, cx));
+        }
         let Some(target) = target else {
             let open_now = move |window: &mut Window, cx: &mut App| {
                 held.update(cx, |held, _| held.enter = true);
@@ -376,7 +407,9 @@ impl Dropdown {
         let menu = Opened {
             name: name.clone(),
             commands,
+            icons,
             chosen,
+            checked,
             branched: !branches.is_empty(),
             focus: focus.clone(),
             held: held.clone(),

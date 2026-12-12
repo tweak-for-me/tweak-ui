@@ -58,8 +58,8 @@ pub use form::{
 };
 pub use grip::{Span, grip};
 pub use menu::{
-    ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, flush_row, list_option, list_row, long_list,
-    menu_control, menu_head, menu_meta, menu_row, select,
+    ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, drives_grouped, flush_row, list_option, list_row,
+    long_list, menu_control, menu_head, menu_meta, menu_row, select,
 };
 pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};

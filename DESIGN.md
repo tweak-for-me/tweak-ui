@@ -152,17 +152,20 @@ sends commands back, nothing else.
    holds its `root` and `element!` forwards to it; `element_tests` lists them), so none is wrapped to get one.
    A select is `Dropdown` over a face of the current label (`select`, whose label is a text or a glyph and a text in a row; or the caller's own): it owns the trigger's role, name, value
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
-   `ListBox` is that collection for rows in the caller's box, headings between them as plain children; `.menu()` makes
+   `ListBox` is that collection for rows in the caller's box, headings between them as plain children (a field that
+   drives such a list is `drives_grouped`, told where the headings are, so it scrolls to the row); `.menu()` makes
    it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
    its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the
    user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of
    its own beside it (a chevron on the row; the pointer over it, or Right, opens it; Left or Escape closes it, another
    row under the pointer or an arrow takes it away): a pick in it is `MenuEvent::PickIn(at, item)`, and a press in it is
-   no press outside the menu. `.actions(at, [(glyph, label)])` ends option `at` with buttons seen while its row is
-   under the pointer or one of them has the focus (Tab from the row goes through them, then out); a press is
+   no press outside the menu; `.branch_metas` adds words at each item's end. `.actions(at, [(glyph, label)])` ends
+   option `at` with buttons seen while its row is under the pointer or one of them has the focus (Tab from the row goes
+   through them, then out); a press is
    `.on_act`'s `(option, action)`, never a pick. `.footer(at)` makes the options from `at` commands under a rule,
-   never the current one. `context_menu(name,
-   area, items, on_pick)` opens a menu of `Item`s (`danger`, `disabled`, a `rule` above) at a right press on `area`: a
+   never the current one. `Dropdown::icon(at, path)` and `Item::icon(path)` put a passive glyph before a row's label,
+   leaving checks and actions at the end. `context_menu(name, area, items, on_pick)` opens a menu of `Item`s
+   (`danger`, `disabled`, a `rule` above) at a right press on `area`: a
    `PopoverState` placed at the point (flipped and shifted), the first command focused, a backdrop over the area for
    a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first. `.open(open,
    on_open)` lets the caller keep whether it is open, as a `Dropdown`'s does (`on_open(true)` at the press, `(false)` at

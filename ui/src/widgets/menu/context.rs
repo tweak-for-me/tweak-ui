@@ -13,7 +13,7 @@ use crate::widgets::{
     button::caption,
     control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
-    menu::list::{ListBox, menu_item},
+    menu::list::{ListBox, menu_icon, menu_item},
     place::{Over, beside},
     surface::{self, overlay, pop},
 };
@@ -22,6 +22,7 @@ use crate::{motion::present, tokens};
 /// A command of a context menu.
 pub struct Item {
     label: SharedString,
+    icon: Option<&'static str>,
     danger: bool,
     disabled: bool,
     rule: bool,
@@ -29,7 +30,12 @@ pub struct Item {
 
 impl Item {
     pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), danger: false, disabled: false, rule: false }
+        Self { label: label.into(), icon: None, danger: false, disabled: false, rule: false }
+    }
+
+    pub fn icon(mut self, path: &'static str) -> Self {
+        self.icon = Some(path);
+        self
     }
 
     /// Destroys something: drawn in the danger tone.
@@ -92,19 +98,27 @@ impl RenderOnce for ContextMenu {
         let Self { name, root: mut area, items, on_pick, kept } = self;
         let id = id_of(&mut area);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
+        // Kept: the focus follows what the caller says, as a kept popover's does; a press it leaves closed moves none.
+        if let Some((open, _)) = &kept {
+            state.update(cx, |state, cx| state.sync_open(*open, window, cx));
+        }
+        let open = state.read(cx).is_open();
         let at: Entity<Point<Pixels>> = window.use_keyed_state((id.clone(), "at"), cx, |_, _| Point::default());
         let was: Entity<bool> = window.use_keyed_state((id.clone(), "was"), cx, |_, _| false);
-        let open = kept.as_ref().map_or_else(|| state.read(cx).is_open(), |(open, _)| *open);
         let told = kept.map(|(_, on_open)| on_open);
         let shown = present((id.clone(), "present"), open, window, cx);
         let first = !was.update(cx, |was, _| mem::replace(was, open)) && open;
 
         let (opens, point, told_open) = (state.clone(), at.clone(), told.clone());
         let area = area.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-            point.update(cx, |point, _| *point = event.position);
-            opens.update(cx, |state, cx| state.show(window, cx));
-            if let Some(on_open) = &told_open {
-                on_open(true, window, cx);
+            // The notify redraws the owner: a kept caller may only set a flag.
+            point.update(cx, |point, cx| {
+                *point = event.position;
+                cx.notify();
+            });
+            match &told_open {
+                Some(on_open) => on_open(true, window, cx),
+                None => opens.update(cx, |state, cx| state.show(window, cx)),
             }
         });
         if !shown.should_render() {
@@ -137,7 +151,7 @@ impl RenderOnce for ContextMenu {
         )
         .menu()
         .in_pop(first);
-        for (index, Item { label, danger, disabled, rule }) in items.into_iter().enumerate() {
+        for (index, Item { label, icon, danger, disabled, rule }) in items.into_iter().enumerate() {
             if rule {
                 menu = menu.child(surface::rule(cx));
             }
@@ -145,6 +159,7 @@ impl RenderOnce for ContextMenu {
             let tone = t.color.danger;
             let row = control(menu_item(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
                 .when(danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
+                .when_some(icon, |row, path| row.child(menu_icon(path, danger, cx)))
                 .child(caption(("cut", index), label, Control::Md, cx).min_w_0());
             let row = if disabled {
                 row.unavailable()

@@ -37,6 +37,8 @@ impl Render for Acted {
                 .actions(1, acts())
                 .on_act(move |option, action, _, _| acted.borrow_mut().push(format!("Act({option}, {action})")))
                 .footer(2)
+                .icon(2, "icons/plus.svg")
+                .icon(3, "icons/folder.svg")
                 .open(self.open.get());
         navigable(div().size_full()).track_focus(&self.root).child(select)
     }
