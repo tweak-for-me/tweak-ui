@@ -392,6 +392,7 @@ fn a_select_and_a_long_list_keep_the_focus_handle_their_caller_gave_and_a_select
     assert!(focused(&mut cx, &select), "Tab reaches the caller's handle, not one of the kit's");
     press(&mut cx, window, "down");
     assert!(open.get());
+    assert!(shown.get().top() >= px(36.), "the list leaves space below the 30 px trigger");
     let height = shown.get().size.height;
     assert!(height > px(300.) && height <= px(500.), "the caller's maximum height wins over the default: {height:?}");
     press(&mut cx, window, "escape");

@@ -63,12 +63,20 @@ impl Render for Rail {
             let seen = self.badges[at].clone();
             div().id(("badge", at)).size(px(10.)).on_prepaint(move |bounds, _, _| seen.set(bounds))
         };
-        let rail = tabs("rail", "Settings", ["A", "Bravo", "C"], self.picked.get(), move |at, _, cx| {
-            picked.set(at);
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
+        let rail = tabs(
+            "rail",
+            "Settings",
+            ["A", "Longer than the entire rail even without its badge", "C"],
+            self.picked.get(),
+            move |at, _, cx| {
+                picked.set(at);
+                this.update(cx, |_, cx| cx.notify()).ok();
+            },
+        )
         .vertical()
+        .icons(["icons/palette.svg", "icons/globe.svg", "icons/info.svg"])
         .w(px(200.))
+        .h(px(114.))
         .badge(0, "2 new", badge(0))
         .badge(1, "1 new", badge(1));
         navigable(div().size_full()).track_focus(&self.root).child(rail)
@@ -91,6 +99,7 @@ fn a_rail_stacks_its_tabs_takes_up_and_down_and_ends_each_tab_with_its_badge() {
     assert_eq!(picked.get(), 1);
     let (first, second) = (badges[0].get(), badges[1].get());
     assert!(second.top() >= first.bottom(), "one under the other: {first:?}, {second:?}");
+    assert!(second.top() - first.top() <= px(40.), "all three fit a short rail before it scrolls: {first:?}, {second:?}");
     assert_eq!(first.right(), second.right(), "at the rail's end, whatever the label's width");
     assert!(first.right() > px(150.) && first.right() <= px(200.), "{first:?}");
 }

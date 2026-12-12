@@ -65,10 +65,10 @@ impl Run {
         Self { cx, window, events, inset, gap }
     }
 
-    /// The middle of row `at` of the list, under the 30 px trigger and a 4 px gap; a footer row comes after a rule.
+    /// The trigger gap is twice the list inset. A footer row comes after a rule.
     fn row(&self, at: usize) -> (f32, f32) {
         let ruled = if at >= 2 { 9. } else { 0. };
-        (60., 34. + self.inset + 32. * at as f32 + ruled + 16.)
+        (60., 30. + 3. * self.inset + 32. * at as f32 + ruled + 16.)
     }
 
     /// The middle of row `at`'s action `n` of two, at the row's end inside the list's inset and the row's own.

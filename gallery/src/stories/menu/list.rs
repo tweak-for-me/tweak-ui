@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Text, tokens,
-    widgets::{ListBox, Press, drives, hint, list_option, list_row, long_list, panel, text, text_field},
+    widgets::{Edge, ListBox, Press, bar, drives, flush_row, hint, list_option, list_row, long_list, panel, text, text_field},
 };
 
 use crate::stories::{page, section, setter, view};
@@ -91,6 +91,10 @@ impl Render for Lists {
             .into_iter()
             .enumerate()
             .map(|(at, (name, selected))| list_row(("row", at), selected, cx).h(px(34.)).px(t.u(2.5)).child(text(Text::Body, name, cx)));
+        let flush = [("Selected", true), ("Lit on hover", false)]
+            .into_iter()
+            .enumerate()
+            .map(|(at, (name, selected))| flush_row(("flush", at), selected, cx).h(px(34.)).px(t.u(4.)).child(text(Text::Body, name, cx)));
 
         let shown = self.shown(cx);
         let found = shown.iter().enumerate().map(|(at, &document)| {
@@ -130,6 +134,11 @@ impl Render for Lists {
                 section("A ROW'S LOOK", cx)
                     .child(panel(cx).w(px(260.)).p(t.u(2.)).flex().flex_col().gap(px(2.)).children(looks))
                     .child(hint("`list_row` alone, for a collection of the caller's, which gives it its role.", cx)),
+            )
+            .child(
+                section("A ROW EDGE TO EDGE", cx)
+                    .child(bar(Edge::Right, cx).w(px(260.)).py(t.u(2.)).flex().flex_col().children(flush))
+                    .child(hint("`flush_row`: a list that fills a bar edge to edge, square at any radius.", cx)),
             )
             .child(section("LONG LIST", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(lines)).child(hint(
                 format!(

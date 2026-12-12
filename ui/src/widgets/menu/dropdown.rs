@@ -223,6 +223,7 @@ pub(super) struct Held {
     open: bool,
     pub(super) enter: bool,
     scroll: ScrollHandle,
+    over: Over,
     rows: usize,
     branch: Option<usize>,
     branch_enter: bool,
@@ -296,6 +297,7 @@ impl Dropdown {
             open: false,
             enter: false,
             scroll: ScrollHandle::new(),
+            over: Over::default(),
             rows: 0,
             branch: None,
             branch_enter: false,
@@ -347,7 +349,7 @@ impl Dropdown {
             Rc::new(move |window, cx| on_event(MenuEvent::Open(false), window, cx))
         };
         // The list's bounds of the last frame: a press on an option is not outside, so its click can land.
-        let over = Over::default();
+        let over = held.read(cx).over.clone();
         let trigger = over.outside(trigger, hide.clone());
         // An option out of range or a footer's is none: the list opens on its first.
         let chosen = (current < options.len().min(footer)).then_some(current);
@@ -451,7 +453,7 @@ impl Dropdown {
             .on_action(move |_: &FocusNext, window, cx| next(window, cx))
             .on_action(move |_: &FocusPrev, window, cx| prev(window, cx))
             .on_prepaint(watch(&drawn, Some(hide)))
-            .child(beside(target, Side::Bottom, align, px(4.), over.mark(list)))
+            .child(beside(target, Side::Bottom, align, crate::tokens(cx).u(2.), over.mark(list)))
     }
 }
 

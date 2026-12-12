@@ -8,20 +8,19 @@ use gpui_kit::{
     component::scroll::ScrollableElement,
     div,
     prelude::*,
-    px,
 };
 
 use super::{
     dropdown::{BRANCH, Branch, Held, LIST, MenuEvent, SHIFT, close_branch, open_branch},
-    list::{ListBox, menu_meta, menu_row},
+    list::{ListBox, check, menu_item, menu_meta},
 };
 use crate::widgets::{
     Handler, Side, Size,
     button::{caption, glyph, icon, icon_button},
-    clipped::{Clipped, clipped},
+    clipped::clipped,
     control::{Dismiss, FocusNext, FocusPrev, Press, control},
     place::{Over, Seen, beside, watch},
-    surface::pop,
+    surface::{EDGE, pop},
 };
 use crate::{Text, tokens};
 
@@ -76,15 +75,13 @@ impl Opened {
         cx: &App,
     ) -> Stateful<Div> {
         let command = self.commands || at >= self.footer;
-        let row = option_row(("option", at), option.clone(), self.chosen == Some(at), cx);
-        let label = self.label(("cut", at), option, command, cx);
-        let meta = meta.map(|meta| menu_meta(meta, cx));
+        let row = option_row(("option", at), option, command, meta, self.chosen == Some(at), cx);
         if let Some((branch, spot)) = branch {
-            return self.branch_row(row.child(label.flex_1()).children(meta), at, branch, spot, cx);
+            return self.branch_row(row, at, branch, spot, cx);
         }
         // Another row under the pointer takes the open branch away.
         let held = self.held.clone();
-        let row = self.picks(row, MenuEvent::Pick(at)).child(label.flex_1()).children(meta).when(self.branched, |row| {
+        let row = self.picks(row, MenuEvent::Pick(at)).when(self.branched, |row| {
             row.on_hover(move |hovered, window, cx| {
                 if *hovered {
                     close_branch(&held, window, cx);
@@ -170,15 +167,19 @@ impl Opened {
             })
             .child(icon(glyph::CHEVRON_RIGHT, 14., t.color.text_3));
         let Some(bounds) = spot.read(cx).bounds().filter(|_| open) else { return row };
-        row.child(beside(bounds, Side::Right, Align::Start, px(2.), self.over.mark_beside(self.branch_list(at, branch, cx))))
+        // The parent can have custom padding. Align the first item of the submenu with its row.
+        let mut target = self.over.bounds();
+        target.origin.y = bounds.top() - list_pad(cx) - EDGE;
+        target.size.height = bounds.size.height;
+        row.child(beside(target, Side::Right, Align::Start, t.u(1.5), self.over.mark_beside(self.branch_list(at, branch, cx))))
     }
 
     /// `branch`'s items: Left and Escape go back to its row.
     fn branch_list(&self, at: usize, branch: &Branch, cx: &App) -> Div {
         let items = branch.items.iter().enumerate().map(|(item, label)| {
             let id = at << SHIFT | item;
-            let row = option_row(("branch", id), label.clone(), branch.current == Some(item), cx);
-            self.picks(row, MenuEvent::PickIn(at, item)).child(self.label(("cut-branch", id), label.clone(), self.commands, cx).flex_1())
+            let row = option_row(("branch", id), label.clone(), self.commands, None, branch.current == Some(item), cx);
+            self.picks(row, MenuEvent::PickIn(at, item))
         });
         let (escape, left) = (self.back(), self.back());
         let list = pop_list(("branch-list", at), BRANCH, &self.branch_scroll, cx)
@@ -193,15 +194,6 @@ impl Opened {
                 _ => {}
             });
         scrolled(ListBox::new(list, self.name.clone(), branch.current).rows(items).in_pop(self.enter_branch), &self.branch_scroll)
-    }
-
-    /// An option's words, cut where they do not fit; a `command`'s as a caption.
-    fn label(&self, id: impl Into<ElementId>, text: SharedString, command: bool, cx: &App) -> Clipped {
-        match command {
-            true => caption(id, text, Size::Md, cx),
-            false => clipped(id, Text::Field, text),
-        }
-        .min_w_0()
     }
 
     /// `row` picks `event`, the focus put back first.
@@ -224,14 +216,31 @@ impl Opened {
     }
 }
 
-/// An open list's row, checked when it is the current one; the caller adds its label and its press.
-fn option_row(id: impl Into<ElementId>, label: SharedString, here: bool, cx: &App) -> Stateful<Div> {
-    control(menu_row(id, here, cx), Aria::ListBoxOption, label, cx)
+fn option_row(
+    id: impl Into<ElementId>,
+    name: SharedString,
+    command: bool,
+    meta: Option<SharedString>,
+    here: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let label = match command {
+        true => caption("label", name.clone(), Size::Md, cx),
+        false => clipped("label", Text::Field, name.clone()),
+    };
+    control(menu_item(id, here, cx), Aria::ListBoxOption, name, cx)
+        .child(label.min_w_0().flex_1())
+        .when_some(meta, |row, meta| row.child(menu_meta(meta, cx)))
+        .when(here, |row| row.child(check(cx)))
+}
+
+fn list_pad(cx: &App) -> Pixels {
+    tokens(cx).u(1.)
 }
 
 /// An open list's pop: at least `min_w` wide, scrolling past `LIST`.
 pub(super) fn pop_list(id: impl Into<ElementId>, min_w: Pixels, scroll: &ScrollHandle, cx: &App) -> Stateful<Div> {
-    pop(cx).id(id).min_w(min_w).max_h(LIST).overflow_y_scroll().track_scroll(scroll).p(tokens(cx).u(1.)).flex().flex_col()
+    pop(cx).id(id).min_w(min_w).max_h(LIST).overflow_y_scroll().track_scroll(scroll).p(list_pad(cx)).flex().flex_col()
 }
 
 /// `list` with its scrollbar.

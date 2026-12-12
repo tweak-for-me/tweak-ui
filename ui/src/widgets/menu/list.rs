@@ -176,20 +176,32 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<
     })
 }
 
+/// `list_row` for a list edge to edge in its panel: square, as a rounded wash would leave the panel's face beside it.
+pub fn flush_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
+    list_row(id, selected, cx).rounded_none()
+}
+
 /// A menu's row: a check column (`checked` marks it and lights the row's ink), then the caller's label (`caption` at the
 /// medium size) and trailing parts (`menu_meta`, a chevron). Lit under the pointer; its collection gives it a role and a
 /// press.
 pub fn menu_row(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
+    let column = div().w(px(CHECK)).flex_none().when(checked, |column| column.child(check(cx)));
+    menu_item(id, checked, cx).child(column)
+}
+
+pub(super) fn check(cx: &App) -> gpui_kit::Svg {
+    icon(glyph::CHECK, CHECK, tokens(cx).color.accent.ink)
+}
+
+pub(super) fn menu_item(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
     let c = t.color;
-    let check = div().w(px(CHECK)).flex_none().when(checked, |column| column.child(icon(glyph::CHECK, CHECK, c.accent.ink)));
     row_box(cx)
         .id(id)
         .rounded(t.radius(Radius::Sm))
         .cursor_pointer()
         .text_color(if checked { c.text_1 } else { c.text_2 })
         .hover(move |style| style.bg(c.hover).text_color(c.text_1))
-        .child(check)
 }
 
 /// A menu row of a setting: its name, cut where it does not fit, then its `control` (a switch, a keycap).

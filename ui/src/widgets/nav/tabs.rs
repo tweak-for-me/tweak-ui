@@ -8,7 +8,7 @@ use gpui_kit::{
 use crate::{
     Radius, Text, tokens,
     widgets::{
-        Handler, Size,
+        Handler, Size, clipped,
         control::control,
         dot,
         forward::{bare, element},
@@ -37,6 +37,7 @@ pub struct Tabs {
     fill: bool,
     compact: bool,
     boxed: bool,
+    icons: Vec<&'static str>,
     badges: Vec<(usize, SharedString, AnyElement)>,
     live: Option<usize>,
     locked: Vec<(usize, &'static str, SharedString)>,
@@ -62,6 +63,7 @@ pub fn tabs(
         fill: false,
         compact: false,
         boxed: false,
+        icons: Vec::new(),
         badges: Vec::new(),
         live: None,
         locked: Vec::new(),
@@ -96,6 +98,12 @@ impl Tabs {
         self
     }
 
+    /// A glyph before each label, in tab order. A lock takes its place.
+    pub fn icons(mut self, paths: impl IntoIterator<Item = &'static str>) -> Self {
+        self.icons = paths.into_iter().collect();
+        self
+    }
+
     /// An accent dot before tab `at`'s label: what is running.
     pub fn live(mut self, at: usize) -> Self {
         self.live = Some(at);
@@ -119,7 +127,8 @@ element!(Tabs, root, stateful);
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, labels, current, on_pick, vertical, fill, compact, boxed, badges, live, locked, root } = self;
+        let Self { id, labels, current, on_pick, vertical, fill, compact, boxed, icons, badges, live, locked, root } = self;
+        let rail = vertical && !boxed;
         let (root, style) = bare(root);
         let locked = Rc::new(locked);
         let lock = |at: usize| locked.iter().find(|(locked, ..)| *locked == at);
@@ -159,6 +168,9 @@ impl RenderOnce for Tabs {
             (false, true) => (Text::Label, 3.5, sizing.height - 2.),
             (false, false) => (Text::Label, 3., sizing.height),
         };
+        let last = labels.len().saturating_sub(1);
+        // The frame clips square: the picked tab's wash rounds its own outer corners, inside the frame's hairline.
+        let inner = t.radius(Radius::Base) - px(1.);
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
             let picked = index == current;
             let badge = by_tab.get_mut(index).and_then(Option::take);
@@ -167,6 +179,14 @@ impl RenderOnce for Tabs {
                 (true, _) => c.text_4,
                 (false, true) => c.text_3,
                 (false, false) => c.text_2,
+            };
+            let leading = lock.map(|(_, glyph, _)| *glyph).or_else(|| icons.get(index).copied());
+            let ink = if picked && rail {
+                c.accent.ink
+            } else if picked {
+                c.text_1
+            } else {
+                rest
             };
             let tab = styled(div(), role, t)
                 .id(label.clone())
@@ -178,19 +198,44 @@ impl RenderOnce for Tabs {
                 .when(!compact, |tab| tab.text_size(t.text(sizing.text)))
                 .when(lock.is_none(), |tab| tab.cursor_pointer())
                 .border_color(if picked && !boxed { c.accent.base } else { c.accent.base.opacity(0.) })
-                .text_color(if picked { c.text_1 } else { rest })
-                .when(!picked && lock.is_none(), |tab| tab.hover(move |style| style.text_color(c.text_1)))
+                .text_color(ink)
+                .when(!picked && lock.is_none(), |tab| {
+                    tab.hover(move |style| {
+                        let style = style.text_color(c.text_1);
+                        if rail { style.bg(c.hover) } else { style }
+                    })
+                })
                 .map(|tab| match (boxed, vertical, fill) {
-                    (true, ..) => tab.relative().when(index > 0, |tab| tab.border_l_1().border_color(c.stroke_2)).when(picked, |tab| {
-                        tab.bg(c.selected).child(div().absolute().left_0().right_0().bottom_0().h(px(UNDERLINE)).bg(c.accent.base))
-                    }),
-                    (false, true, _) => tab.justify_between().border_l_2(),
+                    (true, ..) => tab
+                        .relative()
+                        .when(index > 0, |tab| tab.border_l_1().border_color(c.stroke_2))
+                        .when(picked, |tab| {
+                            // The underline is the wash's bottom border, so it follows those corners.
+                            let wash = div().absolute().inset_0().bg(c.selected).border_b(px(UNDERLINE)).border_color(c.accent.base);
+                            tab.child(wash.when(index == 0, |wash| wash.rounded_l(inner)).when(index == last, |wash| wash.rounded_r(inner)))
+                        })
+                        // A corner rounds by at most half its box: an outer tab is never narrower than its corners.
+                        .when(index == 0 || index == last, |tab| tab.min_w(inner * 2.)),
+                    (false, true, _) => tab
+                        .h(px(height) + t.u(2.))
+                        .min_h(px(sizing.height))
+                        .gap(t.u(2.5))
+                        .rounded(t.radius(Radius::Sm))
+                        .border_l_2()
+                        .when(picked, |tab| tab.bg(c.accent.soft)),
                     (false, false, true) => tab.flex_1().min_w_0().justify_center().border_b_2(),
                     (false, false, false) => tab.border_b_2(),
                 })
                 .when(live == Some(index), |tab| tab.child(dot(c.accent.base, f32::from(t.u(1.5)), cx)))
-                .when_some(lock, |tab, (_, glyph, _)| tab.child(icon(glyph, GLYPH, c.text_4)))
-                .child(label.clone());
+                .when_some(leading, |tab, glyph| tab.child(icon(glyph, if rail { 16. } else { GLYPH }, ink)));
+            let tab = match (rail, lock) {
+                (false, _) => tab.child(label.clone()),
+                // Only the lock reason should take the tip.
+                (true, Some(_)) => tab.child(div().min_w_0().flex_1().truncate().child(label.clone())),
+                (true, None) => tab.child(
+                    clipped("label", role, label.clone()).min_w_0().flex_1().when(!compact, |word| word.text_size(t.text(sizing.text))),
+                ),
+            };
             let description = badge.as_ref().map(|(description, _)| description.clone());
             let tab = match badge {
                 Some((_, badge)) => tab.child(badge),
@@ -223,12 +268,12 @@ impl RenderOnce for Tabs {
                 .overflow_hidden();
             return roving::pick_keys(frame.refine_style(&style).children(tabs), handles, on_pick);
         }
+        let gap = t.u(1.);
         if vertical {
-            let strip = root.relative().flex().flex_col().gap(t.u(1.)).child(hairline.top_0().bottom_0().left_0().w(px(1.)));
+            let strip = root.flex().flex_col().gap(gap).overflow_y_scroll();
             return roving::pick_keys(strip.refine_style(&style).children(tabs), handles, on_pick);
         }
         // The hairline stays put while the tabs scroll under it.
-        let gap = t.u(1.);
         let scroller = div().id((id.clone(), "scroll")).flex().flex_1().min_w_0().gap(gap);
         // A filled strip shares its width and never scrolls, however narrow.
         let scroller = match fill {

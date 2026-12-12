@@ -3,7 +3,7 @@ use tweak_ui::{
     Role, Text, tokens,
     widgets::{
         Press, Size, Variant, badge, button, button_with_icon, capped, capped_with, caption, cover, dot, hint, icon, icon_button, keycap,
-        keycap_button, pressable, readout, text, tile, toggle, toggle_look,
+        keycap_button, pressable, readout, ring, text, tile, toggle, toggle_look,
     },
 };
 
@@ -126,7 +126,8 @@ impl Render for Buttons {
                         [Role::Accent, Role::Info, Role::Warning].map(|role| tile(role, 36., cx).child(text(Text::Heading, "A", cx))),
                     ))
                     .child(row(cx).children([Role::Accent, Role::Success, Role::Danger].map(|role| dot(t.color.tone(role).ink, 8., cx))))
-                    .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about.", cx)),
+                    .child(row(cx).children([Role::Accent, Role::Info, Role::Mark].map(|role| ring(t.color.tone(role).ink, 8., cx))))
+                    .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about, a ring what a framed badge would say.", cx)),
             )
             .child(
                 section("COVERS AND READOUTS", cx)

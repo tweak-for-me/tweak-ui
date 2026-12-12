@@ -13,7 +13,7 @@ use crate::widgets::{
     button::caption,
     control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
-    menu::list::{ListBox, menu_row},
+    menu::list::{ListBox, menu_item},
     place::{Over, beside},
     surface::{self, overlay, pop},
 };
@@ -143,7 +143,7 @@ impl RenderOnce for ContextMenu {
             }
             let (pick, close) = (on_pick.clone(), close.clone());
             let tone = t.color.danger;
-            let row = control(menu_row(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
+            let row = control(menu_item(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
                 .when(danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
                 .child(caption(("cut", index), label, Control::Md, cx).min_w_0());
             let row = if disabled {

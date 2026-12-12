@@ -169,10 +169,10 @@ sends commands back, nothing else.
    each close the menu makes): a page that closes it itself, or answers Escape before it. A disabled `Dropdown` is
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
    a pointer and a stronger border under it); `capped_with(face, cap, variant, role, size, cx)` ends a control with such a cap (`capped` is it with a look-only one), and a press on the cap is its alone, never the face's: a `toggle` takes one the same way (`toggle_look(on)` gives the variant and role it draws); `grid(step, color)` fills a `relative` box with the stage's grid.
-   `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left), a tab ending
-   with a badge whose text assistive tech reads as the tab's description. `.compact()` is the dense strip (the tag's face); a strip
-   along the top wider than its box scrolls (wheel or touch; `fill` never does), brought to the picked tab when it first
-   shows and when the pick changes, the hairline staying put.
+   `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left). `.icons(paths)`
+   leads each label with its glyph; a badge at the end gives the tab its accessible description. `.compact()` uses the
+   tag's face. A rail tight on height closes up to the control height, then scrolls. A strip along the top wider than
+   its box scrolls (except `fill`), revealing the picked tab when it first shows and when the pick changes.
 3. Components: `#[derive(IntoElement)]` structs with `RenderOnce` once a control keeps state between frames under its
    id: a segmented pick and a list (their items' focus handles), a slider (its drag and the steps sent ahead of a
    frame), a select (its trigger's focus).
@@ -230,8 +230,9 @@ editor's own; `rows()` takes any styled element (`Row::any` the rest); `anchor` 
 Where a control can be drawn in more than one way, the way is a `Look` enum on its builder, chosen at the call and drawn apart from the
 behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and says which value a point is, `mod.rs` presses, drags and
 steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
-of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side) and `Segmented` (cells in a
-track: the accent's wash in a well, or filled in a hairline frame where the style picks solid); `segmented(..)` is a group with
+of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side), `Segmented` (cells in a
+track: the accent's wash in a well, or its solid fill in a hairline frame) and `Rows` (a dialog's choice: a row per option,
+its mark before its label and `.hints(..)` line, which is also its accessible description); `segmented(..)` is a group with
 the second (`.divided()` puts a hairline between the cells of a framed track; a well keeps its gaps). `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
 `Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
 the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the

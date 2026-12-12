@@ -30,6 +30,7 @@ impl Render for Branched {
         };
         let select = Dropdown::new(|_| div().id("trigger").w(px(200.)).h(px(30.)), "Action", ["A", "B", "C"], 0, on_event)
             .branch(1, ["x", "y", "z"], None)
+            .list_style(|list| list.pr(px(24.)).track_scroll(&gpui_kit::ScrollHandle::new()))
             .open(self.open.get());
         navigable(div().size_full()).track_focus(&self.root).child(select)
     }
@@ -59,15 +60,13 @@ impl Run {
         Self { cx, window, open, events, inset }
     }
 
-    /// The middle of row `at` of the list: under the 30 px trigger and a 4 px gap, inside the list's inset.
+    /// The trigger gap is twice the list inset.
     fn row(&self, at: usize) -> (f32, f32) {
-        (100., 34. + self.inset + 32. * at as f32 + 16.)
+        (100., 30. + 3. * self.inset + 32. * at as f32 + 16.)
     }
 
-    /// The middle of item `at` of the list beside row 1: from its right edge and 2 px, inside the list's inset, as high as
-    /// the row.
     fn item(&self, at: usize) -> (f32, f32) {
-        (200. - self.inset + 2. + self.inset + 60., 34. + self.inset + 32. + self.inset + 32. * at as f32 + 16.)
+        (270., self.row(1).1 + 32. * at as f32)
     }
 
     fn hover(&mut self, (x, y): (f32, f32)) {
@@ -91,9 +90,19 @@ impl Run {
 fn hovering_the_branch_opens_its_list_and_a_press_in_it_picks_the_item() {
     let mut run = Run::new();
     run.hover(run.row(1));
+    run.hover((211., run.row(1).1));
     run.click(run.item(2));
     assert_eq!(run.events(), ["PickIn(1, 2)"], "the press in the list beside is not one outside the menu");
     assert!(!run.open.get());
+}
+
+#[test]
+fn a_branch_clears_the_parent_even_with_extra_padding() {
+    let mut run = Run::new();
+    run.hover(run.row(1));
+    // 8 px window margin, 200 px parent, then the gap.
+    run.click((211., run.row(1).1));
+    assert_eq!(run.events(), ["Open(false)"]);
 }
 
 #[test]

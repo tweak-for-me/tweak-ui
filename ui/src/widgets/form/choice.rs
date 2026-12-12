@@ -22,17 +22,15 @@ pub fn swatch(id: impl Into<ElementId>, name: impl Into<SharedString>, color: im
 
 /// An option's box: `lit` is its fill and ink, else its ink is `rest`.
 pub(super) fn cell(text: impl Into<SharedString>, lit: Option<(Hsla, Hsla)>, rest: Hsla, t: &Tokens) -> Div {
-    styled(div(), Text::Tag, t)
-        .flex()
-        .justify_center()
-        .items_center()
+    cell_box(styled(div(), Text::Tag, t), lit.map(|(fill, _)| fill), t)
         .px(t.u(3.))
-        .rounded(t.radius(Radius::Sm))
-        .map(|cell| match lit {
-            Some((fill, ink)) => cell.bg(fill).text_color(ink),
-            None => cell.text_color(rest),
-        })
+        .text_color(lit.map_or(rest, |(_, ink)| ink))
         .child(text.into())
+}
+
+/// The box around an option, whatever it shows: centered, in `fill` while lit.
+pub(super) fn cell_box(base: Div, fill: Option<Hsla>, t: &Tokens) -> Div {
+    base.flex().justify_center().items_center().rounded(t.radius(Radius::Sm)).when_some(fill, |cell, fill| cell.bg(fill))
 }
 
 /// A track's height and its cells' least width at `size`; `None` is the compact track.

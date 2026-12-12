@@ -5,12 +5,13 @@ use crate::stories::{page, section, setter, view};
 
 struct Segments {
     mode: usize,
+    seen: usize,
     size: usize,
     limit: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Segments { mode: 0, size: 1, limit: 1 })
+    view(cx, |_| Segments { mode: 0, seen: 0, size: 1, limit: 1 })
 }
 
 impl Render for Segments {
@@ -37,6 +38,14 @@ impl Render for Segments {
                             .size(Size::Md),
                     )
                     .child(hint("`.size(..)`: as tall as a control of that size; without it, the compact track.", cx)),
+            )
+            .child(
+                section("GLYPHS", cx)
+                    .child(
+                        segmented("seen", "Shown", ["Shown", "Hidden"], self.seen, setter(cx, |this: &mut Self, at| this.seen = at))
+                            .icons(["icons/eye.svg", "icons/eye-off.svg"]),
+                    )
+                    .child(hint("`.icons(..)`: a glyph per cell; the label stays its name and shows as its tip.", cx)),
             )
             .child(
                 section("DIVIDED", cx)

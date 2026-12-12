@@ -118,7 +118,16 @@ pub fn readout(key: impl Into<SharedString>, value: impl Into<SharedString>, rol
 
 /// A mark of `color`, `side` px across, before what it marks: round as the style's full radius.
 pub fn dot(color: impl Into<Hsla>, side: f32, cx: &App) -> Div {
-    div().flex_none().size(px(side)).rounded(tokens(cx).radius(Radius::Full)).bg(color.into())
+    mark(side, cx).bg(color.into())
+}
+
+/// A `dot` drawn as its outline: what a framed badge says, where only a dot fits.
+pub fn ring(color: impl Into<Hsla>, side: f32, cx: &App) -> Div {
+    mark(side, cx).border_1().border_color(color.into())
+}
+
+fn mark(side: f32, cx: &App) -> Div {
+    div().flex_none().size(px(side)).rounded(tokens(cx).radius(Radius::Full))
 }
 
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the

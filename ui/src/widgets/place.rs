@@ -70,6 +70,10 @@ pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Callback>) -> impl Fn(Boun
 pub(crate) struct Over(Rc<[Cell<Bounds<Pixels>>; 2]>);
 
 impl Over {
+    pub(crate) fn bounds(&self) -> Bounds<Pixels> {
+        self.0[0].get()
+    }
+
     /// `popup` in a box that notes where it is drawn.
     pub(crate) fn mark(&self, popup: impl IntoElement) -> Div {
         self.note(0, popup)

@@ -30,6 +30,7 @@ impl Render for Pages {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rail = tabs("rail", "Settings", SECTIONS, self.rail, setter(cx, |this: &mut Self, at| this.rail = at))
             .vertical()
+            .icons(["icons/palette.svg", "icons/globe.svg", "icons/refresh-cw.svg", "icons/info.svg"])
             .w(px(200.))
             .badge(2, "1 update", badge("1", Role::Accent));
         page(cx)

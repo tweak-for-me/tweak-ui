@@ -57,14 +57,14 @@ pub use form::{
 };
 pub use grip::{Span, grip};
 pub use menu::{
-    ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, list_option, list_row, long_list, menu_control,
-    menu_head, menu_meta, menu_row, select,
+    ContextMenu, Dropdown, Item, ListBox, LongList, MenuEvent, context_menu, drives, flush_row, list_option, list_row, long_list,
+    menu_control, menu_head, menu_meta, menu_row, select,
 };
 pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, pop, pop_toward, rows, rule, well};
-pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, styled, text, tile, title};
+pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, ring, styled, text, tile, title};
 pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, ToastLook, Toasts, note, toast};

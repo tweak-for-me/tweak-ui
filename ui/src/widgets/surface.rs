@@ -21,7 +21,7 @@ pub enum Edge {
 
 const PANEL: Radius = Radius::Xl;
 /// A face's border.
-const EDGE: Pixels = px(1.);
+pub(super) const EDGE: Pixels = px(1.);
 
 /// A card or panel on the stage.
 pub fn panel(cx: &App) -> Div {
