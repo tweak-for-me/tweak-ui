@@ -48,12 +48,13 @@ pub(crate) fn seen(id: &ElementId, window: &mut Window, cx: &mut App) -> Entity<
 }
 
 /// The trigger's prepaint: notes where it is, and repaints the first time, for a popup that is already open to find it.
-/// `away` is given while the popup is open, and closes it once the trigger is scrolled out of sight, as a popup left over
-/// it would still take clicks.
+/// `away` is given while the popup is open: it repaints as the trigger moves (a scroll), for the popup to follow, and
+/// closes it once the trigger is scrolled out of sight, as a popup left over it would still take clicks.
 pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Callback>) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
     let seen = seen.clone();
     move |bounds, window, cx| {
-        if seen.update(cx, |seen, _| seen.0.replace(bounds).is_none()) {
+        let before = seen.update(cx, |seen, _| seen.0.replace(bounds));
+        if before.is_none() || (away.is_some() && before != Some(bounds)) {
             // Not in a draw: a notify there would not repaint.
             let seen = seen.clone();
             window.defer(cx, move |_, cx| seen.update(cx, |_, cx| cx.notify()));
@@ -102,5 +103,51 @@ impl Over {
                 close(window, cx);
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{AppContext, Context, Render, Styled};
+
+    use super::*;
+    use crate::testing::{app, draw, window_of};
+
+    /// A trigger `x` px in, its popup open or not.
+    struct Trigger {
+        seen: Entity<Seen>,
+        x: Rc<Cell<f32>>,
+        open: bool,
+    }
+
+    impl Render for Trigger {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let away = self.open.then(|| Rc::new(|_: &mut Window, _: &mut App| {}) as Callback);
+            div().child(div().ml(px(self.x.get())).size(px(20.)).on_prepaint(watch(&self.seen, away)))
+        }
+    }
+
+    /// How many repaints `watch` asked for: drawn, then moved and drawn again.
+    fn repaints(open: bool) -> usize {
+        let mut cx = app();
+        let (seen, x, asked) = (cx.new(|_| Seen::default()), Rc::new(Cell::new(0.)), Rc::new(Cell::new(0)));
+        let counted = asked.clone();
+        cx.update(|cx| cx.observe(&seen, move |_, _| counted.set(counted.get() + 1)).detach());
+        let window = window_of(&mut cx, {
+            let (seen, x) = (seen.clone(), x.clone());
+            move |_| Trigger { seen, x, open }
+        });
+        draw(&mut cx, window);
+        x.set(30.);
+        cx.update_window(window, |_, window, _| window.refresh()).unwrap();
+        draw(&mut cx, window);
+        cx.run_until_parked();
+        asked.get()
+    }
+
+    #[test]
+    fn an_open_popups_trigger_that_moves_asks_for_a_frame_and_a_closed_ones_only_the_first() {
+        assert_eq!(repaints(true), 2);
+        assert_eq!(repaints(false), 1);
     }
 }
