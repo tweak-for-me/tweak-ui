@@ -61,7 +61,7 @@ pub use scheduler::RunnableMeta;
 use schemars::JsonSchema;
 use seahash::SeaHasher;
 use serde::{Deserialize, Serialize};
-use smallvec::SmallVec;
+use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::hash::{Hash, Hasher};
@@ -3512,7 +3512,8 @@ pub(crate) fn decode_static_image_from_decoder(
         pixel.swap(0, 2);
     }
 
-    Ok(SmallVec::from_elem(Frame::new(data), 1))
+    // Fork: moved in, as `from_elem` clones the decoded frame.
+    Ok(smallvec![Frame::new(data)])
 }
 
 fn decode_animated_frames<'a>(
