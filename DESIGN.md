@@ -165,7 +165,7 @@ sends commands back, nothing else.
    `.on_act`'s `(option, action)`, never a pick. `.footer(at)` makes the options from `at` commands under a rule,
    never the current one. `Dropdown::icon(at, path)` and `Item::icon(path)` put a passive glyph before a row's label,
    leaving checks and actions at the end. `context_menu(name, area, items, on_pick)` opens a menu of `Item`s
-   (`danger`, `disabled`, a `rule` above) at a right press on `area`: a
+   (`danger`, `disabled`, a `rule` above, `checked(on)`: a checkbox item, its check at the end) at a right press on `area`: a
    `PopoverState` placed at the point (flipped and shifted), the first command focused, a backdrop over the area for
    a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first. `.open(open,
    on_open)` lets the caller keep whether it is open, as a `Dropdown`'s does (`on_open(true)` at the press, `(false)` at
@@ -412,6 +412,11 @@ and shifted into the window when it does not fit. A side is a preference, never 
 - The host: `TipLayer`, made once per window and drawn once at its root; a tip with no layer does nothing. A press or a
   scroll on the trigger hides the tip, a trigger no longer drawn or moved takes its tip with it, a delayed show for a
   trigger that has gone shows nothing.
+
+`pinned(trigger, Option<Tip>)` shows a tip for as long as its owner gives one, not by hover and with no layer: what a
+control says in a state of its own (the keys that end a capture). The same face, centered on the tip's side through
+`place::beside`, flipped and shifted to fit, following the trigger as it moves. A `Clipped` (a keycap inside a button)
+takes one as `.pinned(Option<Tip>)`.
 
 A text cut with an ellipsis tells its whole in a tip, only while it is cut: `clipped(id, role, content)` (a `Styled`
 element, one line, `truncate`) holds its `StyledText`'s `TextLayout` and the tip asks it when the pointer enters:

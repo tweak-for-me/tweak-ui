@@ -14,7 +14,8 @@ use gpui_kit::{
 
 use super::{
     Dropdown, Item, ListBox, Slider, callout, check_tile, clipped, collapsible, context_menu, dialog_card, field, keycap_button,
-    list_option, long_list, navigable, number_input, pager, popover, popover_at, progress, radio_group, rows, segmented, tabs, text_field,
+    list_option, long_list, navigable, number_input, pager, pinned, popover, popover_at, progress, radio_group, rows, segmented, tabs,
+    text_field, tip,
 };
 use crate::{
     Role, Text,
@@ -75,6 +76,7 @@ fn builders() -> Vec<(&'static str, Make)> {
         ("popover", Box::new(|hits, _, _| used(popover("H", div().id("h"), |_, _, _| div()), hits))),
         ("popover at", Box::new(|hits, _, _| used(popover_at("I", "i", Bounds::default(), |_, _, _| div()), hits))),
         ("context menu", Box::new(|hits, _, _| used(context_menu("J", div().id("j"), [Item::new("x")], |_, _, _| {}), hits))),
+        ("pinned tip", Box::new(|hits, _, _| used(pinned(div().id("pt"), Some(tip("x"))), hits))),
         (
             "list box",
             Box::new(|hits, _, cx| used(ListBox::new(div().id("k"), "K", None).rows([list_option("r", "R", false, cx).h(px(20.))]), hits)),

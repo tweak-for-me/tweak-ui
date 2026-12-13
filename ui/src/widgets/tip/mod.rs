@@ -4,6 +4,7 @@
 
 mod glide;
 mod layer;
+mod pinned;
 #[cfg(test)]
 mod tests;
 mod trigger;
@@ -11,11 +12,13 @@ mod trigger;
 use std::time::Duration;
 
 use gpui_kit::{
-    Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role as Aria, SharedString,
+    App, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role as Aria, SharedString, Stateful,
     StatefulInteractiveElement, Styled, TextLayout, Window, div, prelude::*, px,
 };
 
 pub use layer::TipLayer;
+pub(crate) use pinned::pin;
+pub use pinned::{Pinned, pinned};
 pub use trigger::{Tipped, tipped};
 
 use crate::{
@@ -83,19 +86,23 @@ impl Render for View {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         tests::SHOWN.with(|shown| shown.borrow_mut().push(self.text.clone()));
-        let t = tokens(cx);
         let (body, gap) = pop_beside(self.target, cx);
-        let body = body
-            .id("tip")
-            .role(Aria::Tooltip)
-            .aria_label(self.text.clone())
-            .px(t.u(2.5))
-            .py(t.u(1.5))
-            .max_w(px(240.))
-            .text_color(t.color.text_1)
-            .child(text(Text::Tag, self.text.clone(), cx));
+        let body = face(body, self.text.clone(), cx);
         // The gap the nose needs, on the placement's axis and on both of its sides: the overlay measures what it
         // places, and the side it lands on is not known here. A tip flips a gap sooner than it must.
         div().map(|wrap| if self.side.vertical() { wrap.py(gap) } else { wrap.px(gap) }).child(body)
     }
+}
+
+/// A tip's body in `pop`, saying `said`.
+fn face(pop: Div, said: SharedString, cx: &App) -> Stateful<Div> {
+    let t = tokens(cx);
+    pop.id("tip")
+        .role(Aria::Tooltip)
+        .aria_label(said.clone())
+        .px(t.u(2.5))
+        .py(t.u(1.5))
+        .max_w(px(240.))
+        .text_color(t.color.text_1)
+        .child(text(Text::Tag, said, cx))
 }

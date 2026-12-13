@@ -3,15 +3,17 @@ use std::time::Duration;
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Side, Size, Variant, WithTip, button, clipped, hint, keycap, tip},
+    widgets::{Press, Side, Size, Variant, WithTip, button, clipped, hint, keycap, pinned, tip},
 };
 
 use super::{page, row, section, view};
 
-struct Tooltips;
+struct Tooltips {
+    pinned: bool,
+}
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Tooltips)
+    view(cx, |_| Tooltips { pinned: true })
 }
 
 impl Render for Tooltips {
@@ -70,5 +72,16 @@ impl Render for Tooltips {
                         cx,
                     )),
             )
+            .child({
+                let label = if self.pinned { "Shown" } else { "Hidden" };
+                let face =
+                    button("pinned", label, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(|this, _, _, cx| {
+                        this.pinned = !this.pinned;
+                        cx.notify();
+                    }));
+                section("PINNED", cx)
+                    .child(row(cx).child(pinned(face, self.pinned.then(|| tip("Esc cancels · Del clears")))))
+                    .child(hint("Shown while its owner says, not by hover: centered on its side, flipped to fit. A press hides it.", cx))
+            })
     }
 }

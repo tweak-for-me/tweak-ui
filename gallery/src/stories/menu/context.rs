@@ -6,19 +6,24 @@ use tweak_ui::{
 
 use crate::stories::{page, section, setter, view};
 
-const COMMANDS: [&str; 4] = ["Rename", "Duplicate", "Share", "Delete"];
+const COMMANDS: [&str; 5] = ["Rename", "Duplicate", "Share", "Pinned", "Delete"];
+const PINNED: usize = 3;
 
 struct Menus {
     last: Option<usize>,
+    pinned: bool,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Menus { last: None })
+    view(cx, |_| Menus { last: None, pinned: true })
 }
 
 impl Render for Menus {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let on_pick = setter(cx, |this: &mut Self, at: usize| this.last = Some(at));
+        let on_pick = setter(cx, |this: &mut Self, at: usize| {
+            this.last = Some(at);
+            this.pinned ^= at == PINNED;
+        });
         let area = frame(cx).id("files").w(px(420.)).h(px(180.)).flex().items_center().justify_center().child(text(
             Text::Body,
             "Right-click anywhere here",
@@ -28,7 +33,8 @@ impl Render for Menus {
             Item::new(COMMANDS[0]).icon("icons/file-text.svg"),
             Item::new(COMMANDS[1]).icon("icons/copy.svg"),
             Item::new(COMMANDS[2]).icon("icons/external-link.svg").disabled(true),
-            Item::new(COMMANDS[3]).icon("icons/delete.svg").danger().rule(),
+            Item::new(COMMANDS[PINNED]).checked(self.pinned).rule(),
+            Item::new(COMMANDS[4]).icon("icons/delete.svg").danger().rule(),
         ];
         let said = match self.last {
             Some(at) => format!("Picked: {}", COMMANDS[at]),
@@ -39,7 +45,7 @@ impl Render for Menus {
                 .child(context_menu("File", area, items, on_pick))
                 .child(text(Text::Body, said, cx))
                 .child(hint(
-                    "The first command has the focus; the arrows, Enter and Escape work, so does a press outside. Near the window's edge it opens to the other side of the point.",
+                    "The first command has the focus; the arrows, Enter and Escape work, so does a press outside. Near the window's edge it opens to the other side of the point. Pinned is checked: a pick turns it on or off.",
                     cx,
                 )),
         )

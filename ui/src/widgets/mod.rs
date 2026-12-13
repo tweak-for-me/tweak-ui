@@ -67,5 +67,5 @@ pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{Edge, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, pop, pop_toward, rows, rule, well};
 pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, ring, styled, text, tile, title};
-pub use tip::{Tip, TipLayer, Tipped, WithTip, tip, tipped};
+pub use tip::{Pinned, Tip, TipLayer, Tipped, WithTip, pinned, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, ToastLook, Toasts, note, toast};

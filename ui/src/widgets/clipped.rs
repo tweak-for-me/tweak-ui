@@ -11,7 +11,7 @@ use crate::{
         control::ring,
         forward::{bare, element},
         text::styled,
-        tip::{WithTip, tip},
+        tip::{Tip, WithTip, pin, tip},
     },
 };
 
@@ -23,21 +23,31 @@ pub struct Clipped {
     role: Text,
     content: SharedString,
     root: Stateful<Div>,
+    pinned: Option<Tip>,
 }
 
 pub fn clipped(id: impl Into<ElementId>, role: Text, content: impl Into<SharedString>) -> Clipped {
-    Clipped { root: div().id(id), role, content: content.into() }
+    Clipped { root: div().id(id), role, content: content.into(), pinned: None }
+}
+
+impl Clipped {
+    /// `tip` beside it while given, as `pinned`'s: a cap inside a button says what ends its capture.
+    pub fn pinned(mut self, tip: Option<Tip>) -> Self {
+        self.pinned = tip;
+        self
+    }
 }
 
 element!(Clipped, root, stateful);
 
 impl RenderOnce for Clipped {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { role, content, root } = self;
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { role, content, root, pinned } = self;
         let (root, style) = bare(root);
         let text = StyledText::new(content.clone());
         let layout = text.layout().clone();
-        styled(root, role, tokens(cx)).truncate().refine_style(&style).child(text).tip(tip(content).if_cut(layout))
+        let root = styled(root, role, tokens(cx)).truncate().refine_style(&style).child(text);
+        pin(root, pinned, window, cx).tip(tip(content).if_cut(layout))
     }
 }
 

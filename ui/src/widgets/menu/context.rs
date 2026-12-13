@@ -13,7 +13,7 @@ use crate::widgets::{
     button::caption,
     control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
-    menu::list::{ListBox, menu_icon, menu_item},
+    menu::list::{CHECK, ListBox, check, menu_icon, menu_item},
     place::{Over, beside},
     surface::{self, overlay, pop},
 };
@@ -26,11 +26,18 @@ pub struct Item {
     danger: bool,
     disabled: bool,
     rule: bool,
+    on: Option<bool>,
 }
 
 impl Item {
     pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { label: label.into(), icon: None, danger: false, disabled: false, rule: false }
+        Self { label: label.into(), icon: None, danger: false, disabled: false, rule: false, on: None }
+    }
+
+    /// Turns something on or off: a check at its end while `on`, read as a checkbox.
+    pub fn checked(mut self, on: bool) -> Self {
+        self.on = Some(on);
+        self
     }
 
     pub fn icon(mut self, path: &'static str) -> Self {
@@ -151,16 +158,20 @@ impl RenderOnce for ContextMenu {
         )
         .menu()
         .in_pop(first);
-        for (index, Item { label, icon, danger, disabled, rule }) in items.into_iter().enumerate() {
+        for (index, Item { label, icon, danger, disabled, rule, on }) in items.into_iter().enumerate() {
             if rule {
                 menu = menu.child(surface::rule(cx));
             }
             let (pick, close) = (on_pick.clone(), close.clone());
             let tone = t.color.danger;
-            let row = control(menu_item(("item", index), false, cx), Aria::MenuItem, label.clone(), cx)
+            let role = if on.is_some() { Aria::MenuItemCheckBox } else { Aria::MenuItem };
+            let row = control(menu_item(("item", index), on == Some(true), cx), role, label.clone(), cx)
+                .when_some(on, |row, on| row.aria_toggled(on.into()))
                 .when(danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
                 .when_some(icon, |row, path| row.child(menu_icon(path, danger, cx)))
-                .child(caption(("cut", index), label, Control::Md, cx).min_w_0());
+                .child(caption(("cut", index), label, Control::Md, cx).min_w_0().flex_1())
+                .when(on == Some(true), |row| row.child(check(cx)))
+                .when(on == Some(false), |row| row.child(div().w(px(CHECK)).flex_none()));
             let row = if disabled {
                 row.unavailable()
             } else {
