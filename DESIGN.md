@@ -154,7 +154,8 @@ sends commands back, nothing else.
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children (a field that
    drives such a list is `drives_grouped`, told where the headings are, so it scrolls to the row); `.menu()` makes
-   it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
+   it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), or opens at a
+   right press's point as a context menu does (`.at`, a page's own menu again over its empty space), opens scrolled to
    its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the
    user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of
    its own beside it (a chevron on the row; the pointer over it, or Right, opens it; Left or Escape closes it, another
@@ -264,7 +265,7 @@ Right walk its controls, wrapping, with Tab walking them too; `separator` betwee
 a pin's: arrows over its content at its sides, `n / count` at its foot, Left, Right, Home and End while the focus is inside, the keys bound in `PAGER_CONTEXT` by `bind_keys`;
 it draws no page and keeps none: `at` is the one shown, `on_page` hears the one asked for and the pages go round; the arrows' names are `Words::previous` and `next`, their
 glyphs `.glyphs(..)`, `.label(..)` names the page in the counter, and nothing is drawn over one page; a press on an arrow goes no further). Feedback: `progress`
-(a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (a tone, a title and a text; it can fold). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
+(a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (a tone, a title and a text, which wraps whole unless `.lines(n)` cuts it; it can fold). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
 `.trailing(..)` controls beside it that a press on never folds; `.level(n)` a sub-header of a deeper group, a fold with no body of its own (the chevron first, 34 px, sunken on the root so a list rounds it, the start in by `indent(n)`, its name, count and aside the caller's; without a fold no button, the chevron's room kept), `.inline(n)` the fold line that opens a hidden group of rows (no fill, 36 px, meta text); for a flat list in `rows()`, where groups and children are sibling rows; `guides(levels, cx)` the lines a nested row shows before its index, one `indent(1)` slot per level with no gap between, and `indent(level, cx)` the one rule for a level's width (unit x 5); the callout is built on it), `grip` (a side panel's
 trailing edge, dragged to size it: gpui-base's `resize_handle` owns the band, its cursor and the drag, the kit draws an

@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::{
-    dropdown::{BRANCH, Branch, Held, Item, LIST, MenuEvent, SHIFT, close_branch, open_branch},
+    dropdown::{Held, MenuEvent, close_branch, open_branch},
     list::{CHECK, ListBox, check, menu_icon, menu_item, menu_meta},
 };
 use crate::widgets::{
@@ -29,6 +29,27 @@ use crate::{Text, tokens};
 pub(super) type Act = (&'static str, SharedString);
 /// Answers an action: its option, then which of its actions.
 pub(super) type OnAct = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
+
+/// An option that opens a list of its own beside it.
+pub(super) struct Branch {
+    pub(super) at: usize,
+    pub(super) items: Vec<Item>,
+    pub(super) current: Option<usize>,
+}
+
+/// A branch's item; a switch's (`Dropdown::branch_checked`) says whether it is on and has a meta.
+pub(super) struct Item {
+    pub(super) label: SharedString,
+    pub(super) on: Option<bool>,
+    pub(super) meta: Option<SharedString>,
+}
+
+/// Item ids of a branch are `at << SHIFT | item`.
+pub(super) const SHIFT: usize = 16;
+/// The most an open list shows before it scrolls.
+pub(super) const LIST: Pixels = px(300.);
+/// A branch's list, at least.
+pub(super) const BRANCH: Pixels = px(180.);
 
 /// The group a row's actions light with.
 const OPTION: &str = "dropdown-option";

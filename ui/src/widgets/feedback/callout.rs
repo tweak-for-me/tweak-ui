@@ -23,6 +23,8 @@ pub struct Callout {
     role: Role,
     title: SharedString,
     description: Option<SharedString>,
+    /// The description's most lines, `None` for all of it.
+    lines: Option<usize>,
     glyph: Option<&'static str>,
     fold: Option<(ElementId, bool, Handler<bool>)>,
     action: Option<AnyElement>,
@@ -30,12 +32,18 @@ pub struct Callout {
 }
 
 pub fn callout(role: Role, title: impl Into<SharedString>) -> Callout {
-    Callout { role, title: title.into(), description: None, glyph: None, fold: None, action: None, root: div() }
+    Callout { role, title: title.into(), description: None, lines: None, glyph: None, fold: None, action: None, root: div() }
 }
 
 impl Callout {
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// At most `lines` lines of the description, the rest cut with an ellipsis; it wraps whole by default.
+    pub fn lines(mut self, lines: usize) -> Self {
+        self.lines = Some(lines);
         self
     }
 
@@ -62,7 +70,7 @@ element!(Callout, root);
 
 impl RenderOnce for Callout {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { role, title, description, glyph, fold, action, root } = self;
+        let Self { role, title, description, lines, glyph, fold, action, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let tone = t.color.tone(role);
@@ -75,7 +83,8 @@ impl RenderOnce for Callout {
             .child(text(Text::Label, title.clone(), cx).min_w_0().truncate().text_color(tone.ink));
         let note = description.map(|description| {
             let indent = if glyph.is_some() { px(GLYPH) + t.u(2.5) } else { px(0.) };
-            text(Text::Hint, description, cx).min_w_0().truncate().pl(indent).text_color(t.color.text_2)
+            let note = text(Text::Hint, description, cx).min_w_0().pl(indent).text_color(t.color.text_2);
+            note.when_some(lines, |note, lines| note.line_clamp(lines).text_ellipsis())
         });
         // A folded note keeps no action for what it hides.
         let action = action.filter(|_| fold.as_ref().is_none_or(|(_, open, _)| *open));

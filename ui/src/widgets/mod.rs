@@ -40,7 +40,7 @@ pub(crate) type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
 pub(crate) type Handler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 
 pub(crate) use anchor::sync as sync_anchor;
-pub use anchor::{Anchor, Anchored, Target, anchor, anchor_if, target};
+pub use anchor::{Anchor, Anchored, Spotted, Target, anchor, anchor_if, spot, target};
 pub use badge::{Badge, badge};
 pub use button::{
     Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, pressable_on_media, toggle,

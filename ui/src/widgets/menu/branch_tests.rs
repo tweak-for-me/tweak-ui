@@ -6,7 +6,9 @@ use std::{
     rc::Rc,
 };
 
-use gpui_kit::{AnyWindowHandle, App, Context, FocusHandle, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyWindowHandle, App, Context, FocusHandle, IntoElement, Pixels, Point, Render, TestAppContext, Window, div, point, prelude::*, px,
+};
 use tweak_theme::{Knobs, Motion};
 
 use super::{Dropdown, MenuEvent};
@@ -14,17 +16,18 @@ use crate::testing::{app, click, draw, hover, press, set_knobs, window_of};
 use crate::{tokens, widgets::navigable};
 
 /// A menu that starts open: A, a branch B with x, y, z, and C; and what it was asked. `switches`: B's items are switches
-/// and a pick in them keeps the menu open.
+/// and a pick in them keeps the menu open; `at`: where it opens in place of under its trigger.
 struct Branched {
     root: FocusHandle,
     open: Rc<Cell<bool>>,
     events: Rc<RefCell<Vec<String>>>,
     switches: bool,
+    at: Rc<Cell<Option<Point<Pixels>>>>,
 }
 
 impl Render for Branched {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (open, events, this, switches) = (self.open.clone(), self.events.clone(), cx.weak_entity(), self.switches);
+        let (open, events, this, switches, at) = (self.open.clone(), self.events.clone(), cx.weak_entity(), self.switches, self.at.get());
         let on_event = move |event, _: &mut Window, cx: &mut App| {
             events.borrow_mut().push(format!("{event:?}"));
             open.set(matches!(event, MenuEvent::Open(true)) || switches && matches!(event, MenuEvent::PickIn(..)));
@@ -36,7 +39,7 @@ impl Render for Branched {
             true => select.branch_checked(1, ["x", "y", "z"].map(|item| (item.into(), item != "y", Some("3".into())))),
             false => select.branch(1, ["x", "y", "z"], None),
         };
-        let select = select.list_style(|list| list.pr(px(24.)).track_scroll(&gpui_kit::ScrollHandle::new())).open(self.open.get());
+        let select = select.list_style(|list| list.pr(px(24.)).track_scroll(&gpui_kit::ScrollHandle::new())).open(self.open.get()).at(at);
         navigable(div().size_full()).track_focus(&self.root).child(select)
     }
 }
@@ -46,27 +49,28 @@ struct Run {
     window: AnyWindowHandle,
     open: Rc<Cell<bool>>,
     events: Rc<RefCell<Vec<String>>>,
+    at: Rc<Cell<Option<Point<Pixels>>>>,
     /// The inset of a list's rows.
     inset: f32,
 }
 
 impl Run {
     fn new() -> Self {
-        Self::with(false)
+        Self::with(false, None)
     }
 
-    fn with(switches: bool) -> Self {
+    fn with(switches: bool, at: Option<Point<Pixels>>) -> Self {
         let mut cx = app();
         cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
-        let (open, events) = (Rc::new(Cell::new(true)), Rc::new(RefCell::new(Vec::new())));
+        let (open, events, at) = (Rc::new(Cell::new(true)), Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(at)));
         let window = window_of(&mut cx, {
-            let (open, events) = (open.clone(), events.clone());
-            move |root| Branched { root, open, events, switches }
+            let (open, events, at) = (open.clone(), events.clone(), at.clone());
+            move |root| Branched { root, open, events, switches, at }
         });
         draw(&mut cx, window);
         draw(&mut cx, window);
         let inset = cx.update(|cx| f32::from(tokens(cx).u(1.)));
-        Self { cx, window, open, events, inset }
+        Self { cx, window, open, events, at, inset }
     }
 
     /// The trigger gap is twice the list inset.
@@ -106,8 +110,32 @@ fn hovering_the_branch_opens_its_list_and_a_press_in_it_picks_the_item() {
 }
 
 #[test]
+fn a_list_at_a_point_opens_there_with_its_branch_beside_it() {
+    let mut run = Run::with(false, Some(point(px(300.), px(200.))));
+    let row = |at: usize| (400., 200. + run.inset + 32. * at as f32 + 16.);
+    let (branch, under_trigger) = (row(1), run.row(1));
+    run.hover(branch);
+    run.hover((511., branch.1));
+    run.click((570., branch.1));
+    assert_eq!(run.events(), ["PickIn(1, 0)"], "its rows are at the point");
+    let mut run = Run::with(false, Some(point(px(300.), px(200.))));
+    run.click(under_trigger);
+    assert_eq!(run.events(), ["Open(false)"], "under the trigger is outside it");
+}
+
+#[test]
+fn another_point_opens_the_list_anew_with_its_branch_closed() {
+    let mut run = Run::with(false, Some(point(px(300.), px(200.))));
+    run.press("down right");
+    run.at.set(Some(point(px(300.), px(320.))));
+    run.cx.update_window(run.window, |_, window, _| window.refresh()).unwrap();
+    run.press("enter");
+    assert_eq!(run.events(), ["Pick(0)"], "the focus is on its current option, not in the branch");
+}
+
+#[test]
 fn a_branch_of_switches_kept_open_takes_the_next_pick() {
-    let mut run = Run::with(true);
+    let mut run = Run::with(true, None);
     run.hover(run.row(1));
     run.hover((211., run.row(1).1));
     run.click(run.item(1));
@@ -118,7 +146,7 @@ fn a_branch_of_switches_kept_open_takes_the_next_pick() {
 
 #[test]
 fn a_switch_picked_by_the_keys_keeps_the_focus_for_the_next() {
-    let mut run = Run::with(true);
+    let mut run = Run::with(true, None);
     run.press("down right enter down enter");
     assert_eq!(run.events(), ["PickIn(1, 0)", "PickIn(1, 1)"]);
     run.press("escape escape");

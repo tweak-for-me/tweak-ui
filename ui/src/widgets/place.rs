@@ -5,7 +5,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    App, Bounds, Deferred, Div, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, Stateful, Window,
+    App, Bounds, Deferred, Div, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Size, Stateful, Window,
     base::{Align, ElementExt, Positioner},
     div, px,
 };
@@ -25,6 +25,11 @@ const AIR: Pixels = px(2.);
 /// `content` over the page, `gap` off `target`.
 pub(crate) fn beside(target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, content: impl IntoElement) -> Deferred {
     overlay(Positioner::side(target).placement(side.placement()).align(align).offset(gap).margin(MARGIN).occlude().child(content))
+}
+
+/// `content` over the page from `point` on, as a menu opens at a right press.
+pub(crate) fn at_point(point: Point<Pixels>, content: impl IntoElement) -> Deferred {
+    beside(Bounds { origin: point, size: Size::default() }, Side::Bottom, Align::Start, px(0.), content)
 }
 
 /// A `pop_toward` for a popup beside `target`, and the gap to leave.

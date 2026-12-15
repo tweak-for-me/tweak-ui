@@ -1,20 +1,17 @@
 use std::{mem, rc::Rc};
 
 use gpui_kit::{
-    App, Bounds, Div, Entity, Focusable, MouseButton, Pixels, Point, Role as Aria, SharedString, Size, Stateful, Window,
-    base::{Align, PopoverState},
-    div,
-    prelude::*,
-    px,
+    App, Div, Entity, Focusable, MouseButton, Pixels, Point, Role as Aria, SharedString, Stateful, Window, base::PopoverState, div,
+    prelude::*, px,
 };
 
 use crate::widgets::{
-    Callback, Handler, Side, Size as Control,
+    Callback, Handler, Size as Control,
     button::caption,
     control::{Dismiss, FocusNext, FocusPrev, KEY_CONTEXT, Press, control, id_of},
     forward::element,
     menu::list::{CHECK, ListBox, check, menu_icon, menu_item},
-    place::{Over, beside},
+    place::{Over, at_point},
     surface::{self, overlay, pop},
 };
 use crate::{motion::present, tokens};
@@ -184,7 +181,6 @@ impl RenderOnce for ContextMenu {
         }
 
         let over = Over::default();
-        let point = Bounds { origin: *at.read(cx), size: Size::default() };
         let (dismiss, next, prev) = (close.clone(), close.clone(), close.clone());
         // A press on the area, outside the menu, closes it and goes no further, as a native menu's does.
         let backdrop = div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, {
@@ -200,6 +196,6 @@ impl RenderOnce for ContextMenu {
             .on_action(move |_: &FocusNext, window, cx| next(window, cx))
             .on_action(move |_: &FocusPrev, window, cx| prev(window, cx))
             .when(open, |area| area.child(overlay(backdrop)))
-            .child(beside(point, Side::Bottom, Align::Start, px(0.), over.mark(menu)))
+            .child(at_point(*at.read(cx), over.mark(menu)))
     }
 }

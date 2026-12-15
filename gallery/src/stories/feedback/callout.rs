@@ -21,6 +21,7 @@ impl Render for Callouts {
         page(cx)
             .child(section("TONES", cx).children(ROLES.map(|role| wide(callout(role, format!("{role:?}")).description(TEXT)))))
             .child(section("TITLE ONLY", cx).child(wide(callout(Role::Info, "A newer build is out"))))
+            .child(section("LINES", cx).child(callout(Role::Info, "Wraps unless cut").description(TEXT).lines(1).w(px(300.))))
             .child(
                 section("GLYPH", cx)
                     .child(wide(callout(Role::Warning, "A newer build is out").description(TEXT).glyph("icons/circle-alert.svg"))),

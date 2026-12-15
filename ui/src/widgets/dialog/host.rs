@@ -112,6 +112,11 @@ impl DialogHandle {
         self.host.upgrade().is_some_and(|host| host.read(cx).stack.iter().any(|entry| entry.id == self.id && entry.open))
     }
 
+    /// Whether it is the open dialog on top: the one the keys are for.
+    pub fn is_top(&self, cx: &App) -> bool {
+        self.host.upgrade().is_some_and(|host| host.read(cx).is_top(self.id))
+    }
+
     /// Closing a closed dialog does nothing.
     pub fn close(&self, window: &mut Window, cx: &mut App) {
         if let Some(host) = self.host.upgrade() {
@@ -212,6 +217,10 @@ impl Host {
         self.stack.iter().rposition(|entry| entry.open)
     }
 
+    fn is_top(&self, id: u64) -> bool {
+        self.top().is_some_and(|at| self.stack[at].id == id)
+    }
+
     fn open(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         debug_assert_eq!(window.window_handle().window_id(), self.window, "a window's Dialogs is opened from that window");
         if self.top().is_none() {
@@ -227,7 +236,7 @@ impl Host {
 
     fn close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         debug_assert_eq!(window.window_handle().window_id(), self.window, "a window's Dialogs is closed from that window");
-        let was_top = self.top().is_some_and(|at| self.stack[at].id == id);
+        let was_top = self.is_top(id);
         let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == id && entry.open) else { return };
         entry.open = false;
         let closed = entry.dialog.closed.clone();

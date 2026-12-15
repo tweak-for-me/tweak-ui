@@ -5,17 +5,16 @@ use gpui_kit::{
     base::{Align, ElementExt, StyledExt},
     component::input::{MoveDown, MoveUp},
     prelude::*,
-    px,
 };
 
-use super::opened::{Act, Acts, OnAct, Opened, pop_list, scrolled};
+use super::opened::{Act, Acts, Branch, Item, OnAct, Opened, pop_list, scrolled};
 use crate::widgets::{
     Callback, Handler, Side,
     anchor::{Anchor, anchor_if, pressing},
     control::{Dismiss, Focus, FocusNext, FocusPrev, Press, id_of, ring, step},
     forward::element,
     menu::list::{ListBox, menu_head},
-    place::{Over, beside, seen, watch},
+    place::{Over, at_point, beside, seen, watch},
     roving,
     surface::rule,
 };
@@ -31,33 +30,12 @@ pub enum MenuEvent {
     PickIn(usize, usize),
 }
 
-/// An option that opens a list of its own beside it.
-pub(super) struct Branch {
-    pub(super) at: usize,
-    pub(super) items: Vec<Item>,
-    pub(super) current: Option<usize>,
-}
-
-/// A branch's item; a switch's (`Dropdown::branch_checked`) says whether it is on and has a meta.
-pub(super) struct Item {
-    pub(super) label: SharedString,
-    pub(super) on: Option<bool>,
-    pub(super) meta: Option<SharedString>,
-}
-
 /// A group's head before option `at`, a rule above it unless it comes first.
 struct Head {
     at: usize,
     text: SharedString,
     meta: Option<SharedString>,
 }
-
-/// Item ids of a branch are `at << SHIFT | item`.
-pub(super) const SHIFT: usize = 16;
-/// The most an open list shows before it scrolls.
-pub(super) const LIST: Pixels = px(300.);
-/// A branch's list, at least.
-pub(super) const BRANCH: Pixels = px(180.);
 
 type ListStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
@@ -74,6 +52,7 @@ pub struct Dropdown {
     disabled: bool,
     width: Option<Pixels>,
     align: Align,
+    at: Option<Point<Pixels>>,
     anchor: Option<Anchor>,
     editable: Option<FocusHandle>,
     branches: Vec<Branch>,
@@ -110,6 +89,7 @@ impl Dropdown {
             disabled: false,
             width: None,
             align: Align::Start,
+            at: None,
             anchor: None,
             editable: None,
             branches: Vec::new(),
@@ -226,6 +206,13 @@ impl Dropdown {
         self
     }
 
+    /// Opens the list at `point` (a right press's) as a context menu does, in place of beside the trigger; the trigger
+    /// still owns it and gets the focus back.
+    pub fn at(mut self, point: Option<Point<Pixels>>) -> Self {
+        self.at = point;
+        self
+    }
+
     /// Shows its value but takes no input; no tab stop. Dimmed, as any unavailable control is.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -262,6 +249,8 @@ element!(Dropdown, root, stateful);
 pub(super) struct Held {
     trigger: FocusHandle,
     open: bool,
+    /// Where it opened (`Dropdown::at`): another point while open is another right press, which opens it anew.
+    at: Option<Point<Pixels>>,
     pub(super) enter: bool,
     scroll: ScrollHandle,
     over: Over,
@@ -307,7 +296,7 @@ impl RenderOnce for Dropdown {
 
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let Self { root, name, options, current, open, disabled, width, align, anchor, editable, on_event, .. } = self;
+        let Self { root, name, options, current, open, disabled, width, align, at, anchor, editable, on_event, .. } = self;
         let Self { list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, .. } = self;
         let value = options.get(current).filter(|_| current < footer).cloned().unwrap_or_default();
         let mut trigger = ring(root, false, cx).aria_value(value);
@@ -319,6 +308,7 @@ impl Dropdown {
         let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held {
             trigger: cx.focus_handle().tab_stop(true),
             open: false,
+            at: None,
             enter: false,
             scroll: ScrollHandle::new(),
             over: Over::default(),
@@ -334,10 +324,11 @@ impl Dropdown {
         let drawn = seen(&id, window, cx);
         let target = drawn.read(cx).bounds().filter(|_| open);
         let (own, was_open, enter, scroll, switched) = held.update(cx, |held, _| {
-            let was = held.open;
+            let moved = mem::replace(&mut held.at, at) != at && held.open;
+            let was = held.open && !moved;
             let enter = if target.is_some() { mem::take(&mut held.enter) } else { false };
             let switched = if open { None } else { held.switched.take() };
-            if !open {
+            if !open || moved {
                 (held.enter, held.branch, held.branch_enter) = (false, None, false);
             }
             held.open = target.is_some();
@@ -480,13 +471,18 @@ impl Dropdown {
                 cx.stop_propagation();
             })
         });
+        let list = over.mark(list);
+        let list = match at {
+            Some(point) => at_point(point, list),
+            None => beside(target, Side::Bottom, align, crate::tokens(cx).u(2.), list),
+        };
         // On the trigger, not the list: a right press focuses the trigger and leaves the list open.
         trigger
             .on_action(move |_: &Dismiss, window, cx| dismiss(window, cx))
             .on_action(move |_: &FocusNext, window, cx| next(window, cx))
             .on_action(move |_: &FocusPrev, window, cx| prev(window, cx))
             .on_prepaint(watch(&drawn, Some(hide)))
-            .child(beside(target, Side::Bottom, align, crate::tokens(cx).u(2.), over.mark(list)))
+            .child(list)
     }
 }
 
