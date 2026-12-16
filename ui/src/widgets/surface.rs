@@ -138,10 +138,16 @@ pub fn pop(cx: &App) -> Div {
     face(&t.material.pop).rounded(t.radius(Radius::Lg))
 }
 
+const RULE_INSET: f32 = 1.;
+
+pub(super) fn rule_height(cx: &App) -> Pixels {
+    DIVIDER + tokens(cx).u(RULE_INSET) * 2.
+}
+
 /// A line across a `pop`, between a menu's sections.
 pub fn rule(cx: &App) -> Div {
     let t = tokens(cx);
-    div().h(px(1.)).flex_none().my(t.u(1.)).bg(t.color.stroke_1)
+    div().h(DIVIDER).flex_none().my(t.u(RULE_INSET)).bg(t.color.stroke_1)
 }
 
 /// A `pop` with no nose whatever the theme, and the gap to leave: for a popup too small for one.

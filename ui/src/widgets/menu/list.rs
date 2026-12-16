@@ -22,6 +22,7 @@ use crate::{
 /// A menu row's height and its check column's width.
 pub(crate) const MENU_ROW: Pixels = px(32.);
 pub(super) const CHECK: f32 = 14.;
+pub(super) const HEAD: Pixels = px(28.);
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
 /// the arrows, Home and End move the focus, Enter and Space activate. A row is `control(.., ListBoxOption, ..)` with
@@ -68,10 +69,7 @@ impl ListBox {
             let keys = batch.iter().map(|(_, key)| key.clone());
             let handles = std::rc::Rc::new(roving::stops(id, keys, stop, window, cx));
             move |slot: usize, at, window: &mut Window, cx: &mut App| {
-                let keys = handles.clone();
-                make(at, window, cx).track_focus(&handles[slot]).aria_selected(Some(at) == current).on_key_down(move |event, window, cx| {
-                    move_focus(&keys, &event.keystroke.key, window, cx);
-                })
+                windowed_row(make(at, window, cx), handles.clone(), slot, Some(at) == current)
             }
         });
         list.child(rows)
@@ -157,6 +155,17 @@ impl RenderOnce for ListBox {
         });
         list.children(children).on_key_down(move |event, window, cx| move_focus(&handles, &event.keystroke.key, window, cx))
     }
+}
+
+pub(super) fn windowed_row(
+    row: Stateful<Div>,
+    handles: std::rc::Rc<Vec<gpui_kit::FocusHandle>>,
+    slot: usize,
+    selected: bool,
+) -> Stateful<Div> {
+    row.track_focus(&handles[slot]).aria_selected(selected).on_key_down(move |event, window, cx| {
+        move_focus(&handles, &event.keystroke.key, window, cx);
+    })
 }
 
 fn move_focus(handles: &[gpui_kit::FocusHandle], key: &str, window: &mut Window, cx: &mut App) {
@@ -284,7 +293,7 @@ pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: 
         .flex()
         .flex_none()
         .items_center()
-        .h(px(28.))
+        .h(HEAD)
         .px(t.u(2.5))
         .gap(t.u(2.))
         .text_color(t.color.text_3)

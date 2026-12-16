@@ -30,6 +30,7 @@ const FILE_ACTIONS: [&str; 2] = ["Show", "Remove"];
 struct Selects {
     /// Each select's current option, and whether its list is open.
     state: [(usize, bool); SELECTS],
+    choices: std::rc::Rc<[gpui_kit::SharedString]>,
     folder: Entity<InputState>,
     folder_open: bool,
     branch_open: bool,
@@ -43,6 +44,7 @@ struct Selects {
 pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |cx| Selects {
         state: [(0, false); SELECTS],
+        choices: (1..=2000).map(|i| format!("Option {i}").into()).collect(),
         folder: cx.new(|cx| InputState::new(window, cx).default_value(FOLDERS[0])),
         folder_open: false,
         branch_open: false,
@@ -61,7 +63,13 @@ impl Selects {
         });
         let (current, open) = self.state[which];
         let id = ("dropdown", which);
-        Dropdown::new(move |label| select(id, label, cx).w(px(width)), "Surface", OPTIONS, current, on_event).open(open)
+        let face = move |label| select(id, label, cx).w(px(width));
+        if which == 0 {
+            return Dropdown::windowed(face, "Options", self.choices.clone(), current, px(width), on_event)
+                .details(|i, _| (format!("#{i}").into(), Vec::new()))
+                .open(open);
+        }
+        Dropdown::new(face, "Surface", OPTIONS, current, on_event).open(open)
     }
 
     /// An option that opens a list of its own beside it.

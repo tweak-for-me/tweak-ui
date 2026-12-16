@@ -285,6 +285,6 @@ pub(super) fn pop_list(id: impl Into<ElementId>, min_w: Pixels, scroll: &ScrollH
 }
 
 /// `list` with its scrollbar.
-pub(super) fn scrolled(list: ListBox, scroll: &ScrollHandle) -> Div {
+pub(super) fn scrolled(list: impl IntoElement, scroll: &ScrollHandle) -> Div {
     div().relative().child(list).vertical_scrollbar(scroll)
 }
