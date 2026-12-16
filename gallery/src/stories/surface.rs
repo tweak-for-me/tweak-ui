@@ -60,6 +60,13 @@ impl Render for Surfaces {
                         ),
                 ),
             )
+            .child(section("UNIFORM ROWS", cx).child(rows().w(px(360.)).uniform(
+                "sample",
+                12,
+                px(40.),
+                |at, _| at.into(),
+                |at, _, cx| div().px(tokens(cx).u(3.)).flex().items_center().child(text(Text::Body, format!("Row {}", at + 1), cx)),
+            )))
             .child(
                 section("NESTED ROWS", cx)
                     .child(div().w(px(320.)).child(rows().rows(

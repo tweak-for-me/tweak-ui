@@ -1,3 +1,5 @@
+mod uniform;
+
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
     AnyElement, App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, canvas, deferred, div, prelude::*, px,
@@ -22,6 +24,7 @@ pub enum Edge {
 const PANEL: Radius = Radius::Xl;
 /// A face's border.
 pub(super) const EDGE: Pixels = px(1.);
+const DIVIDER: Pixels = px(1.);
 
 /// A card or panel on the stage.
 pub fn panel(cx: &App) -> Div {
@@ -48,7 +51,9 @@ struct Place {
 
 /// A row of `Rows`: any styled element (a `Div`, a kit builder) takes its hairline and corners itself; anything else
 /// (an `AnyElement`) goes through `Row::any`, in a box that takes them.
-pub struct Row(Box<dyn FnOnce(Place) -> AnyElement>);
+pub struct Row(Box<PlaceRow>);
+
+type PlaceRow = dyn FnOnce(Place, &mut Window) -> AnyElement;
 
 impl Row {
     /// `element`, which has no style to lay a hairline on, in a box that has.
@@ -59,12 +64,12 @@ impl Row {
 
 impl<E: Styled + IntoElement + 'static> From<E> for Row {
     fn from(row: E) -> Self {
-        Self(Box::new(move |place| place_row(row, &place).into_any_element()))
+        Self(Box::new(move |place, _| place_row(row, &place).into_any_element()))
     }
 }
 
 fn place_row<E: Styled + FluentBuilder>(row: E, Place { at, last, inside, hairline }: &Place) -> E {
-    row.when(*at > 0, |row| row.border_t_1().border_color(*hairline))
+    row.when(*at > 0, |row| row.border_t(DIVIDER).border_color(*hairline))
         .when(*at == 0, |row| row.rounded_t(*inside))
         .when(at == last, |row| row.rounded_b(*inside))
 }
@@ -94,7 +99,7 @@ impl Rows {
 element!(Rows, root);
 
 impl RenderOnce for Rows {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = tokens(cx);
         // GPUI clamps a corner to half a box's shorter side: past it a row's wash shows by a px or two at the corners.
         let (inside, base) = match self.flush {
@@ -108,7 +113,7 @@ impl RenderOnce for Rows {
             .flex()
             .flex_col()
             .refine_style(&style)
-            .children(self.rows.into_iter().enumerate().map(|(at, Row(place))| place(Place { at, last, inside, hairline })))
+            .children(self.rows.into_iter().enumerate().map(|(at, Row(place))| place(Place { at, last, inside, hairline }, window)))
     }
 }
 
