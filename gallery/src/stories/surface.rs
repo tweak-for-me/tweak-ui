@@ -1,15 +1,15 @@
-use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, Window, div, prelude::*, px};
+use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
 use tweak_ui::{
     Text, tokens,
-    widgets::{Edge, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, pop, rows, text, well},
+    widgets::{Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, pop, rows, text, well},
 };
 
 use super::{page, row, section, view};
 
-struct Surfaces;
+struct Surfaces(ScrollHandle);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Surfaces)
+    view(cx, |_| Surfaces(ScrollHandle::new()))
 }
 
 /// A box of `width` x `height` with a caption.
@@ -67,6 +67,28 @@ impl Render for Surfaces {
                 |at, _| at.into(),
                 |at, _, cx| div().px(tokens(cx).u(3.)).flex().items_center().child(text(Text::Body, format!("Row {}", at + 1), cx)),
             )))
+            .child(section("MEASURED ROWS", cx).child(
+                div().w(px(360.)).h(px(200.)).id("preview").overflow_y_scroll().track_scroll(&self.0).child(rows().measured(
+                    "notes",
+                    MeasuredRows {
+                        scroll: self.0.clone(),
+                        count: 2000,
+                        revision: 0,
+                        estimate: px(44.),
+                        tabs: Default::default(),
+                        retain: vec![],
+                    },
+                    |i, _| i.into(),
+                    |i, _, cx| {
+                        let note = if i % 3 == 0 {
+                            "This longer entry wraps to the available width without cutting off its last line."
+                        } else {
+                            "Short entry"
+                        };
+                        div().p(tokens(cx).u(3.)).child(text(Text::Body, format!("{}. {note}", i + 1), cx)).into()
+                    },
+                )),
+            ))
             .child(
                 section("NESTED ROWS", cx)
                     .child(div().w(px(320.)).child(rows().rows(

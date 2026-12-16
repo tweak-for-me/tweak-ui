@@ -1,4 +1,7 @@
+mod measured;
 mod uniform;
+
+pub use measured::MeasuredRows;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::{

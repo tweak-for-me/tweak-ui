@@ -20,69 +20,58 @@ impl Stops {
     }
 }
 
-/// `prepare` sees the logical indices and keys of the whole mounted batch before any row takes focus.
-pub(super) fn run<E, Make>(
+pub(super) struct Frame<'a> {
+    pub bounds: Bounds<Pixels>,
+    pub focus: Option<usize>,
+    pub key: &'a Key,
+    stops: &'a mut Vec<Stops>,
+    rows: Vec<(ElementId, AnyElement)>,
+}
+
+impl Frame<'_> {
+    pub fn mount(
+        &mut self,
+        at: usize,
+        key: ElementId,
+        window: &mut Window,
+        draw: impl FnOnce(&mut Window) -> (AnyElement, Option<FocusHandle>),
+    ) {
+        let ((row, focused), mut handles) = window.capture_focus(|window| window.with_id(key.clone(), draw));
+        // Cached views replay dispatch focus without registering their handles again.
+        if let Some(focused) = focused
+            && !handles.contains(&focused)
+        {
+            handles.push(focused);
+        }
+        self.stops.push(Stops { at, key: key.clone(), handles });
+        self.rows.push((key, row));
+    }
+}
+
+pub(super) fn frame(
     id: ElementId,
     count: usize,
-    current: Option<usize>,
-    offset: impl Fn(usize) -> Pixels + 'static,
+    height: Pixels,
     key: impl Fn(usize, &App) -> ElementId + 'static,
-    prepare: impl FnOnce(&[(usize, ElementId)], &mut Window, &mut App) -> Make + 'static,
-) -> AnyElement
-where
-    Make: FnMut(usize, usize, &mut Window, &mut App) -> E + 'static,
-    E: Styled + IntoElement + 'static,
-{
-    let height = offset(count);
+    prepaint: impl FnOnce(&mut Frame, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let run = id.clone();
-    let prepaint = move |bounds: Bounds<Pixels>, stops: &mut Vec<Stops>, window: &mut Window, cx: &mut App| {
-        let clip = bounds.intersect(&window.content_mask().bounds);
-        let focus = stops.iter().find(|row| row.handles.iter().any(|handle| handle.is_focused(window)));
-        let focus = focus.and_then(|row| row.locate(count, &key, cx));
-        stops.clear();
-        let mut indexes = Vec::with_capacity(stops.capacity());
-        if !clip.is_empty() {
-            let edge = |i| window.pixel_snap(offset(i));
-            let start = lower_bound(count, |i| edge(i + 1) > clip.top() - bounds.top());
-            let end = lower_bound(count, |i| edge(i) >= clip.bottom() - bounds.top());
-            indexes.extend(start.saturating_sub(1)..(end + 1).min(count));
-        }
-        // Tab, Home and End enter from either end. Arrows need the focused row's logical neighbors.
-        indexes.extend([0, count - 1]);
-        for i in [focus, current].into_iter().flatten() {
-            indexes.extend(i.saturating_sub(1)..(i + 2).min(count));
-        }
-        indexes.sort_unstable();
-        indexes.dedup();
-        let batch: Vec<_> = indexes.into_iter().map(|i| (i, key(i, cx))).collect();
-        let mut make = prepare(&batch, window, cx);
-        let mut rows = Vec::with_capacity(batch.len());
-        for (slot, (i, key)) in batch.into_iter().enumerate() {
-            // Rounding heights independently would leave gaps between fractional edges.
-            let top = window.pixel_snap(offset(i));
-            let size = size(bounds.size.width, window.pixel_snap(offset(i + 1)) - top);
-            let (row, handles) = window.capture_focus(|window| {
-                window.with_id(key.clone(), |window| {
-                    let mut row = make(slot, i, window, cx).w(size.width).h(size.height).into_any_element();
-                    row.prepaint_as_root(point(bounds.left(), bounds.top() + top), size.into(), window, cx);
-                    row
-                })
-            });
-            stops.push(Stops { at: i, key: key.clone(), handles });
-            rows.push((key, row));
-        }
-        rows
-    };
     canvas(
         move |bounds, window, cx| {
             window.with_global_id(run, |global, window| {
                 window.with_element_state(global, |previous: Option<Vec<Stops>>, window| {
                     let mut stops = previous.unwrap_or_default();
-                    (prepaint(bounds, &mut stops, window, cx), stops)
+                    let focus = stops.iter().find(|row| row.handles.iter().any(|handle| handle.is_focused(window)));
+                    let focus = focus.and_then(|row| row.locate(count, &key, cx));
+                    stops.clear();
+                    let rows = Vec::with_capacity(stops.capacity());
+                    let mut frame = Frame { bounds, focus, key: &key, stops: &mut stops, rows };
+                    prepaint(&mut frame, window, cx);
+                    (frame.rows, stops)
                 })
             })
         },
-        move |_, rows: Vec<(ElementId, AnyElement)>, window, cx| {
+        move |_, rows, window, cx| {
             window.with_id(id, |window| {
                 for (key, mut row) in rows {
                     window.with_id(key, |window| row.paint(window, cx));
@@ -96,7 +85,52 @@ where
     .into_any_element()
 }
 
-fn lower_bound(mut end: usize, is_after: impl Fn(usize) -> bool) -> usize {
+/// `prepare` sees the logical indices and keys of the whole mounted batch before any row takes focus.
+pub(super) fn run<E, Make>(
+    id: ElementId,
+    count: usize,
+    current: Option<usize>,
+    offset: impl Fn(usize) -> Pixels + 'static,
+    key: impl Fn(usize, &App) -> ElementId + 'static,
+    prepare: impl FnOnce(&[(usize, ElementId)], &mut Window, &mut App) -> Make + 'static,
+) -> AnyElement
+where
+    Make: FnMut(usize, usize, &mut Window, &mut App) -> E + 'static,
+    E: Styled + IntoElement + 'static,
+{
+    frame(id, count, offset(count), key, move |frame, window, cx| {
+        let bounds = frame.bounds;
+        let clip = bounds.intersect(&window.content_mask().bounds);
+        let mut indexes = Vec::with_capacity(frame.rows.capacity());
+        if !clip.is_empty() {
+            let edge = |i| window.pixel_snap(offset(i));
+            let start = lower_bound(count, |i| edge(i + 1) > clip.top() - bounds.top());
+            let end = lower_bound(count, |i| edge(i) >= clip.bottom() - bounds.top());
+            indexes.extend(start.saturating_sub(1)..(end + 1).min(count));
+        }
+        // Tab, Home and End enter from either end. Arrows need the focused row's logical neighbors.
+        indexes.extend([0, count - 1]);
+        for i in [frame.focus, current].into_iter().flatten() {
+            indexes.extend(i.saturating_sub(1)..(i + 2).min(count));
+        }
+        indexes.sort_unstable();
+        indexes.dedup();
+        let batch: Vec<_> = indexes.into_iter().map(|i| (i, (frame.key)(i, cx))).collect();
+        let mut make = prepare(&batch, window, cx);
+        for (slot, (i, key)) in batch.into_iter().enumerate() {
+            // Rounding heights independently would leave gaps between fractional edges.
+            let top = window.pixel_snap(offset(i));
+            let size = size(bounds.size.width, window.pixel_snap(offset(i + 1)) - top);
+            frame.mount(i, key, window, |window| {
+                let mut row = make(slot, i, window, cx).w(size.width).h(size.height).into_any_element();
+                let focus = row.prepaint_as_root(point(bounds.left(), bounds.top() + top), size.into(), window, cx);
+                (row, focus)
+            });
+        }
+    })
+}
+
+pub(super) fn lower_bound(mut end: usize, is_after: impl Fn(usize) -> bool) -> usize {
     let mut start = 0;
     while start < end {
         let mid = start + (end - start) / 2;
