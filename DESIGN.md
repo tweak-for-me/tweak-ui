@@ -156,7 +156,9 @@ sends commands back, nothing else.
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children (a field that
    drives such a list is `drives_grouped`, told where the headings are, so it scrolls to the row); `.menu()` makes
-   it a menu of commands. A `Dropdown`'s list lines up with its trigger's start or end (`.align`), or opens at a
+   it a menu of commands. `ListBox::windowed` uses the page's scroll for one run of options of known heights.
+   It shares viewport layout with `Rows::uniform`, keeping the current tab stop and focused neighbors by key.
+   A `Dropdown`'s list lines up with its trigger's start or end (`.align`), or opens at a
    right press's point as a context menu does (`.at`, a page's own menu again over its empty space), opens scrolled to
    its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the
    user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of

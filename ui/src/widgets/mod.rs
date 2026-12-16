@@ -30,6 +30,7 @@ mod tests;
 mod text;
 mod tip;
 mod toast;
+mod viewport;
 
 use std::rc::Rc;
 

@@ -46,6 +46,37 @@ enum Entry {
 }
 
 impl ListBox {
+    /// One continuous list inside a scrolling page. `offset(0)` is zero and `offset(count)` its total height.
+    /// Supply constant-time offsets and stable keys. The parent scrolls to the focused option.
+    pub fn windowed(
+        mut list: Stateful<Div>,
+        name: impl Into<SharedString>,
+        current: Option<usize>,
+        count: usize,
+        offset: impl Fn(usize) -> Pixels + 'static,
+        key: impl Fn(usize, &App) -> ElementId + 'static,
+        mut make: impl FnMut(usize, &mut Window, &mut App) -> Stateful<Div> + 'static,
+    ) -> Stateful<Div> {
+        let id = id_of(&mut list);
+        let list = list.role(Aria::ListBox).aria_label(name);
+        if count == 0 {
+            return list;
+        }
+        let rest = current.unwrap_or(0).min(count - 1);
+        let rows = crate::widgets::viewport::run(id.clone(), count, Some(rest), offset, key, move |batch, window, cx| {
+            let stop = batch.iter().position(|(at, _)| *at == rest);
+            let keys = batch.iter().map(|(_, key)| key.clone());
+            let handles = std::rc::Rc::new(roving::stops(id, keys, stop, window, cx));
+            move |slot: usize, at, window: &mut Window, cx: &mut App| {
+                let keys = handles.clone();
+                make(at, window, cx).track_focus(&handles[slot]).aria_selected(Some(at) == current).on_key_down(move |event, window, cx| {
+                    move_focus(&keys, &event.keystroke.key, window, cx);
+                })
+            }
+        });
+        list.child(rows)
+    }
+
     pub fn new(list: Stateful<Div>, name: impl Into<SharedString>, current: Option<usize>) -> Self {
         let root = list.role(Aria::ListBox).aria_label(name);
         Self { root, current, entries: Vec::new(), pop: None, driven: false, anchor: None, role: Aria::ListBox }
@@ -124,12 +155,14 @@ impl RenderOnce for ListBox {
             }
             Entry::Other(other) => other,
         });
-        list.children(children).on_key_down(move |event, window, cx| {
-            if let Some(to) = roving::moved(&handles, &event.keystroke.key, window) {
-                handles[to].focus(window, cx);
-                cx.stop_propagation();
-            }
-        })
+        list.children(children).on_key_down(move |event, window, cx| move_focus(&handles, &event.keystroke.key, window, cx))
+    }
+}
+
+fn move_focus(handles: &[gpui_kit::FocusHandle], key: &str, window: &mut Window, cx: &mut App) {
+    if let Some(to) = roving::moved(handles, key, window) {
+        handles[to].focus(window, cx);
+        cx.stop_propagation();
     }
 }
 
@@ -263,6 +296,9 @@ pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: 
 pub fn list_option(id: impl Into<ElementId>, name: impl Into<SharedString>, selected: bool, cx: &App) -> Stateful<Div> {
     control(list_row(id, selected, cx), Aria::ListBoxOption, name, cx)
 }
+
+#[cfg(test)]
+mod windowed;
 
 #[cfg(test)]
 mod tests {

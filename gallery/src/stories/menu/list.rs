@@ -121,8 +121,26 @@ impl Render for Lists {
         };
         let lines = long_list(div().id("lines").h(px(180.)), "Lines", LINES, Some(self.line), &self.lines, make)
             .on_pick(setter(cx, |this: &mut Self, at: usize| this.line = at));
+        let picked = self.pick;
+        let pick = std::rc::Rc::new(setter(cx, |this: &mut Self, at| this.pick = at));
+        let embedded = ListBox::windowed(
+            div().id("embedded"),
+            "Documents on the page",
+            Some(picked),
+            DOCUMENTS.len(),
+            |at| px((at * 32 + at / 2 * 12) as f32),
+            |at, _| DOCUMENTS[at].into(),
+            move |at, _, cx| {
+                let pick = pick.clone();
+                list_option("document", DOCUMENTS[at], at == picked, cx)
+                    .px(tokens(cx).u(2.5))
+                    .child(text(Text::Body, DOCUMENTS[at], cx))
+                    .on_activate(move |_, window, cx| pick(at, window, cx))
+            },
+        );
         page(cx)
             .child(section("LIST BOX", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(list)))
+            .child(section("WINDOWED IN THE PAGE", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(embedded)))
             .child(section("A MENU OF COMMANDS", cx).child(panel(cx).w(px(260.)).p(t.u(2.)).child(menu)).child(hint(
                 match self.ran {
                     Some(command) => format!("Ran {command}."),
