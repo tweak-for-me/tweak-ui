@@ -73,6 +73,8 @@ pub struct ContextMenu {
     items: Vec<Item>,
     on_pick: Handler<usize>,
     kept: Option<(bool, Handler<bool>)>,
+    /// The popup it is made in (`Over::enclosing`).
+    within: Option<Over>,
 }
 
 /// A menu named `name`, over `area`: an element with an id, which is the menu's key.
@@ -82,7 +84,8 @@ pub fn context_menu(
     items: impl IntoIterator<Item = Item>,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> ContextMenu {
-    ContextMenu { name: name.into(), root: area, items: items.into_iter().collect(), on_pick: Rc::new(on_pick), kept: None }
+    let items = items.into_iter().collect();
+    ContextMenu { name: name.into(), root: area, items, on_pick: Rc::new(on_pick), kept: None, within: Over::enclosing() }
 }
 
 impl ContextMenu {
@@ -99,7 +102,7 @@ element!(ContextMenu, root, stateful);
 
 impl RenderOnce for ContextMenu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, root: mut area, items, on_pick, kept } = self;
+        let Self { name, root: mut area, items, on_pick, kept, within } = self;
         let id = id_of(&mut area);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         // Kept: the focus follows what the caller says, as a kept popover's does; a press it leaves closed moves none.
@@ -181,6 +184,7 @@ impl RenderOnce for ContextMenu {
         }
 
         let over = Over::default();
+        over.opened_from(within);
         let (dismiss, next, prev) = (close.clone(), close.clone(), close.clone());
         // A press on the area, outside the menu, closes it and goes no further, as a native menu's does.
         let backdrop = div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, {

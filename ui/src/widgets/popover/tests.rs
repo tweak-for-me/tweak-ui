@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, Bounds, Context, FocusHandle, IntoElement, KeyBinding, Pixels, Render, TestAppContext, Window, actions,
+    AnyWindowHandle, App, Bounds, Context, FocusHandle, IntoElement, KeyBinding, Pixels, Render, TestAppContext, Window, actions,
     base::ElementExt, div, prelude::*, px,
 };
 use tweak_theme::{Knobs, Motion};
@@ -16,8 +16,8 @@ use tweak_theme::{Knobs, Motion};
 use super::{popover, popover_at};
 use crate::{
     Role,
-    testing::{app, click, draw, press, set_knobs, window_of},
-    widgets::{Dropdown, MenuEvent, Press, Size, Variant, button, navigable},
+    testing::{app, click, draw, menu_row, press, right_click, set_knobs, window_of},
+    widgets::{Dropdown, Item as Command, MenuEvent, Press, Size, Variant, button, context_menu, navigable},
 };
 
 actions!(popover_tests, [Leave]);
@@ -425,4 +425,63 @@ fn its_escape_comes_before_one_an_app_binds_around_it() {
     assert!(drawn.content.get().is_none() && !left.get(), "the popover closes; the app's Escape waits");
     press(&mut cx, window, "escape");
     assert!(left.get(), "then it is the app's");
+}
+
+/// A popover whose content is an area with a context menu, where it was drawn and what the menu picked.
+struct Nested {
+    root: FocusHandle,
+    picked: Rc<Cell<Option<usize>>>,
+    content: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl Render for Nested {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (picked, content) = (self.picked.clone(), self.content.clone());
+        content.set(None);
+        let at = button("open", "Open", Variant::Outline, Role::Neutral, Size::Md, cx);
+        let keys = popover("Keys", at, move |_, _, _| KeyArea { picked, content });
+        navigable(div().size_full()).track_focus(&self.root).child(div().absolute().left(px(100.)).top(px(100.)).child(keys))
+    }
+}
+
+/// The area, its menu made as it renders: after the popover's content was built, at its layout.
+#[derive(IntoElement)]
+struct KeyArea {
+    picked: Rc<Cell<Option<usize>>>,
+    content: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl RenderOnce for KeyArea {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let Self { picked, content } = self;
+        let commands = [Command::new("Change"), Command::new("Unset")];
+        let menu = context_menu("Key", div().id("key").h(px(40.)), commands, move |at, _, _| picked.set(Some(at)));
+        div().w_full().child(menu).on_prepaint(move |bounds, _, _| content.set(Some(bounds)))
+    }
+}
+
+#[test]
+fn a_menu_opened_in_it_picks_past_its_edge_and_closes_first_on_escape() {
+    let mut cx = app();
+    cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+    let (picked, content) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
+    let window = window_of(&mut cx, {
+        let (picked, content) = (picked.clone(), content.clone());
+        move |root| Nested { root, picked, content }
+    });
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    press(&mut cx, window, "tab enter");
+    let drawn = content.get().expect("open");
+    let (x, y) = (f32::from(drawn.right()) - 4., f32::from(drawn.bottom()) - 4.);
+    right_click(&mut cx, window, x, y);
+    // Past the popover's right edge.
+    click(&mut cx, window, x + 120., menu_row(y, 1, false));
+    assert_eq!(picked.get(), Some(1), "the menu picked");
+    assert!(content.get().is_some(), "a press on its menu is not outside the popover");
+    right_click(&mut cx, window, x, y);
+    press(&mut cx, window, "escape");
+    assert!(content.get().is_some(), "Escape closed the menu");
+    press(&mut cx, window, "escape");
+    assert!(content.get().is_none(), "the next one the popover");
 }

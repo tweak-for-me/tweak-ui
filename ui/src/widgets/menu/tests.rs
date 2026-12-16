@@ -13,7 +13,7 @@ use gpui_kit::{
 use tweak_theme::{Knobs, Motion};
 
 use super::{Dropdown, Item, ListBox, MenuEvent, context_menu, drives, list_option, long_list};
-use crate::testing::{app, click, draw, press, right_click, set_knobs, window_of};
+use crate::testing::{app, click, draw, menu_row as row, press, right_click, set_knobs, window_of};
 use crate::{
     Text,
     widgets::{input, navigable},
@@ -90,11 +90,6 @@ impl Run {
         self.picked.borrow_mut().truncate(before);
         open
     }
-}
-
-/// A row's middle under a menu whose corner is at (x, y): its padding, rows of 32 px, and a rule's 1 px and 4 + 4 of margin.
-fn row(y: f32, at: usize, ruled: bool) -> f32 {
-    y + 4. + 32. * at as f32 + 16. + if ruled { 9. } else { 0. }
 }
 
 #[test]

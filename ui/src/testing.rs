@@ -77,6 +77,12 @@ pub fn release_at(cx: &mut TestAppContext, window: AnyWindowHandle, from: (f32, 
     pointer(cx, window, MouseButton::Left, from, to);
 }
 
+/// A context menu row's middle, the menu's corner at height `y`: its padding, rows of 32 px, and a rule's 1 px and 4 + 4
+/// of margin.
+pub fn menu_row(y: f32, at: usize, ruled: bool) -> f32 {
+    y + 4. + 32. * at as f32 + 16. + if ruled { 9. } else { 0. }
+}
+
 fn pointer(cx: &mut TestAppContext, window: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32), (to_x, to_y): (f32, f32)) {
     let (from, to, modifiers) = (point(px(x), px(y)), point(px(to_x), px(to_y)), Default::default());
     let events = [

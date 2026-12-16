@@ -2,10 +2,14 @@
 //! the window when it does not fit (gpui-base's `Positioner`). A popup is placed before its trigger is drawn again, so it
 //! goes by where the trigger was a frame ago: a trigger that moves is followed a frame late.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use gpui_kit::{
-    App, Bounds, Deferred, Div, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Size, Stateful, Window,
+    AnyElement, App, Bounds, Deferred, Div, Element, ElementId, Entity, GlobalElementId, InspectorElementId, InteractiveElement,
+    IntoElement, LayoutId, ParentElement, Pixels, Point, Size, Stateful, Window,
     base::{Align, ElementExt, Positioner},
     div, px,
 };
@@ -70,14 +74,51 @@ pub(crate) fn watch(seen: &Entity<Seen>, away: Option<Callback>) -> impl Fn(Boun
     }
 }
 
-/// Where a popup, and the one it opens beside itself, were drawn last, for a press on either not to be one outside its
-/// trigger, which holds them.
+thread_local! {
+    /// The popup whose content is being made (`Over::building`).
+    static BUILDING: RefCell<Option<Over>> = const { RefCell::new(None) };
+}
+
+/// Where a popup and the one it opens beside itself were drawn last, and the popups opened from its content, for a press
+/// on any of them not to be one outside its trigger, which holds them.
 #[derive(Clone, Default)]
-pub(crate) struct Over(Rc<[Cell<Bounds<Pixels>>; 2]>);
+pub(crate) struct Over(Rc<Marks>);
+
+#[derive(Default)]
+struct Marks {
+    own: [Cell<Bounds<Pixels>>; 2],
+    /// Drawn this frame: a popup's `Over` is made with each frame, or holds none.
+    nested: RefCell<Vec<Bounds<Pixels>>>,
+    /// The popup it was opened from: what is drawn here is part of that one too.
+    outer: RefCell<Option<Over>>,
+}
 
 impl Over {
+    /// Opened from `outer`'s content (`enclosing`), or from none.
+    pub(crate) fn opened_from(&self, outer: Option<Over>) {
+        *self.0.outer.borrow_mut() = outer;
+    }
+
+    /// `build` makes this popup's content: a popup made there is part of it (`enclosing`).
+    pub(crate) fn building<R>(&self, build: impl FnOnce() -> R) -> R {
+        let outer = BUILDING.with(|building| building.replace(Some(self.clone())));
+        let built = build();
+        BUILDING.with(|building| *building.borrow_mut() = outer);
+        built
+    }
+
+    /// The popup whose content is being made now, for a popup made in it to take its place there.
+    pub(crate) fn enclosing() -> Option<Over> {
+        BUILDING.with(|building| building.borrow().clone())
+    }
+
+    /// `child` as this popup's content: what a component in it makes as it renders, at its layout, is part of it too.
+    pub(crate) fn content(&self, child: impl IntoElement) -> Content {
+        Content { over: self.clone(), child: child.into_any_element() }
+    }
+
     pub(crate) fn bounds(&self) -> Bounds<Pixels> {
-        self.0[0].get()
+        self.0.own[0].get()
     }
 
     /// `popup` in a box that notes where it is drawn.
@@ -92,22 +133,91 @@ impl Over {
 
     /// The beside popup is gone: a press where it was is outside again.
     pub(crate) fn clear_beside(&self) {
-        self.0[1].set(Bounds::default());
+        self.0.own[1].set(Bounds::default());
     }
 
     fn note(&self, slot: usize, popup: impl IntoElement) -> Div {
-        let this = self.0.clone();
-        div().child(popup).on_prepaint(move |bounds, _, _| this[slot].set(bounds))
+        let this = self.clone();
+        div().child(popup).on_prepaint(move |bounds, _, _| {
+            this.0.own[slot].set(bounds);
+            if let Some(outer) = &*this.0.outer.borrow() {
+                outer.hold(bounds);
+            }
+        })
+    }
+
+    /// `bounds` were drawn from this popup's content: part of it, and of the one it was opened from.
+    fn hold(&self, bounds: Bounds<Pixels>) {
+        self.0.nested.borrow_mut().push(bounds);
+        if let Some(outer) = &*self.0.outer.borrow() {
+            outer.hold(bounds);
+        }
     }
 
     /// `trigger`, closing on a press that is on neither it nor a marked popup.
     pub(crate) fn outside(&self, trigger: Stateful<Div>, close: Callback) -> Stateful<Div> {
         let this = self.0.clone();
         trigger.on_mouse_down_out(move |event, window, cx| {
-            if !this.iter().any(|cell| cell.get().contains(&event.position)) {
+            let on = |bounds: &Bounds<Pixels>| bounds.contains(&event.position);
+            if !this.own.iter().any(|cell| on(&cell.get())) && !this.nested.borrow().iter().any(on) {
                 close(window, cx);
             }
         })
+    }
+}
+
+/// A popup's content (`Over::content`).
+pub(crate) struct Content {
+    over: Over,
+    child: AnyElement,
+}
+
+impl Element for Content {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let Self { over, child } = self;
+        (over.building(|| child.request_layout(window, cx)), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 

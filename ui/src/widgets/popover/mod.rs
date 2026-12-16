@@ -63,10 +63,12 @@ pub struct Popover {
     on_open_change: Option<OnOpenChange>,
     /// Where it is for, when it has no trigger.
     at: Option<Bounds<Pixels>>,
+    /// The popover it is made in (`Over::enclosing`).
+    within: Option<Over>,
 }
 
 /// A popover named `name`, over `trigger`: a control with an id, which is the popover's key. `content` is built each
-/// frame it is shown.
+/// frame it is shown; a menu, dropdown or popover made there is part of the popover, so a press on it is not outside.
 pub fn popover<E: IntoElement>(
     name: impl Into<SharedString>,
     trigger: Stateful<Div>,
@@ -105,6 +107,7 @@ impl Popover {
             open: None,
             on_open_change: None,
             at,
+            within: Over::enclosing(),
         }
     }
 
@@ -150,7 +153,7 @@ element!(Popover, root, stateful);
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, root: mut trigger, content, side, align, width, tight, open: owned, on_open_change, at } = self;
+        let Self { name, root: mut trigger, content, side, align, width, tight, open: owned, on_open_change, at, within } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         if let Some(open) = owned {
@@ -198,6 +201,9 @@ impl RenderOnce for Popover {
         };
         let Some(target) = target.filter(|_| shown.should_render()) else { return trigger };
 
+        let over = Over::default();
+        over.opened_from(within);
+        let content = over.building(|| content(&handle, window, cx));
         let t = tokens(cx);
         let (pop, gap) = pop_beside(target, cx);
         let focus = state.read(cx).focus_handle(cx);
@@ -211,9 +217,8 @@ impl RenderOnce for Popover {
             .w(width)
             .p(t.u(if tight { 1. } else { 3. }))
             .opacity(shown.progress)
-            .child(content(&handle, window, cx));
+            .child(over.content(content));
         // The popover comes out of its trigger: it starts a little nearer it.
-        let over = Over::default();
         let popup = beside(target, side, align, gap - RISE * (1. - rise), over.mark(body));
         let dismiss = close.clone();
         over.outside(trigger, close).on_action(move |_: &Dismiss, window, cx| dismiss(window, cx)).child(popup)

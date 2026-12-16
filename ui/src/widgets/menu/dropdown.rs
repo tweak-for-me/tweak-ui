@@ -65,6 +65,8 @@ pub struct Dropdown {
     acts: Vec<(usize, Vec<Act>)>,
     on_act: Option<OnAct>,
     on_event: Handler<MenuEvent>,
+    /// The popup it is made in (`Over::enclosing`).
+    within: Option<Over>,
 }
 
 impl Dropdown {
@@ -102,6 +104,7 @@ impl Dropdown {
             acts: Vec::new(),
             on_act: None,
             on_event,
+            within: Over::enclosing(),
         }
     }
 
@@ -297,7 +300,7 @@ impl RenderOnce for Dropdown {
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let Self { root, name, options, current, open, disabled, width, align, at, anchor, editable, on_event, .. } = self;
-        let Self { list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, .. } = self;
+        let Self { list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, within, .. } = self;
         let value = options.get(current).filter(|_| current < footer).cloned().unwrap_or_default();
         let mut trigger = ring(root, false, cx).aria_value(value);
         if disabled {
@@ -372,6 +375,7 @@ impl Dropdown {
         };
         // The list's bounds of the last frame: a press on an option is not outside, so its click can land.
         let over = held.read(cx).over.clone();
+        over.opened_from(within);
         let trigger = over.outside(trigger, hide.clone());
         // An option out of range or a footer's is none: the list opens on its first.
         let chosen = (current < options.len().min(footer)).then_some(current);
