@@ -7,7 +7,7 @@ use crate::{
 };
 use anyhow::Result;
 
-use futures::Future;
+use futures::{Future, TryFutureExt};
 use gpui_util::ResultExt;
 use image::{ImageError, ImageFormat};
 use scheduler::Instant;
@@ -31,7 +31,30 @@ pub const LOADING_DELAY: Duration = Duration::from_millis(200);
 ///
 /// Note: that this is only for Resources, like URLs or file paths.
 /// Custom loaders, or external images will not use this asset loader
-pub type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
+pub type ImgResourceLoader = ImageLogger;
+
+/// Fork: `img`'s loader, logging as `AssetLogger` does, but a picture the server lacks (404) at debug: a fallback is the
+/// usual answer to it.
+pub enum ImageLogger {}
+
+impl Asset for ImageLogger {
+    type Source = Resource;
+    type Output = <ImageAssetLoader as Asset>::Output;
+
+    fn load(
+        source: Self::Source,
+        cx: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        ImageAssetLoader::load(source, cx).inspect_err(|e| match e {
+            ImageCacheError::BadStatus { status, .. }
+                if *status == http_client::StatusCode::NOT_FOUND =>
+            {
+                log::debug!("Failed to load asset: {e:?}")
+            }
+            e => log::error!("Failed to load asset: {e:?}"),
+        })
+    }
+}
 
 /// A source of image content.
 #[derive(Clone)]
