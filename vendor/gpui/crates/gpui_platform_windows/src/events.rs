@@ -45,13 +45,26 @@ pub(crate) struct DrawCoordinator {
     /// nest GPUI draws. Nested draws are wasted work whose output is
     /// immediately redrawn, so we defer them instead.
     drawing: Cell<bool>,
+    /// Fork: GPUI drew some window and has not presented it yet. A frame request GPUI gets
+    /// while its own draw is on the stack is skipped, so a `draw_window` seeing this asks again.
+    unpresented: Cell<bool>,
 }
 
 impl DrawCoordinator {
     pub(crate) fn new() -> Self {
         Self {
             drawing: Cell::new(false),
+            unpresented: Cell::new(false),
         }
+    }
+
+    pub(crate) fn set_unpresented(&self, unpresented: bool) {
+        self.unpresented.set(unpresented);
+    }
+
+    /// Fork: whether a `draw_window` is running, so GPUI's own request for a frame is on its way.
+    pub(crate) fn is_drawing(&self) -> bool {
+        self.drawing.get()
     }
 
     fn try_begin_draw(&self) -> Option<DrawWindowGuard<'_>> {
@@ -1532,6 +1545,8 @@ impl WindowsWindowInner {
         // between) is treated as a forced render so it both clears
         // `skip_draws` and bypasses the view cache.
         self.state.force_render_pending.set(true);
+        // Fork: the forced render must find a frame request even if the forced message is deferred.
+        self.state.frame_demand.request();
         Some(0)
     }
 
@@ -1552,13 +1567,23 @@ impl WindowsWindowInner {
             // Validate the region so a nested message pump doesn't keep
             // re-dispatching WM_PAINT for the still-invalid region in a busy
             // loop until the in-progress draw unwinds. The vsync thread
-            // re-invalidates every window on each vsync (see
+            // invalidates a window that has frame demand (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            // Fork: the vsync consumed the demand that brought this draw, so ask again.
+            self.state.frame_demand.request();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
-        let mut request_frame = self.state.callbacks.request_frame.take()?;
+        let Some(mut request_frame) = self.state.callbacks.request_frame.take() else {
+            // Fork: no frame was drawn (callback not installed yet, or restored from minimized later), so keep the demand.
+            self.state.frame_demand.request();
+            return None;
+        };
+
+        // Fork: validate before drawing, so an invalidation the vsync thread makes for demand
+        // raised during this draw is not swallowed by a trailing ValidateRect.
+        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
         if let Some(direct_manipulation) = &self.state.direct_manipulation {
             direct_manipulation.update();
@@ -1593,7 +1618,14 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+        // Fork: a gesture or its inertia is advanced by `update` above, so it needs a frame each vsync.
+        let gesture_active =
+            (self.state.direct_manipulation.as_ref()).is_some_and(|dm| dm.is_active());
+        // Fork: the vsync spent the demand for this draw, so ask again if GPUI skipped the request
+        // (a draw of its own was on the stack) and left that draw unpresented.
+        if gesture_active || self.state.draw_coordinator.unpresented.get() {
+            self.state.frame_demand.request();
+        }
 
         Some(0)
     }

@@ -42,6 +42,8 @@ use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow};
 struct TrackedWindow {
     handle: SafeHwnd,
     frame_signal: Arc<PlatformFrameSignal>,
+    /// Fork: whether the window asked for a frame since the last vsync that invalidated it.
+    frame_demand: Arc<FrameDemand>,
     /// Whether the window was presentable at the last vsync. Only the vsync
     /// thread uses it.
     presentable: AtomicBool,
@@ -488,6 +490,10 @@ impl WindowsPlatform {
                     for hwnd in all_windows.read().iter() {
                         let presentable = is_window_presentable(hwnd.as_raw());
                         if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
+                            if presentable {
+                                // Fork: a window that can be seen again redraws, as it was invalidated every vsync.
+                                hwnd.frame_demand.request();
+                            }
                             unsafe {
                                 PostMessageW(
                                     Some(hwnd.as_raw()),
@@ -498,22 +504,30 @@ impl WindowsPlatform {
                             }
                             .log_err();
                         }
-                        if let Some(signal_at) = signal_at {
-                            if presentable {
-                                hwnd.frame_signal.record(signal_at, signal_source);
-                            } else {
+                        // Fork: only a window that asked for a frame is invalidated; one that
+                        // can't present keeps its demand until it can.
+                        if !hwnd.frame_demand.take_if_presentable(presentable) {
+                            if !presentable {
                                 // Hidden, minimized or cloaked windows may not
                                 // paint until shown, so don't latch a signal.
                                 hwnd.frame_signal.take();
                             }
+                            continue;
+                        }
+                        if let Some(signal_at) = signal_at {
+                            hwnd.frame_signal.record(signal_at, signal_source);
                         }
                         unsafe {
                             // Fork: a destroyed window stays listed until the main thread handles its close.
                             if let Err(e) =
                                 RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE).ok()
-                                && e.code() != ERROR_INVALID_WINDOW_HANDLE.to_hresult()
                             {
-                                log::error!("{e}");
+                                // No WM_PAINT will come to consume the signal or the demand.
+                                hwnd.frame_signal.take();
+                                hwnd.frame_demand.request();
+                                if e.code() != ERROR_INVALID_WINDOW_HANDLE.to_hresult() {
+                                    log::error!("{e}");
+                                }
                             }
                         }
                     }
@@ -786,6 +800,7 @@ impl Platform for WindowsPlatform {
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
             frame_signal: window.state.frame_signal.clone(),
+            frame_demand: window.state.frame_demand.clone(),
             presentable: AtomicBool::new(false),
         });
 

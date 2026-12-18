@@ -58,6 +58,8 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    /// Fork: shared with the vsync thread, which invalidates only windows that asked for a frame.
+    pub(crate) frame_demand: Arc<FrameDemand>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -161,10 +163,12 @@ impl WindowsWindowState {
         let fullscreen = None;
         let initial_placement = None;
 
+        let frame_demand = Arc::new(FrameDemand::new());
         // Fork: Wine stubs Direct Manipulation; the window then only lacks touchpad gestures.
-        let direct_manipulation = DirectManipulationHandler::new(hwnd, scale_factor)
-            .context("initializing Direct Manipulation")
-            .log_err();
+        let direct_manipulation =
+            DirectManipulationHandler::new(hwnd, scale_factor, Arc::clone(&frame_demand))
+                .context("initializing Direct Manipulation")
+                .log_err();
 
         Ok(Self {
             origin: Cell::new(origin),
@@ -178,6 +182,7 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            frame_demand,
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -995,6 +1000,17 @@ impl PlatformWindow for WindowsWindow {
         self.state.is_fullscreen()
     }
 
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        // Fork: GPUI's wakeups ask the vsync thread for a frame.
+        let demand = Arc::clone(&self.state.frame_demand);
+        Some(Rc::new(move || demand.request()))
+    }
+
+    fn schedule_frame(&self) {
+        // Fork: GPUI's follow-up and throttled frames ask the vsync thread for a frame.
+        self.state.frame_demand.request();
+    }
+
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
     }
@@ -1067,7 +1083,18 @@ impl PlatformWindow for WindowsWindow {
             .set(Some(callback));
     }
 
+    fn prepare_frame(&self) -> bool {
+        // Fork: a draw outside a frame request (key dispatch, effects) leaves a frame to present,
+        // which only a frame request does.
+        self.state.draw_coordinator.set_unpresented(true);
+        if !self.state.draw_coordinator.is_drawing() {
+            self.state.frame_demand.request();
+        }
+        false
+    }
+
     fn draw(&self, scene: &Scene) {
+        self.state.draw_coordinator.set_unpresented(false);
         self.state
             .renderer
             .borrow_mut()
