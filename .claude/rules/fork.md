@@ -10,5 +10,6 @@ paths:
 - Upstream's public API stays as it was: a new behavior is a new method, field or opt-in, never a changed signature or a renamed item.
 - A cost the kit's effects need is paid only when they are used: D3D11's multithread protection once an app asks for `d3d11_device`.
 - A scene struct is uploaded raw to wgpu: its WGSL twin keeps Rust's field order under WGSL alignment (explicit pad fields), and `Quad` stays a multiple of 16 bytes for WebGL's texel reader; `cargo test -p gpui_renderer_wgpu` checks all four shader variants; every Windows build compiles the HLSL with `fxc`.
+- Windows: an app-cloaked window needs frames for mirroring and pre-reveal draws. A shell or inherited cloak still suspends them.
 - Wheel smoothing is opt-in. Only line deltas glide; precise pixels already carry inertia. Drive steps from mounted containers with current layout bounds, never a callback loop that outlives the view.
 - To follow a new release: `git subtree pull` (`vendor/README.md`), and keep `gpui-kit`'s exact pin in step.

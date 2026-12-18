@@ -47,7 +47,7 @@ Smaller ones:
 - A file drag counts as pointer input.
 
 Windows:
-- Vsync wakes a window only on frame demand.
+- Vsync wakes a window only on frame demand. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.

@@ -111,8 +111,8 @@ pub enum WindowVisibility {
     /// At least part of the window is being presented; frames drawn for it
     /// will be shown.
     Visible,
-    /// No part of the window is being presented. The platform will not
-    /// request frames for it until it becomes visible again.
+    /// No part of the window is being presented. Frame requests pause until it is visible.
+    /// Fork: on Windows an app-cloaked window still receives requested frames offscreen.
     Hidden,
 }
 

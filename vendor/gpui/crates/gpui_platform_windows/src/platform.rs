@@ -488,7 +488,8 @@ impl WindowsPlatform {
                         break;
                     };
                     for hwnd in all_windows.read().iter() {
-                        let presentable = is_window_presentable(hwnd.as_raw());
+                        let presentation = window_presentation(hwnd.as_raw());
+                        let presentable = presentation == WindowPresentation::Visible;
                         if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
                             if presentable {
                                 // Fork: a window that can be seen again redraws, as it was invalidated every vsync.
@@ -504,12 +505,10 @@ impl WindowsPlatform {
                             }
                             .log_err();
                         }
-                        // Fork: only a window that asked for a frame is invalidated; one that
-                        // can't present keeps its demand until it can.
-                        if !hwnd.frame_demand.take_if_presentable(presentable) {
-                            if !presentable {
-                                // Hidden, minimized or cloaked windows may not
-                                // paint until shown, so don't latch a signal.
+                        // Fork: an offscreen mirror needs frames without becoming visible.
+                        let drawable = presentation != WindowPresentation::Suspended;
+                        if !hwnd.frame_demand.take_if_drawable(drawable) {
+                            if !drawable {
                                 hwnd.frame_signal.take();
                             }
                             continue;

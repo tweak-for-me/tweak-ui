@@ -278,7 +278,7 @@ impl WindowsWindowInner {
     /// has no notification for a window fully covered by other windows, so
     /// that case reports `Visible`.
     pub(crate) fn visibility(&self) -> WindowVisibility {
-        if is_window_presentable(self.hwnd) {
+        if window_presentation(self.hwnd) == WindowPresentation::Visible {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -1820,14 +1820,18 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
     }
 }
 
-/// Whether the window's contents can reach the screen: it's shown, not
-/// minimized, and not cloaked by DWM, which hides windows on other virtual
-/// desktops without changing their visible state.
-pub(crate) fn is_window_presentable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) }
+// Fork: an app-cloaked window is hidden but still needs frames for mirrors and reveals.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WindowPresentation {
+    Visible,
+    Offscreen,
+    Suspended,
 }
 
-fn is_cloaked(hwnd: HWND) -> bool {
+pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
+    if unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() } {
+        return WindowPresentation::Suspended;
+    }
     let mut cloaked = 0u32;
     unsafe {
         DwmGetWindowAttribute(
@@ -1837,14 +1841,37 @@ fn is_cloaked(hwnd: HWND) -> bool {
             std::mem::size_of::<u32>() as u32,
         )
     }
-    .is_ok_and(|()| cloaked != 0)
+    .map_or(WindowPresentation::Visible, |()| {
+        presentation_for_cloak(cloaked)
+    })
+}
+
+fn presentation_for_cloak(flags: u32) -> WindowPresentation {
+    match flags {
+        0 => WindowPresentation::Visible,
+        DWM_CLOAKED_APP => WindowPresentation::Offscreen,
+        _ => WindowPresentation::Suspended,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ClickState;
+    use super::{ClickState, WindowPresentation::*, presentation_for_cloak};
     use gpui::{DevicePixels, MouseButton, point};
     use std::time::Duration;
+    use windows::Win32::Graphics::Dwm::{
+        DWM_CLOAKED_APP, DWM_CLOAKED_INHERITED, DWM_CLOAKED_SHELL,
+    };
+
+    #[test]
+    fn only_an_app_cloak_keeps_frames_running_offscreen() {
+        assert_eq!(presentation_for_cloak(0), Visible);
+        assert_eq!(presentation_for_cloak(DWM_CLOAKED_APP), Offscreen);
+        for flag in [DWM_CLOAKED_SHELL, DWM_CLOAKED_INHERITED] {
+            assert_eq!(presentation_for_cloak(flag), Suspended);
+            assert_eq!(presentation_for_cloak(flag | DWM_CLOAKED_APP), Suspended);
+        }
+    }
 
     #[test]
     fn test_double_click_interval() {

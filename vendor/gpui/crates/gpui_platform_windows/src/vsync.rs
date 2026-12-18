@@ -39,10 +39,9 @@ impl FrameDemand {
         self.0.store(true, Ordering::Release);
     }
 
-    /// Consumes the demand of a presentable window. A window that can't present
-    /// keeps it, so the frame is drawn once the window can.
-    pub(crate) fn take_if_presentable(&self, presentable: bool) -> bool {
-        presentable && self.0.swap(false, Ordering::AcqRel)
+    /// Fork: keep demand while drawing is suspended.
+    pub(crate) fn take_if_drawable(&self, drawable: bool) -> bool {
+        drawable && self.0.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -114,27 +113,27 @@ mod tests {
     #[test]
     fn frame_demand_is_consumed_once() {
         let demand = FrameDemand::new();
-        assert!(!demand.take_if_presentable(true));
+        assert!(!demand.take_if_drawable(true));
         demand.request();
-        assert!(demand.take_if_presentable(true));
-        assert!(!demand.take_if_presentable(true));
+        assert!(demand.take_if_drawable(true));
+        assert!(!demand.take_if_drawable(true));
     }
 
     #[test]
-    fn frame_demand_is_kept_while_not_presentable() {
+    fn frame_demand_is_kept_while_not_drawable() {
         let demand = FrameDemand::new();
         demand.request();
-        assert!(!demand.take_if_presentable(false));
-        assert!(demand.take_if_presentable(true));
+        assert!(!demand.take_if_drawable(false));
+        assert!(demand.take_if_drawable(true));
     }
 
     #[test]
     fn frame_demand_requested_after_take_is_kept() {
         let demand = FrameDemand::new();
         demand.request();
-        assert!(demand.take_if_presentable(true));
+        assert!(demand.take_if_drawable(true));
         demand.request();
-        assert!(demand.take_if_presentable(true));
+        assert!(demand.take_if_drawable(true));
     }
 
     #[test]
