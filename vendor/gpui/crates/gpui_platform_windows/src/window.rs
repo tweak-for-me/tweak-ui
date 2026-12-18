@@ -427,6 +427,8 @@ pub(crate) struct Callbacks {
     pub(crate) close: Cell<Option<Box<dyn FnOnce()>>>,
     pub(crate) hit_test_window_control: Cell<Option<Box<dyn FnMut() -> Option<WindowControlArea>>>>,
     pub(crate) appearance_changed: Cell<Option<Box<dyn FnMut()>>>,
+    // Fork: called with each mirrored frame.
+    pub(crate) mirrored: Cell<Option<Box<dyn FnMut(MirrorFrame)>>>,
 }
 
 struct WindowCreateContext {
@@ -1115,11 +1117,28 @@ impl PlatformWindow for WindowsWindow {
 
     fn draw(&self, scene: &Scene) {
         self.state.draw_coordinator.set_unpresented(false);
+        let mirrored = {
+            let mut renderer = self.state.renderer.borrow_mut();
+            renderer
+                .draw(scene, self.state.background_appearance.get())
+                .log_err();
+            renderer.take_mirrored()
+        };
+        // Fork: the callback runs after the renderer's borrow is released.
+        if let Some(frame) = mirrored
+            && let Some(mut on_frame) = self.state.callbacks.mirrored.take()
+        {
+            on_frame(frame);
+            self.state.callbacks.mirrored.set(Some(on_frame));
+        }
+    }
+
+    fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {
         self.state
             .renderer
             .borrow_mut()
-            .draw(scene, self.state.background_appearance.get())
-            .log_err();
+            .set_mirroring(on_frame.is_some());
+        self.state.callbacks.mirrored.set(on_frame);
     }
 
     #[cfg(feature = "test-support")]

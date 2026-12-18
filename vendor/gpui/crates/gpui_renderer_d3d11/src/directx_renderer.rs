@@ -9,9 +9,9 @@ use std::{
 
 use anyhow::{Context, Result};
 use gpui::{
-    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath,
-    PathCurve, PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad,
-    ScaledPixels, Scene, Shadow, Size, SubpixelSprite, Underline, WindowBackgroundAppearance,
+    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, MirrorFrame, MonochromeSprite, PaintSurface,
+    PaintedPath, PathCurve, PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch,
+    Quad, ScaledPixels, Scene, Shadow, Size, SubpixelSprite, Underline, WindowBackgroundAppearance,
     quad_depth, quad_depth_scale,
 };
 use gpui_util::ResultExt;
@@ -40,14 +40,14 @@ use windows::{
                 D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_STENCILOP_DESC, D3D11_DEPTH_WRITE_MASK,
                 D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
                 D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FLOAT32_MAX, D3D11_MAP_WRITE_DISCARD,
-                D3D11_RASTERIZER_DESC, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, D3D11_SAMPLER_DESC,
-                D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0,
-                D3D11_STENCIL_OP_KEEP, D3D11_TEX2D_SRV, D3D11_TEXTURE_ADDRESS_CLAMP,
-                D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
-                ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView,
-                ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11Multithread,
-                ID3D11PixelShader, ID3D11RenderTargetView, ID3D11SamplerState,
-                ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+                D3D11_RASTERIZER_DESC, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+                D3D11_RESOURCE_MISC_SHARED, D3D11_SAMPLER_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC,
+                D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_STENCIL_OP_KEEP, D3D11_TEX2D_SRV,
+                D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+                D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
+                ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
+                ID3D11DeviceContext1, ID3D11Multithread, ID3D11PixelShader, ID3D11RenderTargetView,
+                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
                 ID3DUserDefinedAnnotation,
             },
             DirectComposition::{
@@ -63,7 +63,7 @@ use windows::{
                 DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_PRESENT, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
                 DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6,
-                IDXGISwapChain1,
+                IDXGIResource, IDXGISwapChain1,
             },
         },
     },
@@ -93,6 +93,12 @@ pub struct D3D11Renderer {
     width: u32,
     height: u32,
 
+    /// Fork: set while frames are mirrored; the texture is made on the first frame and on a size change.
+    mirroring: bool,
+    mirror: Option<Mirror>,
+    /// Fork: the last drawn frame's copy, until `take_mirrored`.
+    mirrored: Option<MirrorFrame>,
+
     /// Whether we want to skip drwaing due to device lost events.
     ///
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
@@ -110,6 +116,48 @@ pub(crate) struct DirectXRendererDevices {
     device_context1: Option<ID3D11DeviceContext1>,
     dxgi_device: Option<IDXGIDevice>,
     annotation: Option<ID3DUserDefinedAnnotation>,
+}
+
+/// Fork: the frame's copy that other processes open.
+struct Mirror {
+    texture: ID3D11Texture2D,
+    frame: MirrorFrame,
+}
+
+impl Mirror {
+    fn new(
+        device: &ID3D11Device,
+        adapter: &IDXGIAdapter1,
+        render_target: &ID3D11Texture2D,
+    ) -> Result<Self> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { render_target.GetDesc(&mut desc) };
+        let desc = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            ..desc
+        };
+        let mut texture = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+        let texture = texture.context("creating the mirror texture")?;
+        let handle = unsafe { texture.cast::<IDXGIResource>()?.GetSharedHandle()? };
+        let adapter = unsafe { adapter.GetDesc1()? }.DeviceId;
+        let frame = MirrorFrame {
+            handle: handle.0 as usize,
+            width: desc.Width,
+            height: desc.Height,
+            adapter,
+        };
+        Ok(Self { texture, frame })
+    }
 }
 
 struct DirectXResources {
@@ -279,6 +327,9 @@ impl D3D11Renderer {
             invalidate_devices,
             width: 1,
             height: 1,
+            mirroring: false,
+            mirror: None,
+            mirrored: None,
             skip_draws: false,
         })
     }
@@ -351,6 +402,45 @@ impl D3D11Renderer {
         let depth_stencil_view = self.resources.as_ref()?.depth_stencil_view.as_ref()?;
         unsafe { context1.DiscardView(depth_stencil_view) };
         Some(())
+    }
+
+    /// Fork: starts or stops copying each drawn frame into the mirror texture.
+    pub fn set_mirroring(&mut self, on: bool) {
+        self.mirroring = on;
+        if !on {
+            self.mirror = None;
+        }
+    }
+
+    /// Fork: copies the frame just drawn into the mirror texture, made again when the size changes.
+    fn mirror(&mut self) -> Result<MirrorFrame> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let render_target = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.render_target.as_ref())
+            .context("render target missing")?;
+        let size = (self.width, self.height);
+        if self
+            .mirror
+            .as_ref()
+            .is_none_or(|mirror| (mirror.frame.width, mirror.frame.height) != size)
+        {
+            self.mirror = Some(Mirror::new(
+                &devices.device,
+                &devices.adapter,
+                render_target,
+            )?);
+        }
+        let mirror = self.mirror.as_ref().context("mirror missing")?;
+        // Flushed, so the other process's device sees the copy.
+        unsafe {
+            devices
+                .device_context
+                .CopyResource(&mirror.texture, render_target);
+            devices.device_context.Flush();
+        }
+        Ok(mirror.frame)
     }
 
     #[inline]
@@ -436,6 +526,8 @@ impl D3D11Renderer {
         self.globals = globals;
         self.pipelines = pipelines;
         self.direct_composition = direct_composition;
+        // Fork: the old device's texture is gone; the next frame makes one with a new handle.
+        self.mirror = None;
         self.skip_draws = true;
         Ok(())
     }
@@ -452,7 +544,16 @@ impl D3D11Renderer {
             return Ok(());
         }
         self.render(scene, background_appearance)?;
+        // Fork: a failed mirror still presents the window itself.
+        if self.mirroring {
+            self.mirrored = self.mirror().log_err();
+        }
         self.present()
+    }
+
+    /// Fork: the copy of the frame `draw` mirrored last, once.
+    pub fn take_mirrored(&mut self) -> Option<MirrorFrame> {
+        self.mirrored.take()
     }
 
     /// Clear the render target for `background_appearance` and encode every

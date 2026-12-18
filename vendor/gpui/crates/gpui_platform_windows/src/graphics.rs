@@ -11,7 +11,9 @@ mod unavailable {
     use std::sync::Arc;
 
     use anyhow::Result;
-    use gpui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size, WindowBackgroundAppearance};
+    use gpui::{
+        DevicePixels, GpuSpecs, MirrorFrame, PlatformAtlas, Scene, Size, WindowBackgroundAppearance,
+    };
     use windows::Win32::Foundation::HWND;
 
     #[derive(Clone, Copy)]
@@ -62,6 +64,14 @@ mod unavailable {
             _scene: &Scene,
             _background_appearance: WindowBackgroundAppearance,
         ) -> Result<()> {
+            match *self {}
+        }
+
+        pub(crate) fn take_mirrored(&mut self) -> Option<MirrorFrame> {
+            match *self {}
+        }
+
+        pub(crate) fn set_mirroring(&mut self, _on: bool) {
             match *self {}
         }
 

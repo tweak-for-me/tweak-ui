@@ -6175,6 +6175,13 @@ impl Window {
         self.platform_window.d3d11_device()
     }
 
+    /// Fork: copies each drawn frame into a texture another process opens, and calls `on_frame` after the copy;
+    /// `None` stops. Only a shown window draws: to keep it out of view, cloak it rather than hide it.
+    #[cfg(target_os = "windows")]
+    pub fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(crate::MirrorFrame)>>) {
+        self.platform_window.mirror_frames(on_frame)
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         self.image_atlas_cache.request_drop(
