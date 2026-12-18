@@ -296,8 +296,24 @@ impl A11y {
         update
     }
 
-    pub(crate) fn debug_tree_json(&self) -> Option<String> {
-        self.debug.to_json()
+    pub(crate) fn set_debug_capture(&mut self, enabled: bool) {
+        self.debug.set_enabled(enabled);
+    }
+
+    pub(crate) fn needs_debug_tab_stop_count(&self) -> bool {
+        self.debug.needs_tab_stop_count()
+    }
+
+    pub(crate) fn latch_debug_tab_stop_count(&mut self, count: usize) {
+        self.debug.latch_tab_stop_count(count);
+    }
+
+    pub(crate) fn has_debug_snapshot(&self) -> bool {
+        self.debug.has_snapshot()
+    }
+
+    pub(crate) fn debug_tree_json(&self, tab_stop_count: Option<usize>) -> Option<String> {
+        self.debug.to_json(tab_stop_count)
     }
 }
 

@@ -1,3 +1,20 @@
+# GPUI fork
+
+`gpui/` is official GPUI ([zed-industries/gpui](https://github.com/zed-industries/gpui), v0.3.0) as a git subtree. The fork's changes are marked `Fork:` in comments. The root `Cargo.toml` patches every crate of it in, and an app on the kit repeats those lines.
+
+Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries/gpui <tag> --squash`, then keep `gpui-kit`'s exact pin in step.
+
+## Changes
+
+Text and focus:
+- Tab stops are a log sorted once on use.
+
+Accessibility:
+- `InteractiveElement::aria_disabled`, `no_hover`.
+- `Interactivity::{tracked_focus, tab_order, has_hover}` read back what a caller set.
+- An assistive tech Click focuses first.
+- `Window::capture_a11y_debug` opts out of per-frame tree retention.
+
 # Forked crates
 
 Copies of crates.io releases with the fork's changes (marked `Fork:` in their comments), used through `[patch.crates-io]` in the root `Cargo.toml`. Examples, tests and benches are left out.
