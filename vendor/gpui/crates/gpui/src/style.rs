@@ -291,6 +291,9 @@ pub struct Style {
     /// Box shadow of the element
     pub box_shadow: Vec<BoxShadow>,
 
+    /// Fork: what lies behind the element, filtered under its fill: CSS `backdrop-filter`.
+    pub backdrop_filter: Option<BackdropFilter>,
+
     /// Fork: a nose standing out of the element toward a target.
     pub nose: Option<Nose>,
 
@@ -345,6 +348,32 @@ pub enum Visibility {
     Visible,
     /// The element should not be drawn, but should still take up space in the layout.
     Hidden,
+}
+
+/// Fork: CSS `backdrop-filter: blur() saturate()`, and liquid glass's edge beyond CSS. The backdrop is read at half
+/// resolution at most: a blur under a pixel still softens it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BackdropFilter {
+    /// The blur's standard deviation, as CSS `blur()`.
+    pub blur: Pixels,
+    /// 1 keeps the colors, as CSS `saturate()`.
+    pub saturation: f32,
+    /// How far in from beyond the edge the backdrop bends at the edge, fading over twice that; 0 for none.
+    pub refraction: Pixels,
+    /// The white of a 1px highlight on the edge, lit from the top left; 0 for none.
+    pub rim: f32,
+}
+
+impl Default for BackdropFilter {
+    /// Changes nothing.
+    fn default() -> Self {
+        Self {
+            blur: Pixels::ZERO,
+            saturation: 1.,
+            refraction: Pixels::ZERO,
+            rim: 0.,
+        }
+    }
 }
 
 /// Fork: a popover's nose, a rounded wedge standing out of the edge that faces `toward`, centered on it as far as
@@ -851,6 +880,11 @@ impl Style {
                 .snapped(window.scale_factor())
         });
 
+        // Fork: the backdrop first: it shows what was there before this element, its own shadow aside.
+        if let Some(filter) = self.backdrop_filter {
+            window.paint_backdrop(bounds, corner_radii, filter, nose);
+        }
+
         // Fork: outside the box only, as CSS's: a translucent fill does not show its own shadow.
         if !self.box_shadow.is_empty() {
             window.paint_outer_shadows(bounds, corner_radii, &self.box_shadow, nose);
@@ -960,6 +994,7 @@ impl Default for Style {
             border_style: BorderStyle::default(),
             corner_radii: Corners::default(),
             box_shadow: Default::default(),
+            backdrop_filter: None,
             nose: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,

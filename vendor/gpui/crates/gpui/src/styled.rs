@@ -760,6 +760,12 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Fork: filters what lies behind the element, under its fill: CSS `backdrop-filter`, and liquid glass's edge.
+    fn backdrop_filter(mut self, filter: crate::BackdropFilter) -> Self {
+        self.style().backdrop_filter = Some(filter);
+        self
+    }
+
     /// Fork: stands a nose out of the element toward a target.
     fn nose(mut self, nose: crate::Nose) -> Self {
         self.style().nose = Some(nose);

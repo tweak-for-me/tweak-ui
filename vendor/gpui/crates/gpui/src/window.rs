@@ -5800,6 +5800,46 @@ impl Window {
         self.insert_quad(quad);
     }
 
+    /// Fork: paints what was drawn under `bounds` so far, blurred and saturated within `corner_radii`: CSS
+    /// `backdrop-filter`. What is painted next lies over it. A renderer without a backdrop pass paints nothing.
+    /// `bounds` is the box; its `nose` stands on it.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_backdrop(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        filter: crate::BackdropFilter,
+        nose: NoseShape,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let bounds = nose.grow(bounds);
+
+        let scale_factor = self.scale_factor();
+        let content_mask = self.snapped_content_mask();
+        // Snapped as a quad is, so it ends where the fill does.
+        let shown = self.snap_bounds(bounds);
+        if shown.intersect(&content_mask.bounds).is_empty() {
+            return;
+        }
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(crate::Backdrop {
+            order: 0,
+            blur_radius: filter.blur.scale(scale_factor),
+            saturation: filter.saturation,
+            refraction: filter.refraction.scale(scale_factor),
+            rim: filter.rim,
+            rim_width: px(1.).scale(scale_factor),
+            opacity,
+            bounds: shown,
+            // The blue tap bends 8% past the refraction.
+            reach: self.cover_bounds(bounds.dilate(filter.blur * 3. + filter.refraction * 1.08)),
+            corner_radii: corner_radii.scale(scale_factor),
+            content_mask,
+            nose: nose.scale(scale_factor),
+        });
+    }
+
     fn insert_quad(&mut self, quad: Quad) {
         let has_background = !quad.background.is_transparent();
         let has_border =

@@ -5,7 +5,8 @@ cbuffer GlobalParams: register(b0) {
     float subpixel_enhanced_contrast;
     uint is_bgr;
     float depth_scale;
-    uint2 global_pad;
+    uint opaque_quad_count; // Fork: quads before this index ran in the opaque pass
+    uint global_pad;
 };
 
 cbuffer BatchParams: register(b1) {
@@ -598,7 +599,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     uint quad_id = batch_start_index + instance_id;
     Quad quad = quads[quad_id];
 
-    if (is_opaque_rectangle(quad)) {
+    if (quad_id < opaque_quad_count && is_opaque_rectangle(quad)) {
         QuadFragmentInput culled = (QuadFragmentInput)0;
         culled.position = CULLED_POSITION;
         return culled;
@@ -1573,4 +1574,178 @@ float4 surface_fragment(SurfaceFragmentInput input): SV_Target {
         luma - 0.1873 * chroma.x - 0.4681 * chroma.y,
         luma + 1.8556 * chroma.x);
     return float4(saturate(rgb), 1.);
+}
+
+/*
+**
+**              Backdrops
+**
+*/
+
+// CSS `backdrop-filter`, drawn by `backdrop.rs` as `shaders.metal` draws it: every pass
+// maps its target rect onto a source rect in texels, its source at `t_sprite`.
+struct BackdropPass {
+    float2 target_size;
+    Bounds target;
+    float2 source_size;
+    Bounds source;
+    // Taps stay inside: past it lie other pixels.
+    Bounds tap_bounds;
+    // A blur's direction and standard deviation, texels.
+    float2 blur_step;
+    float sigma;
+    // The composite's outline, saturation, liquid edge and opacity.
+    Bounds bounds;
+    Corners corner_radii;
+    Nose nose;
+    float saturation;
+    float refraction;
+    float rim;
+    float rim_width;
+    float opacity;
+};
+
+// One pass a draw.
+StructuredBuffer<BackdropPass> backdrop_passes: register(t1);
+
+struct BackdropVertexOutput {
+    float4 position: SV_Position;
+    float2 source: TEXCOORD0;
+};
+
+BackdropVertexOutput backdrop_vertex(uint vertex_id) {
+    float2 unit = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    BackdropPass p = backdrop_passes[0];
+    float2 target = p.target.origin + unit * p.target.size;
+    BackdropVertexOutput output;
+    output.position = float4(target / p.target_size * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+    output.source = p.source.origin + unit * p.source.size;
+    return output;
+}
+
+BackdropVertexOutput backdrop_downsample_vertex(uint vertex_id: SV_VertexID) {
+    return backdrop_vertex(vertex_id);
+}
+
+BackdropVertexOutput backdrop_blur_vertex(uint vertex_id: SV_VertexID) {
+    return backdrop_vertex(vertex_id);
+}
+
+BackdropVertexOutput backdrop_composite_vertex(uint vertex_id: SV_VertexID) {
+    return backdrop_vertex(vertex_id);
+}
+
+float4 backdrop_tap(BackdropPass p, float2 at) {
+    at = clamp(at, p.tap_bounds.origin + 0.5, p.tap_bounds.origin + p.tap_bounds.size - 0.5);
+    return t_sprite.SampleLevel(s_sprite, at / p.source_size, 0);
+}
+
+// Kawase's down tap: a target pixel's 2x2 source block, weighted over the four blocks around it.
+float4 backdrop_downsample_fragment(BackdropVertexOutput input): SV_Target {
+    BackdropPass p = backdrop_passes[0];
+    float2 at = input.source;
+    return (backdrop_tap(p, at) * 4. + backdrop_tap(p, at + float2(-1., -1.)) + backdrop_tap(p, at + float2(1., -1.)) +
+            backdrop_tap(p, at + float2(-1., 1.)) + backdrop_tap(p, at + float2(1., 1.))) / 8.;
+}
+
+float4 backdrop_blur_fragment(BackdropVertexOutput input): SV_Target {
+    BackdropPass p = backdrop_passes[0];
+    float sigma = max(p.sigma, 0.5);
+    int radius = int(ceil(sigma * 3.));
+    float4 sum = backdrop_tap(p, input.source);
+    float total = 1.;
+    // Incremental Gaussian weights and bilinear tap pairing halve fetches and drop per-tap exp().
+    float q0 = exp(-0.5 / (sigma * sigma));
+    float q_step = q0 * q0;
+    float w = q0;
+    float mul = q0 * q_step;
+    [loop]
+    for (int i = 1; i + 1 <= radius; i += 2) {
+        float w1 = w;
+        float w2 = w1 * mul;
+        float w_pair = w1 + w2;
+        float2 d = p.blur_step * (float(i) + w2 / w_pair);
+        sum += (backdrop_tap(p, input.source + d) + backdrop_tap(p, input.source - d)) * w_pair;
+        total += 2. * w_pair;
+        float mul_next = mul * q_step;
+        w = w2 * mul_next;
+        mul = mul_next * q_step;
+    }
+    if ((radius & 1) != 0) {
+        float2 d = p.blur_step * float(radius);
+        sum += (backdrop_tap(p, input.source + d) + backdrop_tap(p, input.source - d)) * w;
+        total += 2. * w;
+    }
+    return sum / total;
+}
+
+// A glint where the edge faces the light (top left), half on the far side, faint along the rest.
+float rim_glint(float2 normal) {
+    float facing = dot(normal, float2(-0.7071, -0.7071));
+    return pow(abs(facing), 4.) * (facing > 0. ? 1. : 0.5);
+}
+
+float2 shape_normal(float2 pt, Bounds bounds, Corners corner_radii, Nose nose) {
+    float2 normal = float2(shape_sdf(pt + float2(1., 0.), bounds, corner_radii, nose) -
+                               shape_sdf(pt - float2(1., 0.), bounds, corner_radii, nose),
+                           shape_sdf(pt + float2(0., 1.), bounds, corner_radii, nose) -
+                               shape_sdf(pt - float2(0., 1.), bounds, corner_radii, nose));
+    return normal / max(length(normal), 1e-4);
+}
+
+float4 backdrop_composite_fragment(BackdropVertexOutput input): SV_Target {
+    BackdropPass p = backdrop_passes[0];
+    float2 pt = input.position.xy;
+    float edge_distance = shape_sdf(pt, p.bounds, p.corner_radii, p.nose);
+    float2 at = input.source;
+    float2 bend = 0.;
+    float rim = 0.;
+    // A nose has no bevel of its own: a point of it takes the box's at the edge, as its own distance would fold
+    // along its axis.
+    bool nosed = p.nose.side != 0u;
+    Nose none = (Nose)0;
+    float2 local;
+    Bounds box = nose_box(p.bounds, p.nose, pt, local);
+    float2 on_box = nosed ? clamp(pt, box.origin, box.origin + box.size) : pt;
+    float bevel_distance = nosed ? quad_sdf(on_box, box, p.corner_radii) : edge_distance;
+    // Liquid glass: a convex bevel twice the refraction wide bends in what lies beyond the edge, and the edge glints.
+    float bevel = p.refraction * 2.;
+    bool in_bevel = bevel > 0. && -bevel_distance < bevel;
+    if (in_bevel || -edge_distance < p.rim_width + 1.) {
+        float2 normal = shape_normal(pt, p.bounds, p.corner_radii, p.nose);
+        if (in_bevel) {
+            float2 bend_normal = nosed ? shape_normal(on_box, box, p.corner_radii, none) : normal;
+            // Snell through a quarter-circle bevel of glass (n 1.5): flat inside, `refraction` at the edge (the turn
+            // there is sqrt(5) / 2).
+            float slope = asin(saturate(1. + bevel_distance / bevel));
+            float turn = tan(slope - asin(sin(slope) / 1.5)) / 1.118034;
+            bend = bend_normal * p.refraction * turn * (p.source.size.x / p.target.size.x);
+        }
+        float glint = rim_glint(normal);
+        if (nosed) {
+            // Both of the nose's slopes glint as the brighter does, or the other would have no edge.
+            float2 across = p.nose.side == 1u || p.nose.side == 3u ? float2(-normal.x, normal.y) : float2(normal.x, -normal.y);
+            glint = lerp(glint, max(glint, rim_glint(across)), saturate(quad_sdf(pt, box, p.corner_radii) / 4.));
+        }
+        rim = p.rim * (0.15 + 0.85 * glint) * saturate(p.rim_width + 0.5 + edge_distance);
+    }
+    // Unpremultiplied, so a clear backdrop in a transparent window stays clear.
+    float4 tap = backdrop_tap(p, at + bend);
+    float3 c = tap.a > 0. ? tap.rgb / tap.a : float3(0., 0., 0.);
+    float alpha = tap.a;
+    if (in_bevel) {
+        // Dispersion: red bends least, blue most, each tap with its own alpha.
+        float4 red = backdrop_tap(p, at + bend * 0.92);
+        float4 blue = backdrop_tap(p, at + bend * 1.08);
+        c.r = red.a > 0. ? red.r / red.a : 0.;
+        c.b = blue.a > 0. ? blue.b / blue.a : 0.;
+        alpha = max(alpha, max(red.a, blue.a));
+    }
+    // CSS `saturate()`: feColorMatrix's weights, on the encoded values as browsers apply them.
+    float s = p.saturation;
+    float3 color = saturate(float3(dot(c, float3(0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s)),
+                                   dot(c, float3(0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s)),
+                                   dot(c, float3(0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s))));
+    color = lerp(color, float3(1., 1., 1.), rim);
+    return float4(color, alpha * saturate(0.5 - edge_distance) * p.opacity);
 }

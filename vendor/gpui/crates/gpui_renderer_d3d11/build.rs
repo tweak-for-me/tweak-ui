@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [&str; 9] = [
+const SHADER_MODULES: [&str; 12] = [
     "quad",
     "opaque_quad",
     "shadow",
@@ -14,7 +14,10 @@ const SHADER_MODULES: [&str; 9] = [
     "monochrome_sprite",
     "subpixel_sprite",
     "polychrome_sprite",
-    "surface", // Fork: NV12 video surfaces
+    "surface",             // Fork: NV12 video surfaces
+    "backdrop_downsample", // Fork: backdrop-filter passes
+    "backdrop_blur",
+    "backdrop_composite",
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).

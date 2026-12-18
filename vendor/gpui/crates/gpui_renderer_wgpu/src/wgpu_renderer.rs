@@ -65,7 +65,7 @@ struct GlobalParams {
     path_paint_base: u32,
     path_curve_base: u32,
     depth_scale: f32,
-    quad_count: u32,
+    opaque_quad_count: u32,
     premultiplied_alpha: u32,
     pad: u32,
 }
@@ -1398,12 +1398,14 @@ impl WgpuRendererCore {
                 )
             })?;
         let depth_scale = quad_depth_scale(scene.quads.len());
+        // Fork: the opaque pass and quad suppression cover the quads before the first backdrop only.
+        let opaque_prefix_end = scene.opaque_prefix_quad_count();
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
             path_paint_base: instance_bindings.path_tiles.paint_base,
             path_curve_base: instance_bindings.path_tiles.curve_base,
             depth_scale,
-            quad_count: scene.quads.len() as u32,
+            opaque_quad_count: opaque_prefix_end as u32,
             premultiplied_alpha: self.resources().pipelines.premultiplied_alpha as u32,
             pad: 0,
         };
@@ -1464,7 +1466,7 @@ impl WgpuRendererCore {
             self.draw_instances(
                 &instance_bindings.quads,
                 &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
+                instance_range(0..opaque_prefix_end),
                 &mut pass,
             );
 
@@ -1562,6 +1564,8 @@ impl WgpuRendererCore {
                     PrimitiveBatch::Surfaces(_surfaces) => {}
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
+                    // Fork: no backdrop pass here; they paint nothing.
+                    PrimitiveBatch::Backdrops(_) => {}
                 }
             }
             if let Some(queries) = queries {
