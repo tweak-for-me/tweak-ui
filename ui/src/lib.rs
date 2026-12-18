@@ -3,6 +3,8 @@
 pub mod look;
 pub mod motion;
 mod part;
+#[cfg(test)]
+mod smooth_wheel_tests;
 mod stage;
 #[cfg(test)]
 pub(crate) mod testing;

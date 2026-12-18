@@ -600,6 +600,9 @@ a cached view drawn again too; none while assistive tech is active. A tour's: `p
 `capture_focus`, `hold_outside`; deferred draws prepaint in paint's order, so their hitboxes stack as painted. A
 deferred draw's priority counts among the draws nested in the same layer (four levels of 1024: a stacking context). A
 pop's `Styled::nose` (see Noses). An image turned by a matrix (`paint_image_transformed`, D3D11 only).
+`App::set_smooth_wheel` opts into a bounded cubic glide for wheel lines in scroll containers and lists. The duration
+sets its initial speed; zero, reduced motion and precise touchpad deltas scroll immediately. `ScrollHandle::adjust_for_reflow`
+keeps the remaining distance while measured rows settle.
 Upstream's API is kept (`paint_inset_shadows`, `Shadow::pad`; a nosed inset shadow is `paint_nosed_inset_shadows`), and
 an effect's cost is paid only when used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread
 protection once an app asks for `d3d11_device`.

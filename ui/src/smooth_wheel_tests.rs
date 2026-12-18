@@ -1,0 +1,295 @@
+use std::{cell::Cell, rc::Rc, time::Duration};
+
+use gpui_kit::{
+    AnyWindowHandle, Context, IntoElement, ListAlignment, ListState, PlatformInput, Render, ScrollDelta, ScrollEvent, ScrollHandle,
+    TestAppContext, Window, div, list, point, prelude::*, px,
+};
+
+use crate::testing::{app, draw, hover, window_of};
+
+#[derive(Clone)]
+struct Page {
+    scroll: ScrollHandle,
+    list: ListState,
+    mounted: Rc<Cell<bool>>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().flex().when(self.mounted.get(), |row| {
+            row.child(
+                div()
+                    .id("page")
+                    .size(px(100.))
+                    .overflow_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().flex_none().w(px(150.)).h(px(1000.))),
+            )
+            .child(list(self.list.clone(), |_, _, _| div().h(px(50.)).into_any_element()).size(px(100.)))
+        })
+    }
+}
+
+struct Run {
+    cx: TestAppContext,
+    window: AnyWindowHandle,
+    page: Page,
+    x: f32,
+}
+
+impl Run {
+    fn new(x: f32) -> Self {
+        let mut cx = app();
+        let page = Page {
+            scroll: ScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Bottom, px(100.)),
+            mounted: Rc::new(Cell::new(true)),
+        };
+        let view = page.clone();
+        let window = window_of(&mut cx, move |_| view);
+        draw(&mut cx, window);
+        // First layout invalidates size hints when it establishes the width.
+        page.list.reset_with_uniform_height(2000, px(50.));
+        hover(&mut cx, window, x, 50.);
+        Self { cx, window, page, x }
+    }
+
+    fn smooth(&self, millis: u64) {
+        self.cx.update(|cx| cx.set_smooth_wheel(Duration::from_millis(millis)));
+    }
+
+    fn send(&mut self, delta: ScrollDelta) {
+        let event = ScrollEvent { position: point(px(self.x), px(50.)), delta, ..Default::default() };
+        self.cx.update_window(self.window, |_, w, cx| w.dispatch_event(PlatformInput::Scroll(event), cx)).unwrap();
+    }
+
+    fn wheel(&mut self, lines: f32) {
+        self.send(ScrollDelta::Lines(point(0., lines)));
+    }
+
+    fn frame(&mut self, millis: u64) -> usize {
+        self.cx.executor().advance_clock(Duration::from_millis(millis));
+        self.cx.update_window(self.window, |_, w, cx| w.simulate_next_frame(cx)).unwrap()
+    }
+}
+
+#[test]
+fn strength_changes_the_glide_not_the_distance() {
+    let mut run = Run::new(50.);
+    let scroll = run.page.scroll.clone();
+    run.wheel(-3.);
+    let target = scroll.offset().y;
+    assert!(target < px(0.));
+    let mut previous = target;
+    for millis in [100, 200] {
+        scroll.set_offset(Default::default());
+        run.smooth(millis);
+        run.wheel(-1.);
+        run.wheel(-2.);
+        assert_eq!(scroll.offset().y, px(0.));
+        run.frame(50);
+        let y = scroll.offset().y;
+        assert!(previous < y && y < px(0.), "{previous:?} {y:?}");
+        previous = y;
+        assert_eq!(run.frame(3 * millis - 50), 1);
+        assert_eq!(scroll.offset().y, target);
+        assert_eq!(run.frame(16), 0);
+    }
+}
+
+#[test]
+fn an_edge_stays_idle_and_a_reversal_replaces_remaining_travel() {
+    let mut run = Run::new(50.);
+    let scroll = run.page.scroll.clone();
+    run.wheel(-1.);
+    let line = -scroll.offset().y;
+    scroll.set_offset(Default::default());
+    run.smooth(100);
+    run.wheel(1.);
+    run.frame(16);
+    assert_eq!(run.frame(16), 0);
+    scroll.set_offset(point(px(0.), px(-250.)));
+    run.wheel(-4.);
+    run.frame(30);
+    let at = scroll.offset().y;
+    run.wheel(1.);
+    run.frame(300);
+    assert_eq!(scroll.offset().y, at + line);
+}
+
+#[test]
+fn hitting_one_edge_does_not_stop_the_other_axis() {
+    let mut run = Run::new(50.);
+    let scroll = run.page.scroll.clone();
+    run.wheel(-3.);
+    let target = scroll.offset().y;
+    scroll.set_offset(Default::default());
+    run.smooth(100);
+    run.wheel(-3.);
+    run.send(ScrollDelta::Lines(point(-100., 0.)));
+    run.frame(50);
+    assert_eq!(scroll.offset().x, px(-50.));
+    assert!(scroll.offset().y > target);
+    run.frame(250);
+    assert_eq!(scroll.offset(), point(px(-50.), target));
+    assert_eq!(run.frame(16), 0);
+}
+
+#[test]
+fn reflow_keeps_the_wheel_but_precise_input_and_manual_navigation_cancel_it() {
+    let mut run = Run::new(50.);
+    let scroll = run.page.scroll.clone();
+    run.wheel(-2.);
+    let target = scroll.offset().y;
+    scroll.set_offset(Default::default());
+    run.smooth(100);
+    run.wheel(-2.);
+    run.frame(50);
+    scroll.adjust_for_reflow(point(px(0.), px(-40.)));
+    run.frame(250);
+    assert_eq!(scroll.offset().y, target - px(40.));
+    run.wheel(-2.);
+    scroll.set_offset(point(px(0.), px(-90.)));
+    run.frame(300);
+    assert_eq!(scroll.offset().y, px(-90.));
+    run.wheel(-2.);
+    run.send(ScrollDelta::Pixels(point(px(0.), px(15.))));
+    run.frame(300);
+    assert_eq!(scroll.offset().y, px(-75.));
+}
+
+#[test]
+fn zero_and_reduced_motion_scroll_immediately() {
+    let mut run = Run::new(50.);
+    let scroll = run.page.scroll.clone();
+    run.smooth(100);
+    run.wheel(-1.);
+    run.frame(16);
+    run.smooth(0);
+    run.frame(16);
+    let line = scroll.offset().y;
+    run.wheel(-1.);
+    assert_eq!(scroll.offset().y, line * 2.);
+    run.smooth(100);
+    run.cx.update(|cx| cx.set_reduce_motion(true));
+    run.wheel(-1.);
+    assert_eq!(scroll.offset().y, line * 3.);
+    assert_eq!(run.frame(16), 0);
+}
+
+#[test]
+fn a_bottom_aligned_list_scrolls_from_the_visible_top_and_yields_to_the_scrollbar() {
+    let mut run = Run::new(150.);
+    let list = run.page.list.clone();
+    let y = || list.scroll_px_offset_for_scrollbar().y;
+    let bottom = y();
+    assert_eq!(bottom, px(-99900.));
+    run.smooth(100);
+    run.send(ScrollDelta::Lines(point(1., 0.)));
+    run.wheel(-1.);
+    run.frame(16);
+    assert_eq!(run.frame(16), 0);
+    run.wheel(3.);
+    run.frame(0);
+    assert_eq!(run.frame(50), 1);
+    assert!(bottom < y() && y() < bottom + px(60.));
+    run.frame(250);
+    assert_eq!(y(), bottom + px(60.));
+    run.wheel(3.);
+    run.frame(0);
+    list.set_offset_from_scrollbar(point(px(0.), px(-500.)));
+    run.frame(300);
+    assert_eq!(y(), px(-500.));
+    assert_eq!(run.frame(16), 0);
+}
+
+#[test]
+fn the_measured_frontier_is_not_the_end_of_the_list() {
+    for interval in [16, 300] {
+        let mut run = Run::new(150.);
+        let list = run.page.list.clone();
+        run.smooth(100);
+        list.reset(2000);
+        draw(&mut run.cx, run.window);
+        run.wheel(9.);
+        for _ in 0..20 {
+            if run.frame(interval) == 0 {
+                break;
+            }
+        }
+        let top = list.logical_scroll_top();
+        assert_eq!(top.item_ix, 1994);
+        assert!((top.offset_in_item - px(20.)).abs() < px(0.1));
+        assert_eq!(run.frame(16), 0);
+    }
+}
+
+#[test]
+fn prepending_items_does_not_move_a_glide_to_an_old_index() {
+    let mut run = Run::new(150.);
+    let list = run.page.list.clone();
+    list.scroll_to(gpui_kit::ListOffset { item_ix: 100, offset_in_item: px(0.) });
+    draw(&mut run.cx, run.window);
+    run.smooth(100);
+    run.wheel(-1.);
+    list.splice(0..0, 20);
+    run.frame(300);
+    let top = list.logical_scroll_top();
+    assert_eq!(top.item_ix, 120);
+    assert_eq!(top.offset_in_item, px(20.));
+}
+
+#[test]
+fn a_precise_move_off_the_edge_then_a_notch_in_one_frame_uses_the_new_position() {
+    let mut run = Run::new(150.);
+    run.smooth(100);
+    run.cx
+        .update_window(run.window, |_, window, cx| {
+            for delta in [ScrollDelta::Pixels(point(px(0.), px(40.))), ScrollDelta::Lines(point(0., -1.))] {
+                let event = ScrollEvent { position: point(px(150.), px(50.)), delta, ..Default::default() };
+                window.dispatch_event(PlatformInput::Scroll(event), cx);
+            }
+        })
+        .unwrap();
+    run.frame(300);
+    assert_eq!(run.page.list.scroll_px_offset_for_scrollbar().y, px(-99880.));
+}
+
+#[test]
+fn a_cached_replay_preserves_the_mounted_lists_step() {
+    struct Cached(gpui_kit::Entity<Page>);
+    impl Render for Cached {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone().cached(gpui_kit::StyleRefinement::default().size_full()))
+        }
+    }
+    let mut run = Run::new(150.);
+    let child = run.cx.new(|_| run.page.clone());
+    run.window = window_of(&mut run.cx, move |_| Cached(child));
+    draw(&mut run.cx, run.window);
+    hover(&mut run.cx, run.window, 150., 50.);
+    run.smooth(100);
+    run.wheel(1.);
+    draw(&mut run.cx, run.window);
+    assert_eq!(run.frame(300), 1);
+    assert_eq!(run.page.list.scroll_px_offset_for_scrollbar().y, px(-99880.));
+}
+
+#[test]
+fn retained_handles_do_not_restart_a_glide_after_unmount() {
+    for x in [50., 150.] {
+        let mut run = Run::new(x);
+        run.smooth(100);
+        run.wheel(if x < 100. { -3. } else { 3. });
+        run.frame(10);
+        let at = (run.page.scroll.offset(), run.page.list.scroll_px_offset_for_scrollbar());
+        run.page.mounted.set(false);
+        draw(&mut run.cx, run.window);
+        run.frame(50);
+        run.page.mounted.set(true);
+        draw(&mut run.cx, run.window);
+        assert_eq!(run.frame(300), 0);
+        assert_eq!(run.frame(16), 0);
+        assert_eq!(at, (run.page.scroll.offset(), run.page.list.scroll_px_offset_for_scrollbar()));
+    }
+}

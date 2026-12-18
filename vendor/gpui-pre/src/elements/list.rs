@@ -13,6 +13,7 @@ use crate::{
     Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style, StyleRefinement, Styled,
     Window, point, px, size,
 };
+use super::glide::{self, Glide};
 use collections::VecDeque;
 use refineable::Refineable as _;
 use std::{cell::RefCell, ops::Range, rc::Rc};
@@ -72,6 +73,8 @@ struct StateInner {
     measuring_behavior: ListMeasuringBehavior,
     item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
     follow_state: FollowState,
+    // Fork: the list owns its wheel motion, not a callback retaining its first layout.
+    glide: Glide,
 }
 
 #[derive(Clone, Copy)]
@@ -324,6 +327,7 @@ impl ListState {
             measuring_behavior: ListMeasuringBehavior::default(),
             item_measurement_ready: None,
             follow_state: FollowState::default(),
+            glide: Glide::default(),
         })));
         state.splice(0..0, item_count);
         state
@@ -355,6 +359,7 @@ impl ListState {
         let old_count = {
             let state = &mut *self.0.borrow_mut();
             state.reset = true;
+            state.glide.cancel();
             state.measuring_behavior.reset();
             state.set_scroll_anchor(None);
             state.scrollbar_drag_start_height = None;
@@ -558,6 +563,7 @@ impl ListState {
 
         let current_offset = self.logical_scroll_top();
         let state = &mut *self.0.borrow_mut();
+        state.glide.cancel();
 
         if distance < px(0.) {
             state.follow_state.stop_following();
@@ -590,6 +596,7 @@ impl ListState {
     /// growing (e.g. during streaming).
     pub fn scroll_to_end(&self) {
         let state = &mut *self.0.borrow_mut();
+        state.glide.cancel();
         let item_count = state.items.summary().count;
         state.set_scroll_anchor(Some(ListOffset {
             item_ix: item_count,
@@ -602,24 +609,14 @@ impl ListState {
     /// scrolls back to the bottom. In `Normal` mode, no automatic
     /// following occurs.
     pub fn set_follow_mode(&self, mode: FollowMode) {
-        if mode == FollowMode::Normal {
-            self.pause_following_tail();
-        }
-        let state = &mut *self.0.borrow_mut();
-
         match mode {
             FollowMode::Normal => {
-                state.follow_state = FollowState::Normal;
+                self.pause_following_tail();
+                self.0.borrow_mut().follow_state = FollowState::Normal;
             }
             FollowMode::Tail => {
-                state.follow_state = FollowState::Tail { is_following: true };
-                if matches!(mode, FollowMode::Tail) {
-                    let item_count = state.items.summary().count;
-                    state.set_scroll_anchor(Some(ListOffset {
-                        item_ix: item_count,
-                        offset_in_item: px(0.),
-                    }));
-                }
+                self.0.borrow_mut().follow_state = FollowState::Tail { is_following: true };
+                self.scroll_to_end();
             }
         }
     }
@@ -662,6 +659,7 @@ impl ListState {
     /// Scroll the list to the given offset
     pub fn scroll_to(&self, mut scroll_top: ListOffset) {
         let state = &mut *self.0.borrow_mut();
+        state.glide.cancel();
         let item_count = state.items.summary().count;
         if scroll_top.item_ix >= item_count {
             scroll_top.item_ix = item_count;
@@ -678,6 +676,7 @@ impl ListState {
     /// Scroll the list to the given item, such that the item is fully visible.
     pub fn scroll_to_reveal_item(&self, ix: usize) {
         let state = &mut *self.0.borrow_mut();
+        state.glide.cancel();
 
         let mut scroll_top = state.logical_scroll_top();
         let height = state
@@ -744,6 +743,7 @@ impl ListState {
     /// as items in the overdraw get measured, and help offset scroll position changes accordingly.
     pub fn scrollbar_drag_started(&self) {
         let mut state = self.0.borrow_mut();
+        state.glide.cancel();
         state.scrollbar_drag_start_height = Some(state.items.summary().height);
     }
 
@@ -864,27 +864,51 @@ impl StateInner {
         scroll_top.item_ix..cursor.start().count + 1
     }
 
+    fn scroll_max(&self, height: Pixels) -> Pixels {
+        let padding = self.last_padding.unwrap_or_default();
+        (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.))
+    }
+
+    // Fork: a splice or precise input may already have moved the anchor since paint.
+    fn wheel_top(&self, max: Pixels) -> Pixels {
+        let anchor = self.logical_scroll_top();
+        if anchor.item_ix == self.items.summary().count {
+            max
+        } else {
+            self.scroll_top(&anchor).clamp(px(0.), max)
+        }
+    }
+
     fn scroll(
         &mut self,
         scroll_top: &ListOffset,
         height: Pixels,
-        delta: Point<Pixels>,
+        delta: Option<Pixels>,
         current_view: EntityId,
         window: &mut Window,
         cx: &mut App,
     ) {
-        // Drop scroll events after a reset, since we can't calculate
-        // the new logical scroll top without the item heights
-        if self.reset || delta.y == px(0.) {
+        if self.reset || delta == Some(px(0.)) {
             return;
         }
 
-        let padding = self.last_padding.unwrap_or_default();
-        let scroll_max =
-            (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
-        let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
-            .max(px(0.))
-            .min(scroll_max);
+        let scroll_max = self.scroll_max(height);
+        let (new_scroll_top, upwards) = match delta {
+            Some(y) => ((self.scroll_top(scroll_top) - y).clamp(px(0.), scroll_max), y > px(0.)),
+            None => {
+                let top = self.wheel_top(scroll_max);
+                let next = self.glide.step(
+                    point(px(0.), -top), point(px(0.), scroll_max), self.items.summary().has_unknown_height, cx,
+                );
+                if -next.y == top {
+                    if self.glide.active() {
+                        cx.notify(current_view);
+                    }
+                    return;
+                }
+                (-next.y, -next.y < top)
+            }
+        };
 
         if self.alignment == ListAlignment::Bottom && new_scroll_top == scroll_max {
             self.set_scroll_anchor(None);
@@ -899,7 +923,7 @@ impl StateInner {
             self.set_scroll_anchor(Some(scroll_top));
         }
 
-        if delta.y > px(0.) {
+        if upwards {
             self.follow_state.stop_following();
         }
 
@@ -1387,6 +1411,7 @@ impl StateInner {
     // Scrollbar support
 
     fn set_offset_from_scrollbar(&mut self, point: Point<Pixels>) {
+        self.glide.cancel();
         let Some(bounds) = self.last_layout_bounds else {
             return;
         };
@@ -1596,6 +1621,7 @@ impl Element for List {
             ) {
                 Ok(layout) => break layout,
                 Err(autoscroll_request) => {
+                    state.glide.cancel();
                     state.set_scroll_anchor(Some(autoscroll_request));
                     autoscroll = false;
                 }
@@ -1631,19 +1657,37 @@ impl Element for List {
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
+        // Fork: scroll handlers can update views, so step outside paint. Only a new paint renews it.
+        if list_state.0.borrow_mut().glide.mounted(window, Some(hitbox_id)) {
+            let list = Rc::downgrade(&list_state.0);
+            window.on_next_frame(move |window, cx| {
+                let Some(list) = list.upgrade() else { return };
+                let mut state = list.borrow_mut();
+                if state.glide.scheduled(window, hitbox_id) {
+                    let top = state.scroll_anchor.map_or(scroll_top, |anchor| anchor.position);
+                    state.scroll(&top, height, None, current_view, window, cx);
+                }
+            });
+        }
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                let mut state = list_state.0.borrow_mut();
+                if glide::wanted(&event.delta, cx) {
+                    let by = event.delta.pixel_delta(px(20.)).y;
+                    if by != px(0.) && !state.reset {
+                        let max = point(px(0.), state.scroll_max(height));
+                        let at = point(px(0.), -state.wheel_top(max.y));
+                        if state.glide.push(point(px(0.), by), at, max, window, cx) {
+                            cx.notify(current_view);
+                        }
+                    }
+                    return;
+                }
+                state.glide.cancel();
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
-                let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
-                list_state.0.borrow_mut().scroll(
-                    &scroll_top,
-                    height,
-                    pixel_delta,
-                    current_view,
-                    window,
-                    cx,
-                )
+                let delta = accumulated_scroll_delta.pixel_delta(px(20.));
+                state.scroll(&scroll_top, height, Some(delta.y), current_view, window, cx)
             }
         });
 

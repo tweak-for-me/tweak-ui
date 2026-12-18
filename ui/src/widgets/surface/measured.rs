@@ -121,12 +121,10 @@ impl Rows {
                 }
                 if changed {
                     let scroll = &run.scroll;
-                    let mut offset = scroll.offset();
                     if bottom || at_bottom(scroll) {
                         shift = heights.top(count) - height;
                     }
-                    offset.y -= shift;
-                    scroll.set_offset(offset);
+                    scroll.adjust_for_reflow(point(px(0.), -shift));
                     window.request_animation_frame();
                 }
             });
