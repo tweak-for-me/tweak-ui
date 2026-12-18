@@ -15,7 +15,7 @@ use crate::{
     GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero, KeyBinding,
     KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
     Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
-    MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
+    MouseUpEvent, NoseShape, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
     PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
     RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
@@ -1622,6 +1622,12 @@ pub struct Window {
     /// Fork: focus moved by the keyboard; the next draw scrolls it into view (`revealing`).
     reveal_focus: bool,
     pub(crate) revealing: bool,
+    /// Fork: no cached view is reused (`cache_views`).
+    pub(crate) uncached: bool,
+    /// Fork: no `on_mouse_down_out` listener runs (`hold_outside`).
+    pub(crate) outside_held: bool,
+    /// Fork: while `capture_focus` runs, the focus handles tracked in it.
+    focus_capture: Option<Vec<FocusHandle>>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2828,6 +2834,9 @@ impl Window {
             frame_number: 0,
             reveal_focus: false,
             revealing: false,
+            uncached: false,
+            outside_held: false,
+            focus_capture: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3707,6 +3716,31 @@ impl Window {
     /// Returns whether this window is focused by the operating system (receiving key events).
     pub fn is_window_active(&self) -> bool {
         self.active.get()
+    }
+
+    /// Fork: whether a cached view may replay its last frame; off, every view draws again in each frame.
+    pub fn cache_views(&mut self, cache: bool) {
+        if self.uncached == cache {
+            self.uncached = !cache;
+            self.refresh();
+        }
+    }
+
+    /// Fork: a press reaches no `on_mouse_down_out` listener, as under a prompt: a layer that blocks the window
+    /// keeps the pops under it open.
+    pub fn hold_outside(&mut self, hold: bool) {
+        self.outside_held = hold;
+    }
+
+    /// Fork: runs `f`, a prepaint, and the focus handles its elements tracked, in order.
+    pub fn capture_focus<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<FocusHandle>) {
+        let outer = self.focus_capture.replace(Vec::new());
+        let result = f(self);
+        let captured = mem::replace(&mut self.focus_capture, outer).unwrap_or_default();
+        if let Some(outer) = &mut self.focus_capture {
+            outer.extend(captured.iter().cloned());
+        }
+        (result, captured)
     }
 
     /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
@@ -5508,11 +5542,42 @@ impl Window {
         corner_radii: Corners<Pixels>,
         shadows: &[BoxShadow],
     ) {
+        self.drop_shadows(bounds, corner_radii, shadows, false, NoseShape::default());
+    }
+
+    /// Fork: the drop shadows from `shadows` outside `bounds` only, as CSS's: a translucent element does not show its
+    /// own shadow. `nose` stands on `bounds`.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_outer_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        nose: NoseShape,
+    ) {
+        self.drop_shadows(bounds, corner_radii, shadows, true, nose);
+    }
+
+    fn drop_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        outside: bool,
+        nose: NoseShape,
+    ) {
         self.invalidator.debug_assert_paint();
+        if !shadows.iter().any(|shadow| !shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
+        let element_bounds = self.cover_bounds(nose.grow(bounds));
+        let element_corner_radii = corner_radii.scale(scale_factor);
+        let element_nose = nose.scale(scale_factor);
         for shadow in shadows {
             if shadow.inset {
                 continue;
@@ -5535,6 +5600,11 @@ impl Window {
                 shape_corner_radii: corner_radii.scale(scale_factor),
                 inset: false.into(),
                 pad: 0,
+                element_bounds,
+                element_corner_radii,
+                element_nose,
+                outside: outside.into(),
+                outside_pad: 0,
             });
         }
     }
@@ -5548,13 +5618,31 @@ impl Window {
         corner_radii: Corners<Pixels>,
         shadows: &[BoxShadow],
     ) {
+        self.paint_nosed_inset_shadows(bounds, corner_radii, shadows, NoseShape::default());
+    }
+
+    /// Fork: [`Self::paint_inset_shadows`] for a box with a nose standing on its bounds: the shadows clip to its
+    /// outline.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_nosed_inset_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        nose: NoseShape,
+    ) {
         self.invalidator.debug_assert_paint();
+        if !shadows.iter().any(|shadow| shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
-        let element_bounds = self.cover_bounds(bounds);
+        let element_bounds = self.cover_bounds(nose.grow(bounds));
         let element_corner_radii = corner_radii.scale(scale_factor);
+        let element_nose = nose.scale(scale_factor);
         for shadow in shadows {
             if !shadow.inset {
                 continue;
@@ -5580,8 +5668,46 @@ impl Window {
                 shape_corner_radii: hole_corner_radii.scale(scale_factor),
                 inset: true.into(),
                 pad: 0,
+                element_bounds,
+                element_corner_radii,
+                element_nose,
+                outside: 0,
+                outside_pad: 0,
             });
         }
+    }
+
+    /// Fork: `color` over the window but `hole`, a box of `corner_radii`, its edge fading over `feather`: a
+    /// spotlight.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_spotlight(
+        &mut self,
+        hole: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        color: Hsla,
+        feather: Pixels,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        let window = self.cover_bounds(Bounds::new(Point::default(), self.viewport_size()));
+        self.next_frame.scene.insert_primitive(Shadow {
+            order: 0,
+            blur_radius: ScaledPixels(0.),
+            bounds: window,
+            corner_radii: Corners::default(),
+            content_mask: self.snapped_content_mask(),
+            color: color.opacity(self.element_opacity()),
+            shape_bounds: window,
+            shape_corner_radii: Corners::default(),
+            inset: false.into(),
+            pad: 0,
+            element_bounds: self.cover_bounds(hole),
+            element_corner_radii: corner_radii.scale(scale_factor),
+            element_nose: NoseShape::default(),
+            outside: (feather.scale(scale_factor).0.round() as u32).max(1),
+            outside_pad: 0,
+        });
     }
 
     fn largest_border_interior(quad: &Quad) -> Bounds<ScaledPixels> {
@@ -5636,10 +5762,18 @@ impl Window {
     /// where the circular arcs meet. This will not display well when combined with dashed borders.
     /// Use `Corners::clamp_radii_for_quad_size` if the radii should fit within the bounds.
     pub fn paint_quad(&mut self, quad: PaintQuad) {
+        self.paint_nosed_quad(quad, NoseShape::default());
+    }
+
+    /// Fork: [`Self::paint_quad`] with a nose standing on its bounds; the border is one width, the largest, along
+    /// the whole outline.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_nosed_quad(&mut self, quad: PaintQuad, nose: NoseShape) {
         self.invalidator.debug_assert_paint();
 
         let opacity = self.element_opacity();
-        let snapped_bounds = self.snap_bounds(quad.bounds);
+        let snapped_bounds = self.snap_bounds(nose.grow(quad.bounds));
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
             order: 0,
@@ -5650,8 +5784,50 @@ impl Window {
             corner_radii: quad.corner_radii.scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
+            nose: nose.scale(self.scale_factor()),
+            nose_pad: [0; 2],
         };
         self.insert_quad(quad);
+    }
+
+    /// Fork: paints what was drawn under `bounds` so far, blurred and saturated within `corner_radii`: CSS
+    /// `backdrop-filter`. What is painted next lies over it. A renderer without a backdrop pass paints nothing.
+    /// `bounds` is the box; its `nose` stands on it.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_backdrop(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        filter: crate::BackdropFilter,
+        nose: NoseShape,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let bounds = nose.grow(bounds);
+
+        let scale_factor = self.scale_factor();
+        let content_mask = self.snapped_content_mask();
+        // Snapped as a quad is, so it ends where the fill does.
+        let shown = self.snap_bounds(bounds);
+        if shown.intersect(&content_mask.bounds).is_empty() {
+            return;
+        }
+        let opacity = self.element_opacity();
+        self.next_frame.scene.insert_primitive(crate::Backdrop {
+            order: 0,
+            blur_radius: filter.blur.scale(scale_factor),
+            saturation: filter.saturation,
+            refraction: filter.refraction.scale(scale_factor),
+            rim: filter.rim,
+            rim_width: px(1.).scale(scale_factor),
+            opacity,
+            bounds: shown,
+            // The blue tap bends 8% past the refraction.
+            reach: self.cover_bounds(bounds.dilate(filter.blur * 3. + filter.refraction * 1.08)),
+            corner_radii: corner_radii.scale(scale_factor),
+            content_mask,
+            nose: nose.scale(scale_factor),
+        });
     }
 
     fn insert_quad(&mut self, quad: Quad) {
@@ -5664,7 +5840,8 @@ impl Window {
 
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
-        if has_background && is_rectangle {
+        // Fork: the room of a nose is no part of a rounded box, so a nosed quad is drawn whole.
+        if quad.nose.side != 0 || (has_background && is_rectangle) {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }
@@ -5959,6 +6136,7 @@ impl Window {
                 content_mask,
                 tile,
                 opacity,
+                transformation: TransformationMatrix::unit(),
             });
         }
         Ok(())
@@ -6068,6 +6246,50 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        let unit = TransformationMatrix::unit();
+        self.insert_image(
+            bounds,
+            image_bounds,
+            corner_radii,
+            data,
+            frame_index,
+            grayscale,
+            unit,
+        )
+    }
+
+    /// Fork: as `paint_image`, turned by `transformation` (in device pixels, as `paint_svg`'s), with no rounded
+    /// corners or grayscale. Metal draws it upright.
+    pub fn paint_image_transformed(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        transformation: TransformationMatrix,
+    ) -> Result<()> {
+        self.insert_image(
+            bounds,
+            image_bounds,
+            Corners::default(),
+            data,
+            frame_index,
+            false,
+            transformation,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_image(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+        transformation: TransformationMatrix,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let visible_bounds = bounds.intersect(&image_bounds);
@@ -6169,6 +6391,7 @@ impl Window {
             corner_radii,
             tile: sub_tile,
             opacity,
+            transformation,
         });
         Ok(())
     }
@@ -6508,6 +6731,9 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
+        if let Some(captured) = &mut self.focus_capture {
+            captured.push(focus_handle.clone());
+        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }

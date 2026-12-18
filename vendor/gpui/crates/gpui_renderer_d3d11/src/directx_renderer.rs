@@ -1,3 +1,5 @@
+mod backdrop;
+
 use std::{
     ops::Range,
     slice,
@@ -184,6 +186,7 @@ struct DirectXRenderPipelines {
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
     surfaces: PipelineState<SurfaceSprite>, // Fork: video surfaces
+    backdrops: backdrop::Backdrops,         // Fork: backdrop-filter passes
 }
 
 struct DirectXGlobalElements {
@@ -339,7 +342,12 @@ impl D3D11Renderer {
         self.atlas.clone()
     }
 
-    fn pre_draw(&self, clear_color: &[f32; 4], depth_scale: f32) -> Result<()> {
+    fn pre_draw(
+        &self,
+        clear_color: &[f32; 4],
+        depth_scale: f32,
+        opaque_quad_count: u32,
+    ) -> Result<()> {
         let resources = self.resources.as_ref().expect("resources missing");
         let device_context = &self
             .devices
@@ -362,7 +370,8 @@ impl D3D11Renderer {
                 subpixel_enhanced_contrast,
                 is_bgr: is_bgr as u32,
                 depth_scale,
-                _pad: [0; 2],
+                opaque_quad_count,
+                _pad: 0,
             }],
         )?;
         unsafe {
@@ -570,12 +579,15 @@ impl D3D11Renderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         let depth_scale = quad_depth_scale(scene.quads.len());
+        // Fork: the opaque pass and quad suppression cover the quads before the first backdrop only.
+        let opaque_prefix_end = scene.opaque_prefix_quad_count();
         self.pre_draw(
             &match background_appearance {
                 WindowBackgroundAppearance::Opaque => [1.0f32; 4],
                 _ => [0.0f32; 4],
             },
             depth_scale,
+            opaque_prefix_end as u32,
         )?;
         self.upload_scene_buffers(scene)?;
 
@@ -585,14 +597,14 @@ impl D3D11Renderer {
             .and_then(|devices| devices.annotation.clone())
             .filter(|annotation| unsafe { annotation.GetStatus().as_bool() });
 
-        if !scene.quads.is_empty() {
+        if opaque_prefix_end > 0 {
             let _annotation = annotation.as_ref().map(|annotation| {
                 Annotation::new(
                     annotation,
-                    HSTRING::from(format!("opaque quads ({})", scene.quads.len())),
+                    HSTRING::from(format!("opaque quads ({opaque_prefix_end})")),
                 )
             });
-            self.draw_opaque_quads(scene.quads.len())?;
+            self.draw_opaque_quads(opaque_prefix_end)?;
         }
 
         let mut quad_cursor: u32 = 0;
@@ -638,6 +650,7 @@ impl D3D11Renderer {
                 PrimitiveBatch::Surfaces(range) => {
                     self.draw_surfaces(range.start, &scene.surfaces[range])
                 }
+                PrimitiveBatch::Backdrops(range) => self.draw_backdrops(&scene.backdrops[range]),
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }
@@ -1280,6 +1293,7 @@ impl DirectXRenderPipelines {
             subpixel_sprites,
             poly_sprites,
             surfaces,
+            backdrops: backdrop::Backdrops::new(device)?,
         })
     }
 }
@@ -1347,7 +1361,9 @@ struct GlobalParams {
     subpixel_enhanced_contrast: f32,
     is_bgr: u32,
     depth_scale: f32,
-    _pad: [u32; 2],
+    /// Fork: quads with `quad_id < opaque_quad_count` ran in the opaque pass; `draw_quads` skips the opaque ones.
+    opaque_quad_count: u32,
+    _pad: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -2056,6 +2072,9 @@ pub(crate) mod shader_resources {
         SubpixelSprite,
         PolychromeSprite,
         Surface,
+        BackdropDownsample,
+        BackdropBlur,
+        BackdropComposite,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -2102,6 +2121,24 @@ pub(crate) mod shader_resources {
             }
             (ShaderModule::Surface, ShaderStage::Vertex) => compiled_shader!("surface_vs"),
             (ShaderModule::Surface, ShaderStage::Fragment) => compiled_shader!("surface_ps"),
+            (ShaderModule::BackdropDownsample, ShaderStage::Vertex) => {
+                compiled_shader!("backdrop_downsample_vs")
+            }
+            (ShaderModule::BackdropDownsample, ShaderStage::Fragment) => {
+                compiled_shader!("backdrop_downsample_ps")
+            }
+            (ShaderModule::BackdropBlur, ShaderStage::Vertex) => {
+                compiled_shader!("backdrop_blur_vs")
+            }
+            (ShaderModule::BackdropBlur, ShaderStage::Fragment) => {
+                compiled_shader!("backdrop_blur_ps")
+            }
+            (ShaderModule::BackdropComposite, ShaderStage::Vertex) => {
+                compiled_shader!("backdrop_composite_vs")
+            }
+            (ShaderModule::BackdropComposite, ShaderStage::Fragment) => {
+                compiled_shader!("backdrop_composite_ps")
+            }
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(

@@ -17,6 +17,13 @@ Scroll:
 - `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
 - `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
 
+Shapes and effects:
+- `Styled::nose(Nose)`: a popover's nose. `Quad`, `Shadow` and `Backdrop` carry its `NoseShape`.
+- Drop shadows outside their box, as CSS: `Shadow::outside`, `Window::paint_outer_shadows`, `paint_nosed_inset_shadows`, `paint_nosed_quad`.
+- `Styled::backdrop_filter(BackdropFilter)`, `Window::paint_backdrop`: blur with a liquid glass edge. `Scene::opaque_prefix_quad_count`: the opaque prepass stops at the first backdrop.
+- `Window::paint_image_transformed`: an image turned by a matrix.
+- A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
+
 Drawing order and caching:
 - Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
@@ -49,7 +56,19 @@ Windows:
 
 New fields break struct literals without `..`:
 - `TextStyle`
+- `Style` (`backdrop_filter`, `nose`)
+- `Quad` (`nose`)
+- `Shadow` (`outside`, `element_*`)
+- `PolychromeSprite` (`transformation`)
 - `PathPromptOptions` (`filter`)
+- `Scene` (`backdrops`)
+
+New variants break an exhaustive `match` on `Primitive` or `PrimitiveBatch`.
+
+## Debts
+
+- Metal: no nose, no outside shadows, no backdrop pass. A turned image is drawn upright. Not built on a Mac.
+- wgpu (Linux, web): no backdrop pass, so a backdrop draws nothing.
 
 # Forked crates
 

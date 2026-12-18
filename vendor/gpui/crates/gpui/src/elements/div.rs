@@ -268,6 +268,7 @@ impl Interactivity {
             .push(Box::new(move |event, phase, hitbox, window, cx| {
                 if phase == DispatchPhase::Capture
                     && !window.has_active_prompt()
+                    && !window.outside_held
                     && !hitbox.contains(&window.mouse_position())
                 {
                     (listener)(event, window, cx)
@@ -6265,6 +6266,69 @@ mod tests {
 
         // Five 40px items in a 100px strip: the last one ends at 200px.
         assert_eq!(scroll_handle.offset().x, px(-100.));
+    }
+
+    #[crate::test]
+    fn held_outside_presses_reach_no_mouse_down_out(cx: &mut TestAppContext) {
+        struct Pop(Rc<Cell<usize>>);
+
+        impl Render for Pop {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let outs = self.0.clone();
+                div().size_full().child(
+                    div()
+                        .size(px(10.))
+                        .on_mouse_down_out(move |_, _, _| outs.set(outs.get() + 1)),
+                )
+            }
+        }
+
+        let outs = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let outs = outs.clone();
+            move |_, _| Pop(outs)
+        });
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let press = |cx: &mut VisualTestContext| {
+            cx.simulate_mouse_down(
+                point(px(50.), px(50.)),
+                MouseButton::Left,
+                Modifiers::default(),
+            );
+            cx.simulate_mouse_up(
+                point(px(50.), px(50.)),
+                MouseButton::Left,
+                Modifiers::default(),
+            );
+        };
+        press(cx);
+        assert_eq!(outs.get(), 1);
+        cx.update(|window, _| window.hold_outside(true));
+        press(cx);
+        assert_eq!(outs.get(), 1, "held");
+    }
+
+    #[crate::test]
+    fn capture_focus_lists_the_handles_a_prepaint_tracks(cx: &mut TestAppContext) {
+        struct Pair(FocusHandle, FocusHandle);
+
+        impl Render for Pair {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .child(div().track_focus(&self.0))
+                    .child(div().track_focus(&self.1))
+            }
+        }
+
+        let (first, second) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
+        let window = cx.add_window({
+            let (first, second) = (first.clone(), second.clone());
+            move |_, _| Pair(first, second)
+        });
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let (_, captured) =
+            cx.update(|window, cx| window.capture_focus(|window| window.draw(cx).clear(cx)));
+        assert_eq!(captured, [first, second]);
     }
 
     #[crate::test]

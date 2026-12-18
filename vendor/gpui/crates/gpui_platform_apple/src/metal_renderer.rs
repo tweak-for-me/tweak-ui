@@ -821,6 +821,8 @@ impl MetalRenderer {
                 PrimitiveBatch::NativeViews(range) => {
                     self.draw_native_views(range, instance_bindings, &command_encoder)
                 }
+                // Fork: the Metal backdrop pass is not ported yet; backdrops paint nothing.
+                PrimitiveBatch::Backdrops(_) => {}
                 PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
             }
         }

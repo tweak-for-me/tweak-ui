@@ -82,7 +82,8 @@ struct GlobalParams {
     path_paint_base: u32,
     path_curve_base: u32,
     depth_scale: f32,
-    quad_count: u32,
+    // Fork: quads before this index ran in the opaque pass; `vs_quad` skips the opaque ones.
+    opaque_quad_count: u32,
     premultiplied_alpha: u32,
     pad: u32,
 }
@@ -514,6 +515,66 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
     return color;
 }
 
+// --- noses --- //
+
+// Fork: a popover's nose, `NoseShape`; `side` 0 none, 1 to 4 top, right, bottom, left.
+struct Nose {
+    side: u32,
+    at: f32,
+    height: f32,
+    tip: f32,
+    slope: f32,
+    blend: f32,
+}
+
+struct NoseBox {
+    bounds: Bounds,
+    // The point along the box's edge from the nose's axis, and out of it.
+    local: vec2<f32>,
+}
+
+// The box `bounds` hold with its nose.
+fn nose_box(outer: Bounds, nose: Nose, point: vec2<f32>) -> NoseBox {
+    var bounds = outer;
+    var local = vec2<f32>(0.0);
+    if (nose.side == 1u) {
+        bounds.origin.y += nose.height;
+        bounds.size.y -= nose.height;
+        local = vec2<f32>(point.x - (bounds.origin.x + nose.at), bounds.origin.y - point.y);
+    } else if (nose.side == 2u) {
+        bounds.size.x -= nose.height;
+        local = vec2<f32>(point.y - (bounds.origin.y + nose.at), point.x - (bounds.origin.x + bounds.size.x));
+    } else if (nose.side == 3u) {
+        bounds.size.y -= nose.height;
+        local = vec2<f32>(point.x - (bounds.origin.x + nose.at), point.y - (bounds.origin.y + bounds.size.y));
+    } else if (nose.side == 4u) {
+        bounds.origin.x += nose.height;
+        bounds.size.x -= nose.height;
+        local = vec2<f32>(point.y - (bounds.origin.y + nose.at), bounds.origin.x - point.x);
+    }
+    return NoseBox(bounds, local);
+}
+
+// Fork: the signed distance to a box and its nose, a wedge with a rounded tip melted into the box (polynomial smooth
+// minimum): the border and the shadow's clip follow one outline. As `shaders.hlsl`'s.
+fn shape_sdf(point: vec2<f32>, bounds: Bounds, corner_radii: Corners, nose: Nose) -> f32 {
+    if (nose.side == 0u) {
+        return quad_sdf(point, bounds, corner_radii);
+    }
+    let shaped = nose_box(bounds, nose, point);
+    let local = shaped.local;
+    let body = quad_sdf(point, shaped.bounds, corner_radii);
+    // Below the box's edge the wedge stays as it is there, fading out with depth, or it would open the far edge.
+    let q = vec2<f32>(abs(local.x), max(local.y, 0.0) - (nose.height - nose.tip));
+    let inverse = inverseSqrt(1.0 + nose.slope * nose.slope);
+    let slope = vec2<f32>(nose.slope * inverse, inverse);
+    let wedge = select(q.x * slope.y + q.y * slope.x, length(q), q.x * slope.x - q.y * slope.y < 0.0);
+    let nosed = wedge - nose.tip + 2.0 * max(-local.y, 0.0);
+    let blend = max(nose.blend, 0.001);
+    let melt = max(blend - abs(body - nosed), 0.0) / blend;
+    return min(body, nosed) - melt * melt * blend * 0.25;
+}
+
 // --- quads --- //
 
 struct Quad {
@@ -525,6 +586,8 @@ struct Quad {
     border_color: Hsla,
     corner_radii: Corners,
     border_widths: Edges,
+    nose: Nose,
+    nose_pad: vec2<u32>,
 }
 
 fn has_rounded_corners(corner_radii: Corners) -> bool {
@@ -542,7 +605,7 @@ fn has_border(border_widths: Edges) -> bool {
 }
 
 fn is_shaped(quad: Quad) -> bool {
-    return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths);
+    return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths) || quad.nose.side != 0u;
 }
 
 const CULLED_POSITION: vec4<f32> = vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -556,7 +619,20 @@ fn is_opaque_rectangle(quad: Quad) -> bool {
     return quad.background.tag == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
-        && !has_border(quad.border_widths);
+        && !has_border(quad.border_widths)
+        && quad.nose.side == 0u;
+}
+
+// Fork: a quad with a nose: one border width, the largest, along the whole outline.
+fn nosed_quad(quad: Quad, position: vec2<f32>, background: vec4<f32>, border: vec4<f32>) -> vec4<f32> {
+    let width = max(max(quad.border_widths.top, quad.border_widths.right),
+                    max(quad.border_widths.bottom, quad.border_widths.left));
+    let outer = shape_sdf(position, quad.bounds, quad.corner_radii, quad.nose);
+    var color = background;
+    if (width > 0.0) {
+        color = mix(background, over(background, border), saturate(0.5 + outer + width));
+    }
+    return blend_color(color, saturate(0.5 - outer));
 }
 
 struct QuadVarying {
@@ -574,7 +650,7 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let quad = load_quad(instance_id);
 
     var out = QuadVarying();
-    if (is_opaque_rectangle(quad)) {
+    if (instance_id < globals.opaque_quad_count && is_opaque_rectangle(quad)) {
         out.position = CULLED_POSITION;
         return out;
     }
@@ -604,6 +680,9 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     let prepared = PreparedBackground(input.background_color0, input.background_color1,
         input.background_tag);
     let background = background_color(prepared, quad.background, quad.bounds, input.position.xy);
+    if (quad.nose.side != 0u) {
+        return nosed_quad(quad, input.position.xy, background, input.border_color);
+    }
     let unrounded = !has_rounded_corners(quad.corner_radii);
 
     let size = quad.bounds.size;
@@ -970,7 +1049,7 @@ struct OpaqueQuadVarying {
 
 @vertex
 fn vs_opaque_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> OpaqueQuadVarying {
-    let quad_id = globals.quad_count - 1u - instance_id;
+    let quad_id = globals.opaque_quad_count - 1u - instance_id;
     let quad = load_quad(quad_id);
 
     var out = OpaqueQuadVarying();
@@ -1010,6 +1089,13 @@ struct Shadow {
     // 0 = drop shadow, 1 = inset shadow.
     inset: u32,
     pad: u32, // align to 8 bytes
+    // Fork: the element's outline, which `outside` and an inset shadow clip to.
+    element_bounds: Bounds,
+    element_corner_radii: Corners,
+    element_nose: Nose,
+    // Fork: above 0, a drop shadow left out of the element, its edge fading over this many pixels.
+    outside: u32,
+    outside_pad: u32,
 }
 
 struct ShadowVarying {
@@ -1120,12 +1206,18 @@ fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
         alpha = blurred_rounded_rect(input.position.xy - center, blur);
     }
 
-    if (shadow.inset != 0u) {
-        // The inset shadow is the complement of the (blurred) hole rect, clipped to the element.
-        // `saturate(0.5 - d)` gives a 1-pixel antialiased edge: d <= -0.5 -> 1, d >= 0.5 -> 0.
-        alpha = 1.0 - alpha;
-        let element_distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
-        alpha *= saturate(0.5 - element_distance);
+    // The inset shadow is the complement of the (blurred) hole rect, clipped to the element; Fork: an `outside` one,
+    // as CSS's drop shadows, is clipped out of it. `saturate(0.5 + d / edge)` fades over `edge` pixels: 1 is
+    // antialiased.
+    if (shadow.inset != 0u || shadow.outside != 0u) {
+        var element_distance = shape_sdf(input.position.xy, shadow.element_bounds,
+                                         shadow.element_corner_radii, shadow.element_nose);
+        if (shadow.inset != 0u) {
+            alpha = 1.0 - alpha;
+            element_distance = -element_distance;
+        }
+        let edge = max(f32(shadow.outside), 1.0);
+        alpha *= saturate(0.5 + element_distance / edge);
     }
 
     return blend_color(input.color, alpha);
@@ -1420,14 +1512,22 @@ struct PolychromeSprite {
     bounds: Bounds,
     content_mask: Bounds,
     corner_radii: Corners,
+    transformation: TransformationMatrix,
 }
 
+// Fork: a turned sprite is clipped per pixel, as a monochrome one; an upright one keeps its cut quad.
+fn is_unit(m: TransformationMatrix) -> bool {
+    return all(m.rotation_scale[0] == vec2<f32>(1.0, 0.0))
+        && all(m.rotation_scale[1] == vec2<f32>(0.0, 1.0))
+        && all(m.translation == vec2<f32>(0.0));
+}
 
 struct PolySpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
     @location(2) @interpolate(flat) opacity: f32,
+    @location(3) clip_distances: vec4<f32>,
 }
 
 @vertex
@@ -1436,9 +1536,16 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let sprite = load_poly_sprite(instance_id);
 
     var out = PolySpriteVarying();
-    let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
-    out.position = to_device_position_impl(clipped.position);
-    out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+    if (is_unit(sprite.transformation)) {
+        let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
+        out.position = to_device_position_impl(clipped.position);
+        out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+        out.clip_distances = vec4<f32>(1.0);
+    } else {
+        out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
+        out.tile_position = to_tile_position(unit_vertex, sprite.tile);
+        out.clip_distances = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
+    }
     let simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     out.sprite_id = instance_id | select(0u, SIMPLE_PRIMITIVE_FLAG, simple);
     out.opacity = sprite.opacity;
@@ -1448,6 +1555,12 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     var color = textureSample(t_sprite, s_sprite, input.tile_position);
+
+    // Alpha clip after using the derivatives.
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(color, input.opacity);
     }
