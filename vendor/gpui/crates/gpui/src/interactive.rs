@@ -603,6 +603,10 @@ pub struct PinchEvent {
 
     /// The phase of the pinch gesture.
     pub phase: TouchPhase,
+
+    /// Fork: signed clockwise radians since the last two-touch event.
+    #[cfg(target_arch = "wasm32")]
+    pub rotation: f32,
 }
 
 impl Sealed for PinchEvent {}
