@@ -30,6 +30,8 @@ pub struct FontRenderingParams {
 pub struct D3D11Session {
     devices: DirectXDevices,
     disable_direct_composition: bool,
+    // Fork: set once a window's composition swap chain failed; later windows skip it.
+    composition_failed: Arc<AtomicBool>,
     invalidate_devices: Arc<AtomicBool>,
 }
 
@@ -39,13 +41,14 @@ impl D3D11Session {
         Ok(Self {
             devices: DirectXDevices::new().context("Creating DirectX devices")?,
             disable_direct_composition,
+            composition_failed: Arc::new(AtomicBool::new(false)),
             invalidate_devices: Arc::new(AtomicBool::new(false)),
         })
     }
 
     /// Whether windows need a DirectComposition presentation target.
     pub fn uses_direct_composition(&self) -> bool {
-        !self.disable_direct_composition
+        !self.disable_direct_composition && !self.composition_failed.load(Ordering::Relaxed)
     }
 
     /// Creates the renderer for a window with the platform's font preferences.
@@ -54,14 +57,19 @@ impl D3D11Session {
         hwnd: HWND,
         font_params: FontRenderingParams,
     ) -> Result<D3D11Renderer> {
-        D3D11Renderer::new(
+        let wants_composition = self.uses_direct_composition();
+        let renderer = D3D11Renderer::new(
             hwnd,
             &self.devices,
-            self.disable_direct_composition,
+            !wants_composition,
             font_params,
             self.invalidate_devices.clone(),
         )
-        .context("Creating DirectX renderer")
+        .context("Creating DirectX renderer")?;
+        if wants_composition && !renderer.uses_direct_composition() {
+            self.composition_failed.store(true, Ordering::Relaxed);
+        }
+        Ok(renderer)
     }
 
     /// Rebuilds one window's resources using the recovered session's devices.

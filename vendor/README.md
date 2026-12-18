@@ -9,11 +9,20 @@ Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries
 Text and focus:
 - Tab stops are a log sorted once on use.
 
+Windows of another program:
+- `keystroke_in`: a key typed into another thread's window, in its layout.
+
 Accessibility:
 - `InteractiveElement::aria_disabled`, `no_hover`.
 - `Interactivity::{tracked_focus, tab_order, has_hover}` read back what a caller set.
 - An assistive tech Click focuses first.
 - `Window::capture_a11y_debug` opts out of per-frame tree retention.
+
+Windows:
+- Vsync wakes a window only on frame demand. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
+- A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
+- Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
+- A failed composition swap chain falls back to a window one.
 
 # Forked crates
 

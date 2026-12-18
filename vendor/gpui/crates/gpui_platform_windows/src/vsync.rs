@@ -1,5 +1,8 @@
 use std::{
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -22,6 +25,25 @@ static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
 
 const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
 const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
+
+/// Fork: whether a window asked for a frame. Producers on the UI thread set it and
+/// the vsync thread takes it, so only a window that asked is invalidated per vblank.
+pub(crate) struct FrameDemand(AtomicBool);
+
+impl FrameDemand {
+    pub(crate) fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    pub(crate) fn request(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Fork: keep demand while drawing is suspended.
+    pub(crate) fn take_if_drawable(&self, drawable: bool) -> bool {
+        drawable && self.0.swap(false, Ordering::AcqRel)
+    }
+}
 
 pub(crate) struct VSyncProvider {
     interval: Duration,
@@ -87,6 +109,32 @@ fn retrieve_duration(counts: u64, ticks_per_second: u64) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_demand_is_consumed_once() {
+        let demand = FrameDemand::new();
+        assert!(!demand.take_if_drawable(true));
+        demand.request();
+        assert!(demand.take_if_drawable(true));
+        assert!(!demand.take_if_drawable(true));
+    }
+
+    #[test]
+    fn frame_demand_is_kept_while_not_drawable() {
+        let demand = FrameDemand::new();
+        demand.request();
+        assert!(!demand.take_if_drawable(false));
+        assert!(demand.take_if_drawable(true));
+    }
+
+    #[test]
+    fn frame_demand_requested_after_take_is_kept() {
+        let demand = FrameDemand::new();
+        demand.request();
+        assert!(demand.take_if_drawable(true));
+        demand.request();
+        assert!(demand.take_if_drawable(true));
+    }
 
     #[test]
     fn successful_compositor_wait_reports_native_callback() {

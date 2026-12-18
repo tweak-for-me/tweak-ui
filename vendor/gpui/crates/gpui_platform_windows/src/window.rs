@@ -58,6 +58,8 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    /// Fork: shared with the vsync thread, which invalidates only windows that asked for a frame.
+    pub(crate) frame_demand: Arc<FrameDemand>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -65,7 +67,7 @@ pub struct WindowsWindowState {
     pub last_reported_capslock: Cell<Option<Capslock>>,
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
-    pub direct_manipulation: DirectManipulationHandler,
+    pub direct_manipulation: Option<DirectManipulationHandler>,
 
     pub(crate) renderer: RefCell<GraphicsRenderer>,
     /// Set when the next `draw_window` call must be treated as a forced
@@ -82,6 +84,8 @@ pub struct WindowsWindowState {
     /// Shared with [`WindowsPlatformState::cursor_visible`].
     pub cursor_visible: Arc<AtomicBool>,
     pub nc_button_pressed: Cell<Option<u32>>,
+    /// Fork: the edge drag under way under Wine, see `WindowsWindowInner::start_wine_resize`.
+    pub(crate) wine_resize: Cell<Option<WineResize>>,
 
     pub display: Cell<WindowsDisplay>,
     /// Shared with [`WindowsPlatformState::draw_coordinator`] and every other window.
@@ -159,8 +163,12 @@ impl WindowsWindowState {
         let fullscreen = None;
         let initial_placement = None;
 
-        let direct_manipulation = DirectManipulationHandler::new(hwnd, scale_factor)
-            .context("initializing Direct Manipulation")?;
+        let frame_demand = Arc::new(FrameDemand::new());
+        // Fork: Wine stubs Direct Manipulation; the window then only lacks touchpad gestures.
+        let direct_manipulation =
+            DirectManipulationHandler::new(hwnd, scale_factor, Arc::clone(&frame_demand))
+                .context("initializing Direct Manipulation")
+                .log_err();
 
         Ok(Self {
             origin: Cell::new(origin),
@@ -174,6 +182,7 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            frame_demand,
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -187,6 +196,7 @@ impl WindowsWindowState {
             current_cursor: Cell::new(current_cursor),
             cursor_visible,
             nc_button_pressed: Cell::new(nc_button_pressed),
+            wine_resize: Cell::new(None),
             display: Cell::new(display),
             fullscreen: Cell::new(fullscreen),
             initial_placement: Cell::new(initial_placement),
@@ -268,7 +278,7 @@ impl WindowsWindowInner {
     /// has no notification for a window fully covered by other windows, so
     /// that case reports `Visible`.
     pub(crate) fn visibility(&self) -> WindowVisibility {
-        if is_window_presentable(self.hwnd) {
+        if window_presentation(self.hwnd) == WindowPresentation::Visible {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -499,7 +509,8 @@ impl WindowsWindow {
         );
 
         let (mut dwexstyle, dwstyle) = if params.kind == WindowKind::PopUp {
-            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WINDOW_STYLE(0x0))
+            // Fork: not overlapped (0), which Windows gives a caption, so a frame and rounded corners.
+            (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP)
         } else {
             let mut dwstyle = WS_SYSMENU;
 
@@ -577,6 +588,26 @@ impl WindowsWindow {
         let this = context.inner.take().transpose()?;
         let hwnd = creation_result?;
         let this = this.unwrap();
+
+        // Fork: the composition swap chain failed and a window one took over, which needs a redirection bitmap.
+        if dwexstyle.contains(WS_EX_NOREDIRECTIONBITMAP)
+            && !this.state.renderer.borrow().uses_direct_composition()
+        {
+            let dwexstyle = WINDOW_EX_STYLE(dwexstyle.0 & !WS_EX_NOREDIRECTIONBITMAP.0);
+            unsafe { set_window_long(hwnd, GWL_EXSTYLE, dwexstyle.0 as isize) };
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            }
+            .log_err();
+        }
 
         register_drag_drop(&this)?;
         set_non_rude_hwnd(hwnd, true);
@@ -989,6 +1020,17 @@ impl PlatformWindow for WindowsWindow {
         self.state.is_fullscreen()
     }
 
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        // Fork: GPUI's wakeups ask the vsync thread for a frame.
+        let demand = Arc::clone(&self.state.frame_demand);
+        Some(Rc::new(move || demand.request()))
+    }
+
+    fn schedule_frame(&self) {
+        // Fork: GPUI's follow-up and throttled frames ask the vsync thread for a frame.
+        self.state.frame_demand.request();
+    }
+
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
     }
@@ -1061,7 +1103,18 @@ impl PlatformWindow for WindowsWindow {
             .set(Some(callback));
     }
 
+    fn prepare_frame(&self) -> bool {
+        // Fork: a draw outside a frame request (key dispatch, effects) leaves a frame to present,
+        // which only a frame request does.
+        self.state.draw_coordinator.set_unpresented(true);
+        if !self.state.draw_coordinator.is_drawing() {
+            self.state.frame_demand.request();
+        }
+        false
+    }
+
     fn draw(&self, scene: &Scene) {
+        self.state.draw_coordinator.set_unpresented(false);
         self.state
             .renderer
             .borrow_mut()
@@ -1107,6 +1160,12 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+        // Fork: Wine's UI Automation faults while `QueuedEvents::raise` runs inside a draw (an access violation Wine
+        // swallows at the window procedure, leaving the `App` borrowed for good). With no adapter the core never turns
+        // the tree on, and every a11y path here already takes `None`.
+        if crate::util::under_wine() {
+            return;
+        }
         let action_handler = A11yActionHandler(callbacks.action);
         let is_focused = unsafe { GetForegroundWindow() } == self.inner.hwnd;
 
@@ -1410,6 +1469,14 @@ struct AccentPolicy {
 }
 
 type Color = (u8, u8, u8, u8);
+
+/// Fork: where an edge drag under Wine started: the hit-test code of the grabbed edge, the cursor and the window rectangle then.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WineResize {
+    pub hit: u32,
+    pub cursor: POINT,
+    pub rect: RECT,
+}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct WindowBorderOffset {
@@ -1730,14 +1797,18 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
     }
 }
 
-/// Whether the window's contents can reach the screen: it's shown, not
-/// minimized, and not cloaked by DWM, which hides windows on other virtual
-/// desktops without changing their visible state.
-pub(crate) fn is_window_presentable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) }
+// Fork: an app-cloaked window is hidden but still needs frames for mirrors and reveals.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WindowPresentation {
+    Visible,
+    Offscreen,
+    Suspended,
 }
 
-fn is_cloaked(hwnd: HWND) -> bool {
+pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
+    if unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() } {
+        return WindowPresentation::Suspended;
+    }
     let mut cloaked = 0u32;
     unsafe {
         DwmGetWindowAttribute(
@@ -1747,14 +1818,37 @@ fn is_cloaked(hwnd: HWND) -> bool {
             std::mem::size_of::<u32>() as u32,
         )
     }
-    .is_ok_and(|()| cloaked != 0)
+    .map_or(WindowPresentation::Visible, |()| {
+        presentation_for_cloak(cloaked)
+    })
+}
+
+fn presentation_for_cloak(flags: u32) -> WindowPresentation {
+    match flags {
+        0 => WindowPresentation::Visible,
+        DWM_CLOAKED_APP => WindowPresentation::Offscreen,
+        _ => WindowPresentation::Suspended,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ClickState;
+    use super::{ClickState, WindowPresentation::*, presentation_for_cloak};
     use gpui::{DevicePixels, MouseButton, point};
     use std::time::Duration;
+    use windows::Win32::Graphics::Dwm::{
+        DWM_CLOAKED_APP, DWM_CLOAKED_INHERITED, DWM_CLOAKED_SHELL,
+    };
+
+    #[test]
+    fn only_an_app_cloak_keeps_frames_running_offscreen() {
+        assert_eq!(presentation_for_cloak(0), Visible);
+        assert_eq!(presentation_for_cloak(DWM_CLOAKED_APP), Offscreen);
+        for flag in [DWM_CLOAKED_SHELL, DWM_CLOAKED_INHERITED] {
+            assert_eq!(presentation_for_cloak(flag), Suspended);
+            assert_eq!(presentation_for_cloak(flag | DWM_CLOAKED_APP), Suspended);
+        }
+    }
 
     #[test]
     fn test_double_click_interval() {

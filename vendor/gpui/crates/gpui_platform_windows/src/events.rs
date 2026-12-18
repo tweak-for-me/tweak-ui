@@ -45,13 +45,26 @@ pub(crate) struct DrawCoordinator {
     /// nest GPUI draws. Nested draws are wasted work whose output is
     /// immediately redrawn, so we defer them instead.
     drawing: Cell<bool>,
+    /// Fork: GPUI drew some window and has not presented it yet. A frame request GPUI gets
+    /// while its own draw is on the stack is skipped, so a `draw_window` seeing this asks again.
+    unpresented: Cell<bool>,
 }
 
 impl DrawCoordinator {
     pub(crate) fn new() -> Self {
         Self {
             drawing: Cell::new(false),
+            unpresented: Cell::new(false),
         }
+    }
+
+    pub(crate) fn set_unpresented(&self, unpresented: bool) {
+        self.unpresented.set(unpresented);
+    }
+
+    /// Fork: whether a `draw_window` is running, so GPUI's own request for a frame is on its way.
+    pub(crate) fn is_drawing(&self) -> bool {
+        self.drawing.get()
     }
 
     fn try_begin_draw(&self) -> Option<DrawWindowGuard<'_>> {
@@ -100,6 +113,7 @@ impl WindowsWindowInner {
             WM_MOVE => self.handle_move_msg(handle, lparam),
             WM_SIZE => self.handle_size_msg(wparam, lparam),
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
+            WM_WINDOWPOSCHANGING => self.handle_window_pos_changing_msg(handle, lparam),
             WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
             WM_TIMER => self.handle_timer_msg(handle, wparam),
@@ -110,6 +124,10 @@ impl WindowsWindowInner {
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(),
+            WM_MOUSEMOVE if self.state.wine_resize.get().is_some() => self.wine_resize_step(handle),
+            WM_LBUTTONUP | WM_CAPTURECHANGED if self.state.wine_resize.get().is_some() => {
+                self.wine_resize_end()
+            }
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
@@ -209,6 +227,10 @@ impl WindowsWindowInner {
     }
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
+        // Fork: fullscreen fills the monitor, even one smaller than the minimum.
+        if self.state.is_fullscreen() {
+            return None;
+        }
         let min_size = self.state.min_size?;
         let scale_factor = self.state.scale_factor.get();
         let boarder_offset = &self.state.border_offset;
@@ -219,6 +241,110 @@ impl WindowsWindowInner {
                 + boarder_offset.width_offset.get();
             minmax_info.ptMinTrackSize.y = min_size.height.scale(scale_factor).as_f32() as i32
                 + boarder_offset.height_offset.get();
+        }
+        Some(0)
+    }
+
+    /// Fork: under Wine a drag of a window edge is ours, not the window manager's. Left to `DefWindowProc` Wine hands it to
+    /// the window manager (`_NET_WM_MOVERESIZE`) with no minimum size, so the window is squashed below ours. Here the cursor
+    /// is captured, the rectangle is worked out from where the drag began, held to the minimum size, and the window is
+    /// drawn at the new size at once, as the timer of the size-move loop does on Windows.
+    fn start_wine_resize(&self, handle: HWND, hit: u32) -> Option<isize> {
+        let mut cursor = POINT::default();
+        let mut rect = RECT::default();
+        unsafe {
+            GetCursorPos(&mut cursor).log_err()?;
+            GetWindowRect(handle, &mut rect).log_err()?;
+            SetCapture(handle);
+        }
+        self.state
+            .wine_resize
+            .set(Some(WineResize { hit, cursor, rect }));
+        Some(0)
+    }
+
+    fn wine_resize_step(&self, handle: HWND) -> Option<isize> {
+        let drag = self.state.wine_resize.get()?;
+        let mut cursor = POINT::default();
+        unsafe { GetCursorPos(&mut cursor) }.log_err()?;
+        let (dx, dy) = (cursor.x - drag.cursor.x, cursor.y - drag.cursor.y);
+        let scale_factor = self.state.scale_factor.get();
+        let (min_width, min_height) = self.state.min_size.map_or((1, 1), |min| {
+            (
+                min.width.scale(scale_factor).as_f32() as i32,
+                min.height.scale(scale_factor).as_f32() as i32,
+            )
+        });
+        let RECT {
+            mut left,
+            mut top,
+            mut right,
+            mut bottom,
+        } = drag.rect;
+        if matches!(drag.hit, HTLEFT | HTTOPLEFT | HTBOTTOMLEFT) {
+            left = (left + dx).min(right - min_width);
+        }
+        if matches!(drag.hit, HTRIGHT | HTTOPRIGHT | HTBOTTOMRIGHT) {
+            right = (right + dx).max(left + min_width);
+        }
+        if matches!(drag.hit, HTTOP | HTTOPLEFT | HTTOPRIGHT) {
+            top = (top + dy).min(bottom - min_height);
+        }
+        if matches!(drag.hit, HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT) {
+            bottom = (bottom + dy).max(top + min_height);
+        }
+        unsafe {
+            SetWindowPos(
+                handle,
+                None,
+                left,
+                top,
+                right - left,
+                bottom - top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .log_err();
+        self.draw_window(handle, false);
+        Some(0)
+    }
+
+    fn wine_resize_end(&self) -> Option<isize> {
+        self.state.wine_resize.set(None);
+        unsafe { ReleaseCapture().log_err() };
+        Some(0)
+    }
+
+    /// Fork: under Wine the window manager can also resize the window by itself (a keyboard shortcut, a drag with a
+    /// modifier key); `WM_GETMINMAXINFO` is not asked then, so the minimum size is kept here.
+    fn handle_window_pos_changing_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+        if !crate::util::under_wine() || self.state.is_fullscreen() || self.state.is_maximized() {
+            return None;
+        }
+        let min_size = self.state.min_size?;
+        // SAFETY: for this message `lparam` points to the `WINDOWPOS` the system is about to apply.
+        let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+        if pos.flags.0 & SWP_NOSIZE.0 != 0 || unsafe { IsIconic(handle) }.as_bool() {
+            return None;
+        }
+        let scale_factor = self.state.scale_factor.get();
+        let min_width = min_size.width.scale(scale_factor).as_f32() as i32;
+        let min_height = min_size.height.scale(scale_factor).as_f32() as i32;
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(handle, &mut rect) }.log_err();
+        let can_move = pos.flags.0 & SWP_NOMOVE.0 == 0;
+        // A dragged left or top edge moves with the size: the opposite edge stays where it was.
+        if pos.cx < min_width {
+            if can_move && pos.x != rect.left {
+                pos.x = rect.right - min_width;
+            }
+            pos.cx = min_width;
+        }
+        if pos.cy < min_height {
+            if can_move && pos.y != rect.top {
+                pos.y = rect.bottom - min_height;
+            }
+            pos.cy = min_height;
         }
         Some(0)
     }
@@ -786,6 +912,12 @@ impl WindowsWindowInner {
             return None;
         }
 
+        // Fork: Wine has no DWM and paints the frame `DefWindowProc` keeps on three sides (classic 3D, white). With
+        // no frame at all, `handle_hit_test_msg` finds the edges. A maximized window keeps the default.
+        if crate::util::under_wine() && !self.state.is_maximized() {
+            return Some(0);
+        }
+
         unsafe {
             let params = lparam.0 as *mut NCCALCSIZE_PARAMS;
             let saved_top = (*params).rgrc[0].top;
@@ -883,21 +1015,27 @@ impl WindowsWindowInner {
         let new_dpi = wparam.loword() as f32;
 
         let is_maximized = self.state.is_maximized();
+        let is_fullscreen = self.state.is_fullscreen();
         let new_scale_factor = new_dpi / USER_DEFAULT_SCREEN_DPI as f32;
         self.state.scale_factor.set(new_scale_factor);
         self.state.border_offset.update(handle).log_err();
 
-        self.state
-            .direct_manipulation
-            .set_scale_factor(new_scale_factor);
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.set_scale_factor(new_scale_factor);
+        }
 
-        if is_maximized {
+        if is_maximized || is_fullscreen {
             // Get the monitor and its work area at the new DPI
             let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST) };
             let mut monitor_info: MONITORINFO = unsafe { std::mem::zeroed() };
             monitor_info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
             if unsafe { GetMonitorInfoW(monitor, &mut monitor_info) }.as_bool() {
-                let work_area = monitor_info.rcWork;
+                // Fork: fullscreen keeps filling its whole monitor, not the work area.
+                let work_area = if is_fullscreen {
+                    monitor_info.rcMonitor
+                } else {
+                    monitor_info.rcWork
+                };
                 let width = work_area.right - work_area.left;
                 let height = work_area.bottom - work_area.top;
 
@@ -1018,6 +1156,34 @@ impl WindowsWindowInner {
         };
 
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        if crate::util::under_wine() && self.is_resizable && !self.state.is_maximized() {
+            // Fork: no frame under Wine (see `handle_calc_client_size`), so all four edges and corners are ours; the
+            // client area is the whole window, its coordinates are the window's.
+            let edge = (6 * dpi as i32 / 96).max(frame_x).max(frame_y);
+            let mut rect = RECT::default();
+            unsafe { GetWindowRect(handle, &mut rect) }.log_err();
+            let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+            let (left, top) = (cursor_point.x < edge, cursor_point.y < edge);
+            let (right, bottom) = (
+                cursor_point.x >= width - edge,
+                cursor_point.y >= height - edge,
+            );
+            let hit = match (left, right, top, bottom) {
+                (true, _, true, _) => HTTOPLEFT,
+                (_, true, true, _) => HTTOPRIGHT,
+                (true, _, _, true) => HTBOTTOMLEFT,
+                (_, true, _, true) => HTBOTTOMRIGHT,
+                (true, ..) => HTLEFT,
+                (_, true, ..) => HTRIGHT,
+                (_, _, true, _) => HTTOP,
+                (_, _, _, true) => HTBOTTOM,
+                _ => 0,
+            };
+            if hit != 0 {
+                return Some(hit as _);
+            }
+            return drag_area;
+        }
         if self.is_resizable
             && !self.state.is_maximized()
             && 0 <= cursor_point.y
@@ -1073,6 +1239,23 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
+        // Fork: the edge drag is ours under Wine, see `start_wine_resize`.
+        if button == MouseButton::Left
+            && matches!(
+                wparam.0 as u32,
+                HTLEFT
+                    | HTRIGHT
+                    | HTTOP
+                    | HTTOPLEFT
+                    | HTTOPRIGHT
+                    | HTBOTTOM
+                    | HTBOTTOMLEFT
+                    | HTBOTTOMRIGHT
+            )
+            && crate::util::under_wine()
+        {
+            return self.start_wine_resize(handle, wparam.0 as u32);
+        }
         if let Some(mut func) = self.state.callbacks.input.take() {
             let scale_factor = self.state.scale_factor.get();
             let mut cursor_point = POINT {
@@ -1362,11 +1545,15 @@ impl WindowsWindowInner {
         // between) is treated as a forced render so it both clears
         // `skip_draws` and bypasses the view cache.
         self.state.force_render_pending.set(true);
+        // Fork: the forced render must find a frame request even if the forced message is deferred.
+        self.state.frame_demand.request();
         Some(0)
     }
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
-        self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.on_pointer_hit_test(wparam);
+        }
         None
     }
 
@@ -1380,23 +1567,35 @@ impl WindowsWindowInner {
             // Validate the region so a nested message pump doesn't keep
             // re-dispatching WM_PAINT for the still-invalid region in a busy
             // loop until the in-progress draw unwinds. The vsync thread
-            // re-invalidates every window on each vsync (see
+            // invalidates a window that has frame demand (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            // Fork: the vsync consumed the demand that brought this draw, so ask again.
+            self.state.frame_demand.request();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
-        let mut request_frame = self.state.callbacks.request_frame.take()?;
+        let Some(mut request_frame) = self.state.callbacks.request_frame.take() else {
+            // Fork: no frame was drawn (callback not installed yet, or restored from minimized later), so keep the demand.
+            self.state.frame_demand.request();
+            return None;
+        };
 
-        self.state.direct_manipulation.update();
+        // Fork: validate before drawing, so an invalidation the vsync thread makes for demand
+        // raised during this draw is not swallowed by a trailing ValidateRect.
+        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
-        let events = self.state.direct_manipulation.drain_events();
-        if !events.is_empty() {
-            if let Some(mut func) = self.state.callbacks.input.take() {
-                for event in events {
-                    func(event);
+        if let Some(direct_manipulation) = &self.state.direct_manipulation {
+            direct_manipulation.update();
+
+            let events = direct_manipulation.drain_events();
+            if !events.is_empty() {
+                if let Some(mut func) = self.state.callbacks.input.take() {
+                    for event in events {
+                        func(event);
+                    }
+                    self.state.callbacks.input.set(Some(func));
                 }
-                self.state.callbacks.input.set(Some(func));
             }
         }
 
@@ -1419,7 +1618,14 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+        // Fork: a gesture or its inertia is advanced by `update` above, so it needs a frame each vsync.
+        let gesture_active =
+            (self.state.direct_manipulation.as_ref()).is_some_and(|dm| dm.is_active());
+        // Fork: the vsync spent the demand for this draw, so ask again if GPUI skipped the request
+        // (a draw of its own was on the stack) and left that draw unpresented.
+        if gesture_active || self.state.draw_coordinator.unpresented.get() {
+            self.state.frame_demand.request();
+        }
 
         Some(0)
     }
@@ -1650,7 +1856,7 @@ fn parse_normal_key(
 
     let key = parse_immutable(vkey).or_else(|| {
         let scan_code = lparam.hiword() & 0xFF;
-        get_keystroke_key(vkey, scan_code as u32, &mut modifiers)
+        get_keystroke_key(vkey, scan_code as u32, &mut modifiers, current_layout())
     })?;
 
     Some((
@@ -1663,6 +1869,60 @@ fn parse_normal_key(
     ))
 }
 
+/// Fork: the keystroke a key typed into another thread's window makes, as `WM_KEYDOWN` makes one here, in that
+/// thread's `layout` (an `HKL`) with the keys `keyboard_state` holds (as `GetKeyboardState` gives them); `scan_code` is
+/// the message's high word. `None` for a modifier, Caps Lock, `VK_PACKET`, a key without a name, or a dead key: no
+/// `WM_CHAR` follows to compose it.
+pub fn keystroke_in(
+    vkey: u16,
+    scan_code: u16,
+    mut modifiers: Modifiers,
+    keyboard_state: [u8; 256],
+    layout: isize,
+) -> Option<Keystroke> {
+    let (vkey, layout) = (VIRTUAL_KEY(vkey), HKL(layout as _));
+    if matches!(
+        vkey,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+            | VK_CAPITAL
+            | VK_PACKET
+    ) {
+        return None;
+    }
+    let mut buffer = [0u16; 8];
+    let typed = unsafe {
+        ToUnicodeEx(
+            vkey.0 as u32,
+            scan_code as u32,
+            &keyboard_state,
+            &mut buffer,
+            0x4,
+            Some(layout),
+        )
+    };
+    if typed < 0 {
+        return None;
+    }
+    let (key_char, _) = process_key_in(vkey, scan_code, keyboard_state, layout);
+    let key = parse_immutable(vkey)
+        .or_else(|| get_keystroke_key(vkey, (scan_code & 0xFF) as u32, &mut modifiers, layout))?;
+    Some(Keystroke {
+        modifiers,
+        key,
+        key_char,
+    })
+}
+
 fn process_key(vkey: VIRTUAL_KEY, scan_code: u16) -> (Option<String>, bool) {
     let mut keyboard_state = [0u8; 256];
     unsafe {
@@ -1671,14 +1931,25 @@ fn process_key(vkey: VIRTUAL_KEY, scan_code: u16) -> (Option<String>, bool) {
         }
     }
 
+    process_key_in(vkey, scan_code, keyboard_state, current_layout())
+}
+
+// Fork: `layout` is the keyboard layout to translate with, not necessarily this thread's.
+fn process_key_in(
+    vkey: VIRTUAL_KEY,
+    scan_code: u16,
+    keyboard_state: [u8; 256],
+    layout: HKL,
+) -> (Option<String>, bool) {
     let mut buffer_c = [0u16; 8];
     let result_c = unsafe {
-        ToUnicode(
+        ToUnicodeEx(
             vkey.0 as u32,
             scan_code as u32,
-            Some(&keyboard_state),
+            &keyboard_state,
             &mut buffer_c,
             0x4,
+            Some(layout),
         )
     };
 
@@ -1723,12 +1994,13 @@ fn process_key(vkey: VIRTUAL_KEY, scan_code: u16) -> (Option<String>, bool) {
 
     let mut buffer_c_no_modifiers = [0u16; 8];
     let result_c_no_modifiers = unsafe {
-        ToUnicode(
+        ToUnicodeEx(
             vkey.0 as u32,
             scan_code as u32,
-            Some(&state_no_modifiers),
+            &state_no_modifiers,
             &mut buffer_c_no_modifiers,
             0x4,
+            Some(layout),
         )
     };
 
