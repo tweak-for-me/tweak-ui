@@ -1511,14 +1511,22 @@ struct PolychromeSprite {
     bounds: Bounds,
     content_mask: Bounds,
     corner_radii: Corners,
+    transformation: TransformationMatrix,
 }
 
+// Fork: a turned sprite is clipped per pixel, as a monochrome one; an upright one keeps its cut quad.
+fn is_unit(m: TransformationMatrix) -> bool {
+    return all(m.rotation_scale[0] == vec2<f32>(1.0, 0.0))
+        && all(m.rotation_scale[1] == vec2<f32>(0.0, 1.0))
+        && all(m.translation == vec2<f32>(0.0));
+}
 
 struct PolySpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) sprite_id: u32,
     @location(2) @interpolate(flat) opacity: f32,
+    @location(3) clip_distances: vec4<f32>,
 }
 
 @vertex
@@ -1527,9 +1535,16 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let sprite = load_poly_sprite(instance_id);
 
     var out = PolySpriteVarying();
-    let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
-    out.position = to_device_position_impl(clipped.position);
-    out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+    if (is_unit(sprite.transformation)) {
+        let clipped = clip_to_mask(unit_vertex, sprite.bounds, sprite.content_mask);
+        out.position = to_device_position_impl(clipped.position);
+        out.tile_position = to_tile_position(clipped.unit_vertex, sprite.tile);
+        out.clip_distances = vec4<f32>(1.0);
+    } else {
+        out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
+        out.tile_position = to_tile_position(unit_vertex, sprite.tile);
+        out.clip_distances = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
+    }
     let simple = !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
     out.sprite_id = instance_id | select(0u, SIMPLE_PRIMITIVE_FLAG, simple);
     out.opacity = sprite.opacity;
@@ -1539,6 +1554,12 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 @fragment
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     var color = textureSample(t_sprite, s_sprite, input.tile_position);
+
+    // Alpha clip after using the derivatives.
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(color, input.opacity);
     }

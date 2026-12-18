@@ -536,6 +536,9 @@ impl Primitive {
         match self {
             Primitive::MonochromeSprite(sprite) => sprite.transformation,
             Primitive::SubpixelSprite(sprite) => sprite.transformation,
+            // Fork: a turned image is ordered and culled by its turned bounds; Metal still draws it upright.
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            Primitive::PolychromeSprite(sprite) => sprite.transformation,
             _ => TransformationMatrix::unit(),
         }
     }
@@ -1236,6 +1239,8 @@ pub struct PolychromeSprite {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub corner_radii: Corners<ScaledPixels>,
+    /// Fork: unit for every image but a turned one, which has no rounded corners or grayscale.
+    pub transformation: TransformationMatrix,
 }
 
 impl From<PolychromeSprite> for Primitive {
@@ -1397,7 +1402,7 @@ impl From<PaintedPath> for Primitive {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{point, size};
+    use crate::{AtlasTextureKind, TileId, point, size};
 
     fn square(x: f32) -> Bounds<ScaledPixels> {
         Bounds {
@@ -1424,6 +1429,42 @@ mod tests {
             thickness: ScaledPixels(1.),
             wavy: false.into(),
         }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    #[test]
+    fn a_turned_image_is_clipped_by_its_turned_bounds() {
+        let mask = Bounds {
+            origin: point(ScaledPixels(0.), ScaledPixels(0.)),
+            size: size(ScaledPixels(100.), ScaledPixels(100.)),
+        };
+        let sprite = |transformation| PolychromeSprite {
+            order: 0,
+            pad: 0,
+            tile: AtlasTile {
+                texture_id: AtlasTextureId {
+                    index: 0,
+                    kind: AtlasTextureKind::Polychrome,
+                },
+                tile_id: TileId(0),
+                padding: 0,
+                bounds: Bounds::default(),
+            },
+            grayscale: false.into(),
+            opacity: 1.,
+            bounds: square(0.),
+            content_mask: ContentMask { bounds: mask },
+            corner_radii: Corners::default(),
+            transformation,
+        };
+
+        let unit = Primitive::from(sprite(TransformationMatrix::unit()));
+        assert_eq!(unit.clipped_bounds(), square(0.));
+
+        let moved =
+            TransformationMatrix::unit().translate(point(ScaledPixels(50.), ScaledPixels(0.)));
+        let turned = Primitive::from(sprite(moved));
+        assert_eq!(turned.clipped_bounds(), square(50.));
     }
 
     fn batch_labels(scene: &mut Scene) -> Vec<String> {
