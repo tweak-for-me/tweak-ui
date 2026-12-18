@@ -11,6 +11,8 @@ Text and focus:
 - Tab stops are a log sorted once on use.
 
 Drawing order and caching:
+- Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
+- Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
 - `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
 Windows of another program:

@@ -54,7 +54,8 @@ use std::{
     any::{Any, TypeId},
     borrow::Cow,
     cell::{Cell, RefCell},
-    cmp,
+    cmp::{self, Reverse},
+    collections::BinaryHeap,
     fmt::{Debug, Display},
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -1033,9 +1034,18 @@ impl std::ops::Deref for ElementIdStack {
     }
 }
 
+/// Fork: a deferred draw's key, its priority in each layer it is nested in, outermost first.
+/// Compared as a path, a nested draw stays between its layer and the next; the tree's key is empty.
+pub(crate) type StackKey = SmallVec<[usize; 4]>;
+
+/// Fork: the key of a draw at `priority`, declared in the one keyed `parent`.
+fn stack_key(parent: &[usize], priority: usize) -> StackKey {
+    parent.iter().copied().chain([priority]).collect()
+}
+
 pub(crate) struct DeferredDraw {
     current_view: EntityId,
-    priority: usize,
+    priority: StackKey,
     parent_node: DispatchNodeId,
     element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
@@ -1074,6 +1084,8 @@ pub(crate) struct Frame {
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector_hitboxes: FxHashMap<HitboxId, crate::InspectorElementId>,
     pub(crate) tab_stops: TabStopMap,
+    /// Fork: the views that read each entity while drawn; its notify draws them again.
+    readers: FxHashMap<EntityId, SmallVec<[EntityId; 2]>>,
 }
 
 #[derive(Clone, Default)]
@@ -1094,6 +1106,7 @@ pub(crate) struct PaintIndex {
     mouse_listeners_index: usize,
     input_handlers_index: usize,
     cursor_styles_index: usize,
+    window_control_hitboxes_index: usize,
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
@@ -1101,6 +1114,16 @@ pub(crate) struct PaintIndex {
 }
 
 impl Frame {
+    /// Fork: `reader` read `entities` in this frame.
+    pub(crate) fn record_reads(&mut self, reader: EntityId, entities: &FxHashSet<EntityId>) {
+        for entity in entities {
+            let readers = self.readers.entry(*entity).or_default();
+            if !readers.contains(&reader) {
+                readers.push(reader);
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn record_debug_bounds(&mut self, selector: String, bounds: Bounds<Pixels>) {
         self.debug_bounds.insert(selector.clone(), bounds);
@@ -1135,6 +1158,7 @@ impl Frame {
             #[cfg(any(feature = "inspector", debug_assertions))]
             inspector_hitboxes: FxHashMap::default(),
             tab_stops: TabStopMap::default(),
+            readers: FxHashMap::default(),
         }
     }
 
@@ -1152,6 +1176,7 @@ impl Frame {
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
+        self.readers.clear();
         self.focus = None;
 
         #[cfg(any(test, feature = "test-support"))]
@@ -1589,9 +1614,11 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
-    /// Fork: the priority of the deferred draw being prepainted (0 for the tree), which an outline in it
+    /// Fork: the key of the deferred draw being prepainted (empty for the tree), which an outline in it
     /// takes; `None` once they are, so none is queued in a prompt, a drag or a tooltip.
-    pub(crate) deferred_priority: Option<usize>,
+    pub(crate) deferred_priority: Option<StackKey>,
+    /// Fork: counts draws; a cached view replays only ranges of the frame just before.
+    pub(crate) frame_number: u64,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2795,6 +2822,7 @@ impl Window {
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
             deferred_priority: None,
+            frame_number: 0,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -4219,6 +4247,7 @@ impl Window {
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
+        self.frame_number += 1;
 
         if self.platform_window.prepare_frame() {
             self.refresh();
@@ -4410,6 +4439,10 @@ impl Window {
         let mut views = self.invalidator.take_views();
         for entity in views.drain() {
             self.mark_view_dirty(entity);
+            let readers = self.rendered_frame.readers.get(&entity).cloned();
+            for reader in readers.into_iter().flatten() {
+                self.mark_view_dirty(reader);
+            }
         }
         self.invalidator.replace_views(views);
     }
@@ -4485,7 +4518,7 @@ impl Window {
     fn draw_roots(&mut self, cx: &mut App) {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
-        self.deferred_priority = Some(0);
+        self.deferred_priority = Some(StackKey::new());
 
         self.a11y.sync_active_flag();
         if self.a11y.is_active() {
@@ -4695,22 +4728,17 @@ impl Window {
         // slices on the next frame. Moving the draws out and re-appending them
         // shifts the indices of nested draws, causing reused subtrees to graft
         // the wrong deferred draws and panic in the dispatch tree.
-        let mut round_start = 0;
-        let mut depth = 0;
-        loop {
-            let round_end = self.next_frame.deferred_draws.len();
-            if round_start == round_end {
-                break;
-            }
+        //
+        // Fork: in paint's order, the lowest key first (ties by index, as paint's stable sort) and
+        // a nested draw after its peers, not by rounds: hitboxes stack as painted.
+        let key = |draws: &[DeferredDraw], ix: usize| Reverse((draws[ix].priority.clone(), ix));
+        let draws = &self.next_frame.deferred_draws;
+        let mut pending: BinaryHeap<_> = (0..draws.len()).map(|ix| key(draws, ix)).collect();
+        while let Some(Reverse((priority, deferred_draw_ix))) = pending.pop() {
             // Limit maximum nesting depth to prevent infinite loops.
-            assert!(depth < 10, "Exceeded maximum (10) deferred depth");
-            depth += 1;
-
-            // Sort this round by priority.
-            let mut traversal_order = (round_start..round_end).collect::<SmallVec<[usize; 8]>>();
-            traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
-
-            for deferred_draw_ix in traversal_order {
+            assert!(priority.len() <= 10, "Exceeded maximum (10) deferred depth");
+            let queued = self.next_frame.deferred_draws.len();
+            {
                 let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
@@ -4727,8 +4755,7 @@ impl Window {
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
-                self.deferred_priority =
-                    Some(self.next_frame.deferred_draws[deferred_draw_ix].priority);
+                self.deferred_priority = Some(priority);
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4762,9 +4789,10 @@ impl Window {
                     prepaint_start..prepaint_end;
             }
 
+            let draws = &self.next_frame.deferred_draws;
+            pending.extend((queued..draws.len()).map(|ix| key(draws, ix)));
             self.element_id_stack.clear();
             self.text_style_stack.clear();
-            round_start = round_end;
         }
         self.deferred_priority = None;
     }
@@ -4806,6 +4834,8 @@ impl Window {
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
+            self.next_frame
+                .record_reads(deferred_draw.current_view, &deferred_draw.accessed_entities);
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
@@ -4814,7 +4844,8 @@ impl Window {
     fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
         let deferred_count = self.next_frame.deferred_draws.len();
         let mut sorted_indices = (0..deferred_count).collect::<SmallVec<[_; 8]>>();
-        sorted_indices.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
+        let draws = &self.next_frame.deferred_draws;
+        sorted_indices.sort_by(|&a, &b| draws[a].priority.cmp(&draws[b].priority));
         sorted_indices
     }
 
@@ -4871,7 +4902,7 @@ impl Window {
                     text_style_stack: deferred_draw.text_style_stack.clone(),
                     content_mask: deferred_draw.content_mask,
                     rem_size: deferred_draw.rem_size,
-                    priority: deferred_draw.priority,
+                    priority: deferred_draw.priority.clone(),
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
@@ -4889,6 +4920,7 @@ impl Window {
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
             cursor_styles_index: self.next_frame.cursor_styles.len(),
+            window_control_hitboxes_index: self.next_frame.window_control_hitboxes.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
@@ -4908,6 +4940,13 @@ impl Window {
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
+                .iter()
+                .cloned(),
+        );
+        // Fork: a replayed view keeps its title bar's drag and caption areas, or the window stops moving.
+        self.next_frame.window_control_hitboxes.extend(
+            self.rendered_frame.window_control_hitboxes[range.start.window_control_hitboxes_index
+                ..range.end.window_control_hitboxes_index]
                 .iter()
                 .cloned(),
         );
@@ -5351,6 +5390,23 @@ impl Window {
         priority: usize,
         content_mask: Option<ContentMask<Pixels>>,
     ) {
+        // Fork: a stacking context. The draw's place is its priority within the deferred draw it
+        // is declared in: one nested in a layer stays over that layer and under the next one.
+        let key = stack_key(
+            self.deferred_priority.as_deref().unwrap_or_default(),
+            priority,
+        );
+        self.defer_draw_keyed(element, absolute_offset, key, content_mask);
+    }
+
+    /// Fork: `defer_draw` at a key as it is: where an outline stands in the layer it decorates.
+    fn defer_draw_keyed(
+        &mut self,
+        element: AnyElement,
+        absolute_offset: Point<Pixels>,
+        priority: StackKey,
+        content_mask: Option<ContentMask<Pixels>>,
+    ) {
         self.invalidator.debug_assert_prepaint();
         let parent_node = self.next_frame.dispatch_tree.active_node_id().unwrap();
         self.next_frame.deferred_draws.push(DeferredDraw {
@@ -5382,7 +5438,11 @@ impl Window {
     ) {
         let ancestors = self.content_mask().bounds;
         // Not in a prompt, a drag or a tooltip, nor for a box clipped away.
-        let Some(priority) = self.deferred_priority.filter(|_| !ancestors.is_empty()) else {
+        let Some(priority) = self
+            .deferred_priority
+            .clone()
+            .filter(|_| !ancestors.is_empty())
+        else {
             return;
         };
         let reach = ring.offset + ring.width;
@@ -5410,7 +5470,7 @@ impl Window {
         let mask = ContentMask {
             bounds: ancestors.dilate(reach.max(px(0.))),
         };
-        self.defer_draw(element, outer.origin, priority, Some(mask));
+        self.defer_draw_keyed(element, outer.origin, priority, Some(mask));
     }
 
     /// Creates a new painting layer. A "layer" is a batch of geometry that are
@@ -9059,6 +9119,23 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
         Ok(())
     } else {
         ELEMENT_ARENA.try_with(|arena| callback(&mut arena.borrow_mut()))
+    }
+}
+
+#[cfg(test)]
+mod stack_key_tests {
+    use super::{StackKey, stack_key};
+
+    #[test]
+    fn a_nested_draw_stays_between_its_layer_and_the_next() {
+        let low = stack_key(&[], 1);
+        let high = stack_key(&[], 2);
+        let nested = stack_key(&low, usize::MAX);
+        assert!(low < nested && nested < high);
+        assert!(stack_key(&nested, 5) < high);
+        // Upstream's whole range orders, as it did before nesting.
+        assert!(stack_key(&[], 1024) < stack_key(&[], 2048));
+        assert!(StackKey::new() < low);
     }
 }
 
