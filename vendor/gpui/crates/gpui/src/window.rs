@@ -4900,9 +4900,10 @@ impl Window {
                 .iter()
                 .map(|(id, type_id)| (id.clone(), *type_id)),
         );
+        // Fork: replay borrows the other frame's log instead of a slice of it.
         self.next_frame.tab_stops.replay(
-            &self.rendered_frame.tab_stops.insertion_history
-                [range.start.tab_handle_index..range.end.tab_handle_index],
+            &self.rendered_frame.tab_stops,
+            range.start.tab_handle_index..range.end.tab_handle_index,
         );
 
         self.text_system
