@@ -702,9 +702,11 @@ mod tests {
 
     impl Render for Holder {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .child(self.0.clone().cached(StyleRefinement::default().size_full()))
+            div().size_full().child(
+                self.0
+                    .clone()
+                    .cached(StyleRefinement::default().size_full()),
+            )
         }
     }
 

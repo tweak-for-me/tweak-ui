@@ -1058,6 +1058,8 @@ pub struct App {
     pub(crate) mode: GpuiMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
     pub(crate) reduce_motion: bool,
+    // Fork: zero keeps wheel input immediate.
+    smooth_wheel: Duration,
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
     power_mode: PowerMode,
@@ -1177,6 +1179,7 @@ impl App {
                 quitting: false,
                 cursor_hide_mode: CursorHideMode::default(),
                 reduce_motion: false,
+                smooth_wheel: Duration::ZERO,
                 synced_animation_epoch,
                 power_mode,
                 accessibility_force_disabled: false,
@@ -1526,6 +1529,21 @@ impl App {
             self.reduce_motion = reduce_motion;
             self.refresh_windows();
         }
+    }
+
+    /// Fork: effective wheel smoothing. Reduced motion always scrolls immediately.
+    pub fn smooth_wheel(&self) -> Duration {
+        if self.reduce_motion() {
+            Duration::ZERO
+        } else {
+            self.smooth_wheel
+        }
+    }
+
+    /// Fork: ease line deltas to rest over three time constants. Zero (default) is
+    /// immediate. Pixel deltas already have device-specific inertia.
+    pub fn set_smooth_wheel(&mut self, time_constant: Duration) {
+        self.smooth_wheel = time_constant;
     }
 
     /// Schedules all windows in the application to be redrawn. This can be called

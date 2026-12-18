@@ -378,6 +378,10 @@ impl Element for UniformList {
             });
             handle.deferred_scroll_to_item.take()
         });
+        // Fork: an explicit jump takes precedence over a wheel gesture.
+        if shared_scroll_to_item.is_some() {
+            self.interactivity.cancel_glide();
+        }
 
         self.interactivity.prepaint(
             global_id,

@@ -15,6 +15,7 @@
 //! and Tailwind-like styling that you can use to build your own custom elements. Div is
 //! constructed by combining these two systems into an all-in-one element.
 
+use super::glide::{self, Glide};
 use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
     DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
@@ -2273,7 +2274,7 @@ pub struct Interactivity {
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
-    pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    pub(crate) ongoing_scroll: Option<Rc<RefCell<ScrollInput>>>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2436,7 +2437,7 @@ impl Interactivity {
                     self.ongoing_scroll = Some(
                         element_state
                             .ongoing_scroll
-                            .get_or_insert_with(|| Rc::new(RefCell::new(OngoingScroll::default())))
+                            .get_or_insert_with(Rc::default)
                             .clone(),
                     );
                 }
@@ -2572,8 +2573,13 @@ impl Interactivity {
                                     .set(hitbox.bounds.intersect(&hitbox.content_mask.bounds));
                             }
 
-                            let scroll_offset =
-                                self.clamp_scroll_position(bounds, &style, window, cx);
+                            let scroll_offset = self.clamp_scroll_position(
+                                bounds,
+                                &style,
+                                hitbox.as_ref().map(|h| h.id),
+                                window,
+                                cx,
+                            );
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
@@ -2613,12 +2619,20 @@ impl Interactivity {
             || window.is_inspector_picking(cx)
     }
 
+    // Fork: explicit navigation supersedes pending wheel input.
+    pub(super) fn cancel_glide(&self) {
+        if let Some(input) = &self.ongoing_scroll {
+            input.borrow_mut().glide.cancel();
+        }
+    }
+
     fn clamp_scroll_position(
         &self,
         bounds: Bounds<Pixels>,
         style: &Style,
+        hitbox: Option<HitboxId>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Point<Pixels> {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
@@ -2678,6 +2692,31 @@ impl Interactivity {
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
                 scroll_handle_state.max_offset = scroll_max;
                 scroll_handle_state.bounds = bounds;
+            }
+
+            // Fork: only the mounted scroll container advances a glide, with this frame's limits.
+            if let Some(input) = &self.ongoing_scroll {
+                let mut input = input.borrow_mut();
+                let scrolls = |overflow, max| {
+                    if overflow == Overflow::Scroll {
+                        max
+                    } else {
+                        px(0.)
+                    }
+                };
+                input.max = point(
+                    scrolls(style.overflow.x, scroll_max.x),
+                    scrolls(style.overflow.y, scroll_max.y),
+                );
+                if scroll_to_bottom {
+                    input.glide.cancel();
+                } else if input.glide.mounted(window, hitbox) {
+                    let max = input.max;
+                    *scroll_offset = input.glide.step(*scroll_offset, max, false, cx);
+                    if input.glide.active() {
+                        window.request_animation_frame();
+                    }
+                }
             }
 
             *scroll_offset
@@ -3532,8 +3571,9 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) {
-        if let Some(scroll_offset) = self.scroll_offset.clone() {
-            let ongoing_scroll = self.ongoing_scroll.clone();
+        if let (Some(scroll_offset), Some(input)) =
+            (self.scroll_offset.clone(), self.ongoing_scroll.clone())
+        {
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -3542,17 +3582,15 @@ impl Interactivity {
             let current_view = window.current_view();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
-                    let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
 
-                    if restrict_scroll_to_axis
-                        && event.delta.precise()
-                        && let Some(ongoing_scroll) = &ongoing_scroll
-                    {
-                        ongoing_scroll
-                            .borrow_mut()
-                            .filter(&mut delta, event.touch_phase);
+                    let mut input = input.borrow_mut();
+                    let smooth = glide::wanted(&event.delta, cx);
+                    if !smooth {
+                        input.glide.cancel();
+                    }
+                    if restrict_scroll_to_axis && event.delta.precise() {
+                        input.precise.filter(&mut delta, event.touch_phase);
                     }
 
                     let mut delta_x = match overflow.x {
@@ -3580,11 +3618,22 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
-                    if *scroll_offset != old_scroll_offset {
-                        cx.notify(current_view);
+                    let delta = point(delta_x, delta_y);
+                    if delta == Point::default() {
+                        return;
                     }
+                    if smooth {
+                        let max = input.max;
+                        if !input
+                            .glide
+                            .push(delta, *scroll_offset.borrow(), max, window, cx)
+                        {
+                            return;
+                        }
+                    } else {
+                        *scroll_offset.borrow_mut() += delta;
+                    }
+                    cx.notify(current_view);
                 }
             });
         }
@@ -3828,7 +3877,7 @@ pub struct InteractiveElementState {
     /// blur). `None` means no activation key is pending.
     pub(crate) pending_keyboard_down: Option<Rc<RefCell<Option<u64>>>>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
-    ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    ongoing_scroll: Option<Rc<RefCell<ScrollInput>>>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
     /// The bounds of the element's hitbox in the latest prepaint, used to check whether a pending
     /// or visible tooltip is still hovered after the element has moved.
@@ -4428,10 +4477,18 @@ impl ScrollAnchor {
     }
 }
 
+// Fork: precise and wheel input share the same per-scroll-container allocation.
+#[derive(Default, Debug)]
+pub(crate) struct ScrollInput {
+    precise: OngoingScroll,
+    glide: Glide,
+    max: Point<Pixels>,
+}
+
 #[derive(Default, Debug)]
 struct ScrollHandleState {
     offset: Rc<RefCell<Point<Pixels>>>,
-    ongoing_scroll: Rc<RefCell<OngoingScroll>>,
+    ongoing_scroll: Rc<RefCell<ScrollInput>>,
     bounds: Bounds<Pixels>,
     max_offset: Point<Pixels>,
     child_bounds: Vec<Bounds<Pixels>>,
@@ -4560,6 +4617,7 @@ impl ScrollHandle {
 
         let active_item = match state.child_bounds.get(active_item.index) {
             Some(bounds) => {
+                state.ongoing_scroll.borrow_mut().glide.cancel();
                 let mut scroll_offset = state.offset.borrow_mut();
 
                 match active_item.strategy {
@@ -4610,7 +4668,13 @@ impl ScrollHandle {
     /// As you scroll further down the offset becomes more negative.
     pub fn set_offset(&self, position: Point<Pixels>) {
         let state = self.0.borrow();
+        state.ongoing_scroll.borrow_mut().glide.cancel();
         *state.offset.borrow_mut() = position;
+    }
+
+    /// Fork: compensate for a change in row measurements without interrupting the wheel.
+    pub fn adjust_for_reflow(&self, shift: Point<Pixels>) {
+        *self.0.borrow().offset.borrow_mut() += shift;
     }
 
     /// Get the logical scroll top, based on a child index and a pixel offset.
@@ -4654,10 +4718,10 @@ mod tests {
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
-        Keystroke, MouseMoveEvent, ScrollDelta, TestAppContext, TouchEvent, TouchId, canvas,
-        util::FluentBuilder as _,
+        Keystroke, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchEvent,
+        TouchId, VisualTestContext, canvas, util::FluentBuilder as _,
     };
-    use std::{cell::Cell, rc::Weak};
+    use std::{cell::Cell, rc::Weak, time::Duration};
 
     struct GroupHoverTestView {
         render_count: Rc<Cell<usize>>,
@@ -6128,6 +6192,56 @@ mod tests {
 
         // Five 40px items in a 100px strip: the last one ends at 200px.
         assert_eq!(scroll_handle.offset().x, px(-100.));
+    }
+
+    #[crate::test]
+    fn smooth_wheel_eases_lines_and_keeps_pixels_immediate(cx: &mut TestAppContext) {
+        struct Column(ScrollHandle);
+
+        impl Render for Column {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("column")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .child(div().h(px(10_000.)))
+            }
+        }
+
+        cx.update(|cx| cx.set_smooth_wheel(Duration::from_millis(50)));
+        let scroll_handle = ScrollHandle::new();
+        let window = cx.add_window({
+            let scroll_handle = scroll_handle.clone();
+            move |_, _| Column(scroll_handle)
+        });
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let wheel = |delta| ScrollWheelEvent {
+            position: point(px(10.), px(10.)),
+            delta,
+            ..Default::default()
+        };
+
+        let frame = |cx: &mut VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+        frame(cx);
+        cx.simulate_event(wheel(ScrollDelta::Lines(point(0., -1.))));
+        frame(cx);
+        assert_eq!(
+            scroll_handle.offset().y,
+            px(0.),
+            "a line glides from where it was"
+        );
+        cx.executor().advance_clock(Duration::from_millis(200));
+        frame(cx);
+        let line = scroll_handle.offset().y;
+        assert!(line < px(0.), "the glide ends at the line");
+
+        cx.simulate_event(wheel(ScrollDelta::Pixels(point(px(0.), px(-30.)))));
+        assert_eq!(
+            scroll_handle.offset().y,
+            line - px(30.),
+            "pixels move at once"
+        );
     }
 
     struct ContentSizedGrid;
