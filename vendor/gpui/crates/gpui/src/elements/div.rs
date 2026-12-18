@@ -19,12 +19,12 @@ use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
     DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
     ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
-    HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
-    KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
-    MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels,
-    Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
-    TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
+    HitboxBehavior, HitboxId, Hsla, InspectorElementId, IsZero, KeyContext, KeyDownEvent,
+    KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent,
+    ModifiersChangedEvent, MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement,
+    PinchEvent, Pixels, Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement,
+    Styled, Task, TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
 };
 use gpui_util::{ResultExt, collections::FxHashMap};
 use refineable::Refineable;
@@ -1352,6 +1352,29 @@ pub trait InteractiveElement: Sized {
         self.interactivity().focus_visible_style = Some(Box::new(f(StyleRefinement::default())));
         self
     }
+
+    /// Fork: a ring drawn while this element has keyboard focus, as CSS
+    /// `:focus-visible { outline }`, but over everything at its draw priority and clipped only by
+    /// its ancestors' mask grown by the ring.
+    fn focus_outline(mut self, outline: Outline) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().focus_outline = Some(outline);
+        self
+    }
+}
+
+/// Fork: a focus ring, as CSS `outline`: `offset` from the box as CSS `outline-offset`,
+/// `-width` to draw it inside.
+#[derive(Clone, Copy, Debug)]
+pub struct Outline {
+    /// The ring's color.
+    pub color: Hsla,
+    /// The ring's thickness.
+    pub width: Pixels,
+    /// The gap between the box and the ring.
+    pub offset: Pixels,
 }
 
 /// A trait for elements that want to use the standard GPUI interactivity features
@@ -2258,6 +2281,9 @@ pub struct Interactivity {
     pub(crate) focus_style: Option<Box<StyleRefinement>>,
     pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
+    pub(crate) focus_outline: Option<Outline>,
+    /// Fork: the opacity this frame's outline is drawn at, set when the box paints.
+    pub(crate) outline_shown: Option<Rc<Cell<f32>>>,
     pub(crate) hover_style: Option<Box<StyleRefinement>>,
     pub(crate) group_hover_style: Option<GroupStyle>,
     pub(crate) active_style: Option<Box<StyleRefinement>>,
@@ -2482,6 +2508,22 @@ impl Interactivity {
                     element_state.map(|element_state| element_state.unwrap_or_default());
                 let style = self.compute_style_internal(None, element_state.as_mut(), window, cx);
 
+                // Fork: the focus ring, deferred over the tree.
+                if let Some(outline) = self.focus_outline
+                    && window.last_input_was_keyboard()
+                    && self
+                        .tracked_focus_handle
+                        .as_ref()
+                        .is_some_and(|handle| handle.is_focused(window))
+                {
+                    let radii = style
+                        .corner_radii
+                        .to_pixels(window.rem_size())
+                        .clamp_radii_for_quad_size(bounds.size);
+                    let shown = self.outline_shown.insert(Rc::default()).clone();
+                    window.defer_outline(bounds, radii, outline, shown, cx);
+                }
+
                 if let Some(element_state) = element_state.as_mut() {
                     if let Some(clicked_state) = element_state.clicked_state.as_ref() {
                         let clicked_state = clicked_state.borrow();
@@ -2690,6 +2732,10 @@ impl Interactivity {
                 }
 
                 window.with_element_opacity(style.opacity, |window| {
+                    // Fork: the outline is drawn at the opacity its box painted with.
+                    if let Some(shown) = &self.outline_shown {
+                        shown.set(window.element_opacity());
+                    }
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
@@ -5929,6 +5975,75 @@ mod tests {
             .unwrap();
 
         assert_eq!(focused, Some(item_b.id));
+    }
+
+    struct FocusRing {
+        focus: FocusHandle,
+    }
+
+    impl Render for FocusRing {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .id("ringed")
+                    .track_focus(&self.focus)
+                    .mt(px(20.))
+                    .ml(px(20.))
+                    .w(px(50.))
+                    .h(px(30.))
+                    .focus_outline(Outline {
+                        color: crate::red(),
+                        width: px(2.),
+                        offset: px(1.),
+                    }),
+            )
+        }
+    }
+
+    fn ring_quads(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<Bounds<Pixels>> {
+        cx.update_window(window, |_, window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .filter(|quad| quad.border_widths.top.0 > 0.)
+                .map(|quad| quad.bounds.map(|value| px(value.0)))
+                .collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn focus_outline_is_drawn_for_keyboard_focus_only() {
+        let mut cx = TestAppContext::single();
+        let focus = cx.update(|cx| cx.focus_handle());
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let focus = focus.clone();
+                move |_, _| FocusRing { focus }
+            })
+            .into();
+
+        focus_and_draw(&mut cx, window, &focus);
+        assert!(ring_quads(&mut cx, window).is_empty());
+
+        key_down(&mut cx, window, "a");
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        // The renderer may split the ring into strips; together they span the ring's box.
+        let rings = ring_quads(&mut cx, window);
+        let scale = cx
+            .update_window(window, |_, window, _| window.scale_factor())
+            .unwrap();
+        let span = rings
+            .iter()
+            .fold(rings[0], |span, bounds| span.union(bounds));
+        assert_eq!(
+            span,
+            Bounds::new(
+                point(px(17. * scale), px(17. * scale)),
+                size(px(56. * scale), px(36. * scale)),
+            )
+        );
     }
 
     #[gpui::test]

@@ -1585,6 +1585,9 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
+    /// Fork: the priority of the deferred draw being prepainted (0 for the tree), which an outline in it
+    /// takes; `None` once they are, so none is queued in a prompt, a drag or a tooltip.
+    pub(crate) deferred_priority: Option<usize>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2784,6 +2787,7 @@ impl Window {
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
+            deferred_priority: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -4460,6 +4464,7 @@ impl Window {
     fn draw_roots(&mut self, cx: &mut App) {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
+        self.deferred_priority = Some(0);
 
         self.a11y.sync_active_flag();
         if self.a11y.is_active() {
@@ -4701,6 +4706,8 @@ impl Window {
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
+                self.deferred_priority =
+                    Some(self.next_frame.deferred_draws[deferred_draw_ix].priority);
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4738,6 +4745,7 @@ impl Window {
             self.text_style_stack.clear();
             round_start = round_end;
         }
+        self.deferred_priority = None;
     }
 
     fn paint_deferred_draws(&mut self, cx: &mut App) {
@@ -5338,6 +5346,50 @@ impl Window {
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
         });
+    }
+
+    /// Fork: `ring` around `bounds`, drawn over the tree at the current draw priority, in the
+    /// ancestors' mask grown by the ring so a box at a clip's edge keeps it. `shown` is the box's
+    /// opacity as painted, left 0 if it is not: hidden, or under a hidden ancestor.
+    pub(crate) fn defer_outline(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        radii: Corners<Pixels>,
+        ring: crate::elements::Outline,
+        shown: Rc<Cell<f32>>,
+        cx: &mut App,
+    ) {
+        let ancestors = self.content_mask().bounds;
+        // Not in a prompt, a drag or a tooltip, nor for a box clipped away.
+        let Some(priority) = self.deferred_priority.filter(|_| !ancestors.is_empty()) else {
+            return;
+        };
+        let reach = ring.offset + ring.width;
+        let outer = bounds.dilate(reach);
+        let radii = radii.map(|radius| (*radius + reach).max(px(0.)));
+        let mut element = crate::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                if shown.get() > 0. {
+                    window.paint_quad(quad(
+                        bounds,
+                        radii,
+                        transparent_black(),
+                        ring.width,
+                        ring.color.opacity(shown.get()),
+                        BorderStyle::Solid,
+                    ))
+                }
+            },
+        )
+        .w(outer.size.width)
+        .h(outer.size.height)
+        .into_any_element();
+        element.layout_as_root(outer.size.into(), self, cx);
+        let mask = ContentMask {
+            bounds: ancestors.dilate(reach.max(px(0.))),
+        };
+        self.defer_draw(element, outer.origin, priority, Some(mask));
     }
 
     /// Creates a new painting layer. A "layer" is a batch of geometry that are
