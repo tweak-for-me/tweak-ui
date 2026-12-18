@@ -1626,6 +1626,12 @@ pub struct Window {
     /// Fork: focus moved by the keyboard; the next draw scrolls it into view (`revealing`).
     reveal_focus: bool,
     pub(crate) revealing: bool,
+    /// Fork: no cached view is reused (`cache_views`).
+    pub(crate) uncached: bool,
+    /// Fork: no `on_mouse_down_out` listener runs (`hold_outside`).
+    pub(crate) outside_held: bool,
+    /// Fork: while `capture_focus` runs, the focus handles tracked in it.
+    focus_capture: Option<Vec<FocusHandle>>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2833,6 +2839,9 @@ impl Window {
             frame_number: 0,
             reveal_focus: false,
             revealing: false,
+            uncached: false,
+            outside_held: false,
+            focus_capture: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3712,6 +3721,31 @@ impl Window {
     /// Returns whether this window is focused by the operating system (receiving key events).
     pub fn is_window_active(&self) -> bool {
         self.active.get()
+    }
+
+    /// Fork: whether a cached view may replay its last frame; off, every view draws again in each frame.
+    pub fn cache_views(&mut self, cache: bool) {
+        if self.uncached == cache {
+            self.uncached = !cache;
+            self.refresh();
+        }
+    }
+
+    /// Fork: a press reaches no `on_mouse_down_out` listener, as under a prompt: a layer that blocks the window
+    /// keeps the pops under it open.
+    pub fn hold_outside(&mut self, hold: bool) {
+        self.outside_held = hold;
+    }
+
+    /// Fork: runs `f`, a prepaint, and the focus handles its elements tracked, in order.
+    pub fn capture_focus<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<FocusHandle>) {
+        let outer = self.focus_capture.replace(Vec::new());
+        let result = f(self);
+        let captured = mem::replace(&mut self.focus_capture, outer).unwrap_or_default();
+        if let Some(outer) = &mut self.focus_capture {
+            outer.extend(captured.iter().cloned());
+        }
+        (result, captured)
     }
 
     /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
@@ -5653,6 +5687,39 @@ impl Window {
         }
     }
 
+    /// Fork: `color` over the window but `hole`, a box of `corner_radii`, its edge fading over `feather`: a
+    /// spotlight.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_spotlight(
+        &mut self,
+        hole: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        color: Hsla,
+        feather: Pixels,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        let window = self.cover_bounds(Bounds::new(Point::default(), self.viewport_size()));
+        self.next_frame.scene.insert_primitive(Shadow {
+            order: 0,
+            blur_radius: ScaledPixels(0.),
+            bounds: window,
+            corner_radii: Corners::default(),
+            content_mask: self.snapped_content_mask(),
+            color: color.opacity(self.element_opacity()),
+            shape_bounds: window,
+            shape_corner_radii: Corners::default(),
+            inset: false.into(),
+            pad: 0,
+            element_bounds: self.cover_bounds(hole),
+            element_corner_radii: corner_radii.scale(scale_factor),
+            element_nose: NoseShape::default(),
+            outside: (feather.scale(scale_factor).0.round() as u32).max(1),
+            outside_pad: 0,
+        });
+    }
+
     fn largest_border_interior(quad: &Quad) -> Bounds<ScaledPixels> {
         let size = quad.bounds.size;
         let diagonal = (size.width.0 * size.width.0 + size.height.0 * size.height.0).sqrt();
@@ -6634,6 +6701,9 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
+        if let Some(captured) = &mut self.focus_capture {
+            captured.push(focus_handle.clone());
+        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }

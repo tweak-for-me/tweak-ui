@@ -556,6 +556,7 @@ fn prepaint_view(
                     && element_state.frame + 1 == window.frame_number
                     // Fork: assistive tech's nodes come from prepaint, which a reuse skips.
                     && !window.is_a11y_active()
+                    && !window.uncached
                 {
                     let prepaint_start = window.prepaint_index();
                     window.reuse_prepaint(element_state.prepaint_range.clone());
@@ -729,5 +730,17 @@ mod tests {
         root.update(cx, |_, _, cx| cx.notify()).unwrap();
         parent.update(cx, |_, cx| cx.notify());
         assert_eq!(renders.get(), 2, "a leaf a frame behind renders again");
+    }
+
+    #[crate::test]
+    fn uncached_views_render_in_every_frame(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let leaf = cx.new(|_| Leaf(renders.clone()));
+        let root = cx.open_window(size(px(100.), px(100.)), move |_, _| Holder(leaf.into()));
+        root.update(cx, |_, window, _| window.cache_views(false))
+            .unwrap();
+        let before = renders.get();
+        root.update(cx, |_, _, cx| cx.notify()).unwrap();
+        assert_eq!(renders.get(), before + 1);
     }
 }
