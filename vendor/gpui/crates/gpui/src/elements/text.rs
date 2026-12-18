@@ -594,6 +594,8 @@ struct TextLayoutInner {
     line_height: Pixels,
     wrap_width: Option<Pixels>,
     truncate_width: Option<Pixels>,
+    // Fork: kept with the measurement, as the affix can match the cut text's length.
+    truncated: bool,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
 }
@@ -710,7 +712,12 @@ impl TextMeasure {
         let (text, runs) = if let Some(truncate_width) = truncate_width {
             // Taking a wrapper from the pool locks it twice and moves its
             // character width cache around, so only do it when truncating.
-            let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+            let mut line_wrapper = cx.text_system().line_wrapper_styled(
+                text_style.font(),
+                font_size,
+                text_style.letter_spacing,
+                text_style.text_transform,
+            );
             if let Some(max_lines) = text_style.line_clamp
                 && let Some(wrap_width) = wrap_width
             {
@@ -724,7 +731,15 @@ impl TextMeasure {
                 )
             } else if let Some(unclipped) = window
                 .text_system()
-                .shape_text(text.clone(), font_size, &runs, None, None)
+                .shape_text_styled(
+                    text.clone(),
+                    font_size,
+                    &runs,
+                    None,
+                    None,
+                    text_style.letter_spacing,
+                    text_style.text_transform,
+                )
                 .log_err()
                 && unclipped
                     .iter()
@@ -749,21 +764,25 @@ impl TextMeasure {
         } else {
             (text.clone(), Cow::Borrowed(runs.as_slice()))
         };
+        let truncated = matches!(runs, Cow::Owned(_));
         let len = text.len();
 
         // Text that fails to shape is measured as empty.
         let (lines, len) = window
             .text_system()
-            .shape_text(
+            .shape_text_styled(
                 text,
                 font_size,
                 &runs,
                 wrap_width,            // Wrap if we know the width.
                 text_style.line_clamp, // Limit the number of lines if line_clamp is set.
+                text_style.letter_spacing,
+                text_style.text_transform,
             )
             .log_err()
             .map(|lines| (lines, len))
             .unwrap_or_default();
+        let truncated = truncated && !lines.is_empty();
 
         let mut size: Size<Pixels> = Size::default();
         for line in &lines {
@@ -778,6 +797,7 @@ impl TextMeasure {
                 line_height,
                 wrap_width,
                 truncate_width,
+                truncated,
                 size: Some(size),
                 bounds: None,
             });
@@ -802,6 +822,7 @@ impl TextLayoutInner {
             line_height: self.line_height,
             wrap_width: self.wrap_width,
             truncate_width: self.truncate_width,
+            truncated: self.truncated,
             size: self.size,
             bounds: None,
         }
@@ -1040,6 +1061,15 @@ impl TextLayout {
     /// The UTF-8 length of the underlying text.
     pub fn len(&self) -> usize {
         self.0.borrow().as_ref().unwrap().len
+    }
+
+    /// Whether layout truncated the text.
+    // Fork: reports the cut, also for a measurement reused from the previous frame.
+    pub fn is_truncated(&self) -> bool {
+        self.0
+            .borrow()
+            .as_ref()
+            .is_some_and(|inner| inner.truncated)
     }
 
     /// The text for this layout.
@@ -1445,6 +1475,46 @@ mod tests {
 
             let mut changed = TextLayout::default().measurement("Other text".into(), None, window);
             assert!(!changed.reuse_measurement(&mut next));
+        });
+    }
+
+    #[crate::test]
+    fn truncation_survives_measurement_reuse(cx: &mut crate::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let text = SharedString::from("A line of text that does not fit in a narrow parent");
+            let space = |width| Size {
+                width: crate::AvailableSpace::Definite(crate::px(width)),
+                height: crate::AvailableSpace::MaxContent,
+            };
+            let measurement = |layout: &TextLayout, window: &mut Window| {
+                let mut measure = layout.measurement(text.clone(), None, window);
+                measure.text_style.text_overflow = Some(TextOverflow::Truncate("...".into()));
+                measure
+            };
+
+            let layout = TextLayout::default();
+            let mut measure = measurement(&layout, window);
+            measure.measure(Size::default(), space(60.), true, window, cx);
+            assert!(layout.is_truncated());
+
+            // Both reuse paths: the layout is moved, or copied while someone else holds it.
+            let held = layout.clone();
+            let copied_layout = TextLayout::default();
+            let mut copied = measurement(&copied_layout, window);
+            assert!(copied.reuse_measurement(&mut measure));
+            assert!(copied_layout.is_truncated());
+            drop(held);
+
+            let moved_layout = TextLayout::default();
+            let mut moved = measurement(&moved_layout, window);
+            assert!(moved.reuse_measurement(&mut copied));
+            assert!(moved_layout.is_truncated());
+
+            let fitting_layout = TextLayout::default();
+            let fitting = measurement(&fitting_layout, window);
+            fitting.measure(Size::default(), space(2000.), true, window, cx);
+            assert!(!fitting_layout.is_truncated());
         });
     }
 

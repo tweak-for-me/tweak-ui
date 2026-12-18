@@ -518,6 +518,22 @@ impl TextSystem {
 
     /// Returns a handle to a line wrapper, for the given font and font size.
     pub fn line_wrapper(self: &Arc<Self>, font: Font, font_size: Pixels) -> LineWrapperHandle {
+        self.line_wrapper_styled(
+            font,
+            font_size,
+            LetterSpacing::default(),
+            TextTransform::None,
+        )
+    }
+
+    /// Fork: [`Self::line_wrapper`] with letter spacing and text transform, so truncated text measures as shown.
+    pub fn line_wrapper_styled(
+        self: &Arc<Self>,
+        font: Font,
+        font_size: Pixels,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> LineWrapperHandle {
         let lock = &mut self.wrapper_pool.lock();
         let font_id = self.resolve_font(&font);
         let char_widths = lock
@@ -525,7 +541,8 @@ impl TextSystem {
             .or_default()
             .pop()
             .unwrap_or_default();
-        let wrapper = LineWrapper::new(font_id, font_size, self.clone(), char_widths);
+        let wrapper = LineWrapper::new(font_id, font_size, self.clone(), char_widths)
+            .shown_as(letter_spacing, text_transform);
 
         LineWrapperHandle {
             wrapper: Some(wrapper),
@@ -650,7 +667,7 @@ struct WindowFontCache {
 #[derive(Deref)]
 pub struct WindowTextSystem {
     line_layout_cache: LineLayoutCache,
-    font_runs_buffer: Cell<Vec<FontRun>>,
+    font_runs_buffer: Cell<Vec<LayoutRun>>,
     font_cache: RefCell<WindowFontCache>,
     #[deref]
     text_system: Arc<TextSystem>,
@@ -833,6 +850,28 @@ impl WindowTextSystem {
         wrap_width: Option<Pixels>,
         line_clamp: Option<usize>,
     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+        self.shape_text_styled(
+            text,
+            font_size,
+            runs,
+            wrap_width,
+            line_clamp,
+            LetterSpacing::default(),
+            TextTransform::None,
+        )
+    }
+
+    /// Fork: [`Self::shape_text`] with letter spacing and text transform applied after shaping.
+    pub fn shape_text_styled(
+        &self,
+        text: SharedString,
+        font_size: Pixels,
+        runs: &[TextRun],
+        wrap_width: Option<Pixels>,
+        line_clamp: Option<usize>,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> Result<SmallVec<[WrappedLine; 1]>> {
         let mut runs = runs.iter().filter(|run| run.len > 0).cloned().peekable();
         let mut font_runs = self.font_runs_buffer.take();
 
@@ -874,15 +913,17 @@ impl WindowTextSystem {
 
                 let font_id = self.resolve_font(&run.font);
                 if let Some(font_run) = font_runs.last_mut()
-                    && font_id == font_run.font_id
+                    && font_id == font_run.font.font_id
                     && !decoration_changed
                 {
-                    font_run.len += run_len_within_line;
+                    font_run.font.len += run_len_within_line;
                 } else {
-                    font_runs.push(FontRun {
-                        len: run_len_within_line,
+                    font_runs.push(LayoutRun::new(
+                        run_len_within_line,
                         font_id,
-                    });
+                        letter_spacing,
+                        text_transform,
+                    ));
                 }
 
                 // Preserve the remainder of the run for the next line
@@ -980,7 +1021,7 @@ impl WindowTextSystem {
         layout
     }
 
-    fn font_runs(&self, runs: &[TextRun]) -> Vec<FontRun> {
+    fn font_runs(&self, runs: &[TextRun]) -> Vec<LayoutRun> {
         let mut last_run = None::<&TextRun>;
         let mut font_runs = self.font_runs_buffer.take();
         font_runs.clear();
@@ -1001,15 +1042,15 @@ impl WindowTextSystem {
 
             let font_id = self.resolve_font(&run.font);
             if let Some(font_run) = font_runs.last_mut()
-                && font_id == font_run.font_id
+                && font_id == font_run.font.font_id
                 && !decoration_changed
             {
-                font_run.len += run.len;
+                font_run.font.len += run.len;
             } else {
-                font_runs.push(FontRun {
+                font_runs.push(LayoutRun::from(FontRun {
                     len: run.len,
                     font_id,
-                });
+                }));
             }
         }
 
@@ -1024,10 +1065,10 @@ impl WindowTextSystem {
             .layout_line(
                 buffer,
                 font_size,
-                &[FontRun {
+                &[LayoutRun::from(FontRun {
                     len: buffer.len(),
                     font_id,
-                }],
+                })],
                 None,
             )
             .width
@@ -1242,6 +1283,46 @@ impl Hash for RenderGlyphParams {
         self.is_emoji.hash(state);
         self.subpixel_rendering.hash(state);
         self.dilation.hash(state);
+    }
+}
+
+/// Fork: extra space between letters, in ems of the font size, as CSS `letter-spacing`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct LetterSpacing(pub f32);
+
+impl Eq for LetterSpacing {}
+
+impl Hash for LetterSpacing {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // -0 and 0 are equal, so they hash alike.
+        state.write_u32((self.0 + 0.).to_bits());
+    }
+}
+
+/// Fork: the letters' case as shown, as CSS `text-transform`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum TextTransform {
+    /// As written.
+    #[default]
+    None,
+    /// In capitals.
+    Uppercase,
+}
+
+impl TextTransform {
+    /// A letter as shown, changed only when it keeps its UTF-8 length, so byte indices hold ('ß' stays).
+    pub fn apply(self, c: char) -> char {
+        match self {
+            Self::None => c,
+            Self::Uppercase => {
+                let mut upper = c.to_uppercase();
+                match (upper.next(), upper.next()) {
+                    (Some(upper), None) if upper.len_utf8() == c.len_utf8() => upper,
+                    _ => c,
+                }
+            }
+        }
     }
 }
 

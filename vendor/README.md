@@ -7,6 +7,8 @@ Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries
 ## Changes
 
 Text and focus:
+- `Styled::letter_spacing`, `Styled::text_transform`: CSS `letter-spacing` and uppercase, keyed in the line layout cache.
+- `TextLayout::is_truncated`.
 - `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
 - Keyboard focus scrolls into view through nested scroll containers and lists, its ring included.
 - Tab stops are a log sorted once on use.
@@ -46,6 +48,7 @@ Windows:
 ## For code written for upstream
 
 New fields break struct literals without `..`:
+- `TextStyle`
 - `PathPromptOptions` (`filter`)
 
 # Forked crates
