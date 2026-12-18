@@ -705,9 +705,7 @@ fn monotone_quadratic_root(a: f32, b: f32, c: f32, direction: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ContentMask, Outline, PaintedPath, Path, PathBuilder, Pixels, Scene, black, px, size,
-    };
+    use crate::{ContentMask, PaintedPath, Path, PathBuilder, Pixels, Scene, black, px, size};
     use gpui_util::collections::FxHashMap;
 
     /// A rectangle spanning many cells is four edge strips, four corners and
@@ -760,7 +758,7 @@ mod tests {
     fn non_finite_point_fails_path() {
         // Built directly, since lyon asserts its points are finite in debug
         // builds.
-        let mut outline = Outline::default();
+        let mut outline = crate::path_builder::Outline::default();
         outline.move_to(point(0., 0.));
         outline.line_to(point(10., 0.));
         outline.line_to(point(10., 10.));

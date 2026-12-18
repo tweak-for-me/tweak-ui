@@ -118,6 +118,8 @@ pub use assets::*;
 pub use color::*;
 pub use element::*;
 pub use elements::*;
+// Fork: not `path_builder`'s, which the glob below would also bring.
+pub use elements::Outline;
 pub use executor::*;
 pub use geometry::*;
 pub use gestures::*;

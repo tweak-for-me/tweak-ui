@@ -7,7 +7,11 @@ Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries
 ## Changes
 
 Text and focus:
+- `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
 - Tab stops are a log sorted once on use.
+
+Drawing order and caching:
+- `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
 Windows of another program:
 - `keystroke_in`: a key typed into another thread's window, in its layout.
