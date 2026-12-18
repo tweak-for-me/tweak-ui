@@ -1608,6 +1608,8 @@ impl Element for List {
             state.measuring_behavior.reset();
         }
 
+        // Fork: a request left before the list is for the containers around it.
+        let around = window.take_autoscroll();
         let mut autoscroll = true;
         let layout = loop {
             match state.prepaint_items(
@@ -1627,6 +1629,9 @@ impl Element for List {
             }
         };
 
+        if let Some(around) = around {
+            window.request_autoscroll(around);
+        }
         state.last_layout_bounds = Some(bounds);
         state.last_padding = Some(padding);
         ListPrepaintState { hitbox, layout }

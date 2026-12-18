@@ -2476,6 +2476,13 @@ impl Interactivity {
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
+            // Fork: focus moved by the keyboard is scrolled into view, its ring included.
+            if window.revealing && focus_handle.is_focused(window) {
+                let reach = self
+                    .focus_outline
+                    .map_or(px(0.), |ring| (ring.offset + ring.width).max(px(0.)));
+                window.request_autoscroll(bounds.dilate(reach));
+            }
 
             if window.a11y.is_active() {
                 if let Some(global_id) = global_id {
@@ -2573,16 +2580,21 @@ impl Interactivity {
                                     .set(hitbox.bounds.intersect(&hitbox.content_mask.bounds));
                             }
 
-                            let scroll_offset = self.clamp_scroll_position(
+                            let (scroll_offset, port) = self.clamp_scroll_position(
                                 bounds,
                                 &style,
                                 hitbox.as_ref().map(|h| h.id),
                                 window,
                                 cx,
                             );
+                            // Fork: a request left before this container is for those around it.
+                            let around = port.as_ref().and_then(|_| window.take_autoscroll());
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
+                            if let Some(port) = port {
+                                port.reveal(around, self, window);
+                            }
                             (result, element_state)
                         },
                     )
@@ -2633,7 +2645,7 @@ impl Interactivity {
         hitbox: Option<HitboxId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Point<Pixels> {
+    ) -> (Point<Pixels>, Option<Scrollport>) {
         fn round_to_two_decimals(pixels: Pixels) -> Pixels {
             const ROUNDING_FACTOR: f32 = 100.0;
             (pixels * ROUNDING_FACTOR).round() / ROUNDING_FACTOR
@@ -2667,7 +2679,15 @@ impl Interactivity {
                 .padding
                 .to_pixels(bounds.size.into(), rem_size)
                 .map(|edge| window.pixel_snap(*edge));
-            let padding_size = size(padding.left + padding.right, padding.top + padding.bottom);
+            // Fork: the border too, so the end scrolls to the content box.
+            let border = style
+                .border_widths
+                .to_pixels(rem_size)
+                .map(|edge| window.pixel_snap(*edge));
+            let padding_size = size(
+                padding.left + padding.right + border.left + border.right,
+                padding.top + padding.bottom + border.top + border.bottom,
+            );
             // The floating point values produced by Taffy and ours often vary
             // slightly after ~5 decimal places. This can lead to cases where after
             // subtracting these, the container becomes scrollable for less than
@@ -2680,6 +2700,7 @@ impl Interactivity {
                 .max(&Default::default());
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
+            let shared = scroll_offset.clone();
             let mut scroll_offset = scroll_offset.borrow_mut();
 
             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
@@ -2694,20 +2715,29 @@ impl Interactivity {
                 scroll_handle_state.bounds = bounds;
             }
 
+            let scrolls = |overflow, max| {
+                if overflow == Overflow::Scroll {
+                    max
+                } else {
+                    px(0.)
+                }
+            };
+            let port = Scrollport {
+                offset: shared,
+                bounds: Bounds::from_corners(
+                    bounds.origin + point(border.left + padding.left, border.top + padding.top),
+                    bounds.bottom_right()
+                        - point(border.right + padding.right, border.bottom + padding.bottom),
+                ),
+                max: point(
+                    scrolls(style.overflow.x, scroll_max.x),
+                    scrolls(style.overflow.y, scroll_max.y),
+                ),
+            };
             // Fork: only the mounted scroll container advances a glide, with this frame's limits.
             if let Some(input) = &self.ongoing_scroll {
                 let mut input = input.borrow_mut();
-                let scrolls = |overflow, max| {
-                    if overflow == Overflow::Scroll {
-                        max
-                    } else {
-                        px(0.)
-                    }
-                };
-                input.max = point(
-                    scrolls(style.overflow.x, scroll_max.x),
-                    scrolls(style.overflow.y, scroll_max.y),
-                );
+                input.max = port.max;
                 if scroll_to_bottom {
                     input.glide.cancel();
                 } else if input.glide.mounted(window, hitbox) {
@@ -2719,9 +2749,9 @@ impl Interactivity {
                 }
             }
 
-            *scroll_offset
+            (*scroll_offset, Some(port))
         } else {
-            Point::default()
+            (Point::default(), None)
         }
     }
 
@@ -4477,6 +4507,49 @@ impl ScrollAnchor {
     }
 }
 
+/// Fork: a scroll container's content box and how far it scrolls on each axis that scrolls.
+struct Scrollport {
+    offset: Rc<RefCell<Point<Pixels>>>,
+    bounds: Bounds<Pixels>,
+    max: Point<Pixels>,
+}
+
+impl Scrollport {
+    /// Scrolls the least that shows the autoscroll request its children left, and passes it on to
+    /// the containers around, else `around`, one left before it. Drawn so from the next frame.
+    fn reveal(self, around: Option<Bounds<Pixels>>, owner: &Interactivity, window: &mut Window) {
+        let Some(target) = window.take_autoscroll() else {
+            if let Some(around) = around {
+                window.request_autoscroll(around);
+            }
+            return;
+        };
+        let nearest = |start: Pixels, end: Pixels, from: Pixels, to: Pixels| {
+            if start < from {
+                from - start
+            } else if end > to {
+                (to - end).max(from - start)
+            } else {
+                px(0.)
+            }
+        };
+        let (port, max) = (self.bounds, self.max);
+        let mut offset = self.offset.borrow_mut();
+        let old = *offset;
+        offset.x = (old.x + nearest(target.left(), target.right(), port.left(), port.right()))
+            .clamp(-max.x, px(0.));
+        offset.y = (old.y + nearest(target.top(), target.bottom(), port.top(), port.bottom()))
+            .clamp(-max.y, px(0.));
+        let moved = *offset - old;
+        if moved != Point::default() {
+            owner.cancel_glide();
+            let view = window.current_view();
+            window.on_next_frame(move |_, cx| cx.notify(view));
+        }
+        window.request_autoscroll(Bounds::new(target.origin + moved, target.size));
+    }
+}
+
 // Fork: precise and wheel input share the same per-scroll-container allocation.
 #[derive(Default, Debug)]
 pub(crate) struct ScrollInput {
@@ -4718,8 +4791,8 @@ mod tests {
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
-        Keystroke, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchEvent,
-        TouchId, VisualTestContext, canvas, util::FluentBuilder as _,
+        Keystroke, Modifiers, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, TestAppContext,
+        TouchEvent, TouchId, VisualTestContext, canvas, util::FluentBuilder as _,
     };
     use std::{cell::Cell, rc::Weak, time::Duration};
 
@@ -6192,6 +6265,50 @@ mod tests {
 
         // Five 40px items in a 100px strip: the last one ends at 200px.
         assert_eq!(scroll_handle.offset().x, px(-100.));
+    }
+
+    #[crate::test]
+    fn keyboard_focus_scrolls_into_view_and_a_click_does_not(cx: &mut TestAppContext) {
+        struct Column(ScrollHandle, FocusHandle);
+
+        impl Render for Column {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("column")
+                    .h(px(100.))
+                    .w(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .child(div().h(px(1000.)))
+                    .child(div().h(px(20.)).track_focus(&self.1))
+            }
+        }
+
+        let scroll_handle = ScrollHandle::new();
+        let focus = cx.update(|cx| cx.focus_handle());
+        let window = cx.add_window({
+            let (scroll_handle, focus) = (scroll_handle.clone(), focus.clone());
+            move |_, _| Column(scroll_handle, focus)
+        });
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let frame = |cx: &mut VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+        frame(cx);
+
+        cx.simulate_mouse_move(point(px(10.), px(10.)), None, Modifiers::default());
+        cx.update(|window, cx| window.focus(&focus, cx));
+        frame(cx);
+        assert_eq!(
+            scroll_handle.offset().y,
+            px(0.),
+            "focus by the pointer stays put"
+        );
+
+        cx.update(|window, cx| window.blur(cx));
+        cx.simulate_keystrokes("a");
+        cx.update(|window, cx| window.focus(&focus, cx));
+        frame(cx);
+        // The 20px row ends at 1020px in a 100px port.
+        assert_eq!(scroll_handle.offset().y, px(-920.));
     }
 
     #[crate::test]
