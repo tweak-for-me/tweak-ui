@@ -11,7 +11,9 @@ mod unavailable {
     use std::sync::Arc;
 
     use anyhow::Result;
-    use gpui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size, WindowBackgroundAppearance};
+    use gpui::{
+        DevicePixels, GpuSpecs, MirrorFrame, PlatformAtlas, Scene, Size, WindowBackgroundAppearance,
+    };
     use windows::Win32::Foundation::HWND;
 
     #[derive(Clone, Copy)]
@@ -65,6 +67,14 @@ mod unavailable {
             match *self {}
         }
 
+        pub(crate) fn take_mirrored(&mut self) -> Option<MirrorFrame> {
+            match *self {}
+        }
+
+        pub(crate) fn set_mirroring(&mut self, _on: bool) {
+            match *self {}
+        }
+
         #[cfg(feature = "test-support")]
         pub(crate) fn render_to_image(
             &mut self,
@@ -79,6 +89,10 @@ mod unavailable {
         }
 
         pub(crate) fn gpu_specs(&self) -> Result<GpuSpecs> {
+            match *self {}
+        }
+
+        pub(crate) fn device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
             match *self {}
         }
     }

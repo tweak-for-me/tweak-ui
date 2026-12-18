@@ -1571,10 +1571,14 @@ pub struct Window {
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
     active: Rc<Cell<bool>>,
+    /// Fork: set by `hold_active`; the window counts as active whatever the system says.
+    active_held: bool,
     visibility: WindowVisibility,
     pub(crate) visibility_observers:
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     hovered: Rc<Cell<bool>>,
+    /// Fork: `mirror_cursor`'s callback and the cursor it was last given.
+    mirrored_cursor: RefCell<Option<(Box<dyn FnMut(CursorStyle)>, Option<CursorStyle>)>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
     /// The rendered scene's [`Scene::animation_frame_interval`]. While it is
     /// `Some`, the scene must keep being presented even when nothing is redrawn.
@@ -2524,7 +2528,8 @@ impl Window {
             move |active| {
                 handle
                     .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
+                        // Fork: a held window stays active.
+                        window.active.set(active || window.active_held);
                         if active && let Some(tabs) = window.platform_window.tabbed_windows() {
                             SystemWindowTabController::sync_tab_group(cx, tabs);
                         }
@@ -2778,9 +2783,11 @@ impl Window {
             appearance_observers: SingleSubscriberSet::new(),
             button_layout_observers: SingleSubscriberSet::new(),
             active,
+            active_held: false,
             visibility,
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
+            mirrored_cursor: RefCell::default(),
             needs_present,
             scene_animation_interval,
             input_rate_tracker,
@@ -3666,6 +3673,20 @@ impl Window {
     /// Returns whether this window is focused by the operating system (receiving key events).
     pub fn is_window_active(&self) -> bool {
         self.active.get()
+    }
+
+    /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
+    /// (another process's window has the real focus). Released, the system's state rules again. Observers hear a
+    /// change, and frame throttling sees the window as active.
+    pub fn hold_active(&mut self, held: bool, cx: &mut App) {
+        self.active_held = held;
+        let active = held || self.platform_window.is_active();
+        if self.active.replace(active) != active {
+            self.activation_observers
+                .clone()
+                .retain(|callback| callback(self, cx));
+            self.refresh();
+        }
     }
 
     /// Returns whether this window is considered to be the window
@@ -6108,6 +6129,49 @@ impl Window {
         });
     }
 
+    /// Fork: paints `texture`, NV12 on the window's device (`d3d11_device`), over `bounds`, scaled and converted
+    /// to RGB as it is drawn. A texture of another device is skipped.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(target_os = "windows")]
+    pub fn paint_surface(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        texture: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+    ) {
+        use crate::PaintSurface;
+
+        self.invalidator.debug_assert_paint();
+
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            texture,
+        });
+    }
+
+    /// Fork: the D3D11 device the window renders with; another one after the GPU is lost and recovered.
+    #[cfg(target_os = "windows")]
+    pub fn d3d11_device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
+        self.platform_window.d3d11_device()
+    }
+
+    /// Fork: copies each drawn frame into a texture another process opens, and calls `on_frame` after the copy;
+    /// `None` stops. Only a shown window draws: to keep it out of view, cloak it rather than hide it.
+    #[cfg(target_os = "windows")]
+    pub fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(crate::MirrorFrame)>>) {
+        self.platform_window.mirror_frames(on_frame)
+    }
+
+    /// Fork: calls `on_cursor` with the cursor the window wants whenever it changes, under the pointer or not,
+    /// for a window shown elsewhere; `None` stops.
+    pub fn mirror_cursor(&self, on_cursor: Option<Box<dyn FnMut(CursorStyle)>>) {
+        *self.mirrored_cursor.borrow_mut() = on_cursor.map(|on_cursor| (on_cursor, None));
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         self.image_atlas_cache.request_drop(
@@ -6604,14 +6668,22 @@ impl Window {
     }
 
     fn reset_cursor_style(&self, cx: &mut App) {
+        // A drag can start before the next paint records its cursor in the frame.
+        let style = || {
+            cx.active_drag_cursor_style()
+                .or_else(|| self.rendered_frame.cursor_style(self))
+                .unwrap_or(CursorStyle::Arrow)
+        };
+        // Fork: the mirrored cursor is given on each change, hovered or not.
+        if let Some((on_cursor, given)) = self.mirrored_cursor.borrow_mut().as_mut() {
+            let style = style();
+            if given.replace(style) != Some(style) {
+                on_cursor(style);
+            }
+        }
         // Set the cursor only if we're the active window.
         if self.is_window_hovered() {
-            // A drag can start before the next paint records its cursor in the frame.
-            let style = cx
-                .active_drag_cursor_style()
-                .or_else(|| self.rendered_frame.cursor_style(self))
-                .unwrap_or(CursorStyle::Arrow);
-            cx.platform.set_cursor_style(style);
+            cx.platform.set_cursor_style(style());
         }
     }
 
@@ -10068,6 +10140,42 @@ mod tests {
         assert!(cx.windows().is_empty());
         let window = task.await.expect("window opens without retaining AsyncApp");
         assert_eq!(cx.windows(), vec![window.into()]);
+    }
+
+    #[gpui::test]
+    fn hold_active_outlasts_the_system_state(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| EmptyView);
+        let test_window = cx.test_window(window.into());
+        let handle: AnyWindowHandle = window.into();
+        let active = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, _| window.is_window_active())
+                .unwrap()
+        };
+        assert!(!active(cx));
+
+        cx.update_window(handle, |_, window, cx| window.hold_active(true, cx))
+            .unwrap();
+        assert!(active(cx));
+        test_window.simulate_active_status_change(false);
+        assert!(active(cx));
+
+        cx.update_window(handle, |_, window, cx| window.hold_active(false, cx))
+            .unwrap();
+        assert!(!active(cx));
+    }
+
+    #[gpui::test]
+    fn mirror_cursor_hears_changes_only(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| EmptyView);
+        let given = Rc::new(RefCell::new(Vec::new()));
+        cx.update_window(window.into(), |_, window, cx| {
+            let given = given.clone();
+            window.mirror_cursor(Some(Box::new(move |style| given.borrow_mut().push(style))));
+            window.draw(cx).clear(cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        assert_eq!(*given.borrow(), [CursorStyle::Arrow]);
     }
 
     #[test]

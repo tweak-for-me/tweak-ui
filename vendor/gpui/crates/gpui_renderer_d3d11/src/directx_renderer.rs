@@ -9,9 +9,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use gpui::{
-    AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
-    PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
-    Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
+    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, MirrorFrame, MonochromeSprite, PaintSurface,
+    PaintedPath, PathCurve, PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch,
+    Quad, ScaledPixels, Scene, Shadow, Size, SubpixelSprite, Underline, WindowBackgroundAppearance,
+    quad_depth, quad_depth_scale,
 };
 use gpui_util::ResultExt;
 #[cfg(feature = "test-support")]
@@ -24,7 +25,10 @@ use windows::{
     Win32::{
         Foundation::HWND,
         Graphics::{
-            Direct3D::{D3D_PRIMITIVE_TOPOLOGY, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP},
+            Direct3D::{
+                D3D_PRIMITIVE_TOPOLOGY, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+                D3D_SRV_DIMENSION_TEXTURE2D,
+            },
             Direct3D11::{
                 D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_DEPTH_STENCIL, D3D11_BIND_SHADER_RESOURCE,
                 D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_INV_SRC1_COLOR,
@@ -36,13 +40,15 @@ use windows::{
                 D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_STENCILOP_DESC, D3D11_DEPTH_WRITE_MASK,
                 D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
                 D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FLOAT32_MAX, D3D11_MAP_WRITE_DISCARD,
-                D3D11_RASTERIZER_DESC, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, D3D11_SAMPLER_DESC,
-                D3D11_STENCIL_OP_KEEP, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
-                D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState,
-                ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
-                ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
-                ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
-                ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
+                D3D11_RASTERIZER_DESC, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+                D3D11_RESOURCE_MISC_SHARED, D3D11_SAMPLER_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC,
+                D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_STENCIL_OP_KEEP, D3D11_TEX2D_SRV,
+                D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+                D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
+                ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
+                ID3D11DeviceContext1, ID3D11Multithread, ID3D11PixelShader, ID3D11RenderTargetView,
+                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+                ID3DUserDefinedAnnotation,
             },
             DirectComposition::{
                 DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
@@ -51,12 +57,13 @@ use windows::{
             Dxgi::{
                 Common::{
                     DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT,
-                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_D32_FLOAT, DXGI_SAMPLE_DESC,
+                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R8_UNORM,
+                    DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
                 },
                 DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_PRESENT, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
                 DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6,
-                IDXGISwapChain1,
+                IDXGIResource, IDXGISwapChain1,
             },
         },
     },
@@ -86,6 +93,12 @@ pub struct D3D11Renderer {
     width: u32,
     height: u32,
 
+    /// Fork: set while frames are mirrored; the texture is made on the first frame and on a size change.
+    mirroring: bool,
+    mirror: Option<Mirror>,
+    /// Fork: the last drawn frame's copy, until `take_mirrored`.
+    mirrored: Option<MirrorFrame>,
+
     /// Whether we want to skip drwaing due to device lost events.
     ///
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
@@ -103,6 +116,48 @@ pub(crate) struct DirectXRendererDevices {
     device_context1: Option<ID3D11DeviceContext1>,
     dxgi_device: Option<IDXGIDevice>,
     annotation: Option<ID3DUserDefinedAnnotation>,
+}
+
+/// Fork: the frame's copy that other processes open.
+struct Mirror {
+    texture: ID3D11Texture2D,
+    frame: MirrorFrame,
+}
+
+impl Mirror {
+    fn new(
+        device: &ID3D11Device,
+        adapter: &IDXGIAdapter1,
+        render_target: &ID3D11Texture2D,
+    ) -> Result<Self> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { render_target.GetDesc(&mut desc) };
+        let desc = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            ..desc
+        };
+        let mut texture = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+        let texture = texture.context("creating the mirror texture")?;
+        let handle = unsafe { texture.cast::<IDXGIResource>()?.GetSharedHandle()? };
+        let adapter = unsafe { adapter.GetDesc1()? }.DeviceId;
+        let frame = MirrorFrame {
+            handle: handle.0 as usize,
+            width: desc.Width,
+            height: desc.Height,
+            adapter,
+        };
+        Ok(Self { texture, frame })
+    }
 }
 
 struct DirectXResources {
@@ -128,6 +183,7 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    surfaces: PipelineState<SurfaceSprite>, // Fork: video surfaces
 }
 
 struct DirectXGlobalElements {
@@ -271,6 +327,9 @@ impl D3D11Renderer {
             invalidate_devices,
             width: 1,
             height: 1,
+            mirroring: false,
+            mirror: None,
+            mirrored: None,
             skip_draws: false,
         })
     }
@@ -343,6 +402,47 @@ impl D3D11Renderer {
         let depth_stencil_view = self.resources.as_ref()?.depth_stencil_view.as_ref()?;
         unsafe { context1.DiscardView(depth_stencil_view) };
         Some(())
+    }
+
+    /// Fork: starts or stops copying each drawn frame into the mirror texture.
+    pub fn set_mirroring(&mut self, on: bool) {
+        self.mirroring = on;
+        // A frame not taken yet names the texture dropped here.
+        if !on {
+            self.mirror = None;
+            self.mirrored = None;
+        }
+    }
+
+    /// Fork: copies the frame just drawn into the mirror texture, made again when the size changes.
+    fn mirror(&mut self) -> Result<MirrorFrame> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let render_target = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.render_target.as_ref())
+            .context("render target missing")?;
+        let size = (self.width, self.height);
+        if self
+            .mirror
+            .as_ref()
+            .is_none_or(|mirror| (mirror.frame.width, mirror.frame.height) != size)
+        {
+            self.mirror = Some(Mirror::new(
+                &devices.device,
+                &devices.adapter,
+                render_target,
+            )?);
+        }
+        let mirror = self.mirror.as_ref().context("mirror missing")?;
+        // Flushed, so the other process's device sees the copy.
+        unsafe {
+            devices
+                .device_context
+                .CopyResource(&mirror.texture, render_target);
+            devices.device_context.Flush();
+        }
+        Ok(mirror.frame)
     }
 
     #[inline]
@@ -428,6 +528,9 @@ impl D3D11Renderer {
         self.globals = globals;
         self.pipelines = pipelines;
         self.direct_composition = direct_composition;
+        // Fork: the old device's texture is gone; the next frame makes one with a new handle.
+        self.mirror = None;
+        self.mirrored = None;
         self.skip_draws = true;
         Ok(())
     }
@@ -444,7 +547,16 @@ impl D3D11Renderer {
             return Ok(());
         }
         self.render(scene, background_appearance)?;
+        // Fork: a failed mirror still presents the window itself.
+        if self.mirroring {
+            self.mirrored = self.mirror().log_err();
+        }
         self.present()
+    }
+
+    /// Fork: the copy of the frame `draw` mirrored last, once.
+    pub fn take_mirrored(&mut self) -> Option<MirrorFrame> {
+        self.mirrored.take()
     }
 
     /// Clear the render target for `background_appearance` and encode every
@@ -523,7 +635,9 @@ impl D3D11Renderer {
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
                 }
-                PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                PrimitiveBatch::Surfaces(range) => {
+                    self.draw_surfaces(range.start, &scene.surfaces[range])
+                }
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }
@@ -776,6 +890,15 @@ impl D3D11Renderer {
             )?;
         }
 
+        if !scene.surfaces.is_empty() {
+            let sprites: Vec<_> = scene.surfaces.iter().map(SurfaceSprite::of).collect();
+            self.pipelines.surfaces.update_buffer(
+                &devices.device,
+                &devices.device_context,
+                &sprites,
+            )?;
+        }
+
         if !scene.subpixel_sprites.is_empty() {
             self.pipelines.subpixel_sprites.update_buffer(
                 &devices.device,
@@ -937,11 +1060,48 @@ impl D3D11Renderer {
         )
     }
 
-    fn draw_surfaces(&mut self, surfaces: &[PaintSurface]) -> Result<()> {
-        if surfaces.is_empty() {
-            return Ok(());
+    /// Fork: each surface is a draw of its own, with its texture's planes bound.
+    fn draw_surfaces(&mut self, start: usize, surfaces: &[PaintSurface]) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let batch_params = self
+            .globals
+            .batch_params_buffer
+            .as_ref()
+            .context("batch params buffer missing")?;
+        for (index, surface) in (start..).zip(surfaces) {
+            // A frame made before the device was lost is on the old one.
+            if unsafe { surface.texture.GetDevice() }.ok().as_ref() != Some(&devices.device) {
+                continue;
+            }
+            // A GPU that cannot sample NV12 leaves the surface out, not the frame.
+            let Some(planes) = plane_views(&devices.device, &surface.texture).log_err() else {
+                continue;
+            };
+            self.pipelines.surfaces.draw_with_planes(
+                &devices.device_context,
+                &planes,
+                batch_params,
+                slice::from_ref(&self.globals.sampler),
+                index as u32,
+            )?;
         }
+        // Bound, they would keep the last frame alive.
+        unsafe {
+            devices
+                .device_context
+                .PSSetShaderResources(SURFACE_PLANES_SLOT, Some(&[None, None]))
+        };
         Ok(())
+    }
+
+    /// Fork: the device the window renders with. It is handed out for use from other threads (a video decoder's),
+    /// so it is made thread safe now; windows that never ask do not pay for the locking.
+    pub fn device(&self) -> Option<ID3D11Device> {
+        let device = self.devices.as_ref()?.device.clone();
+        if let Ok(multithread) = device.cast::<ID3D11Multithread>() {
+            let _ = unsafe { multithread.SetMultithreadProtected(true) };
+        }
+        Some(device)
     }
 
     /// Returns the specifications of the GPU used by this renderer.
@@ -1100,6 +1260,13 @@ impl DirectXRenderPipelines {
             create_blend_state(device)?,
         )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
+        let surfaces = PipelineState::new(
+            device,
+            "surface_pipeline",
+            ShaderModule::Surface,
+            4,
+            create_blend_state(device)?,
+        )?;
 
         Ok(Self {
             shadow_pipeline,
@@ -1112,6 +1279,7 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            surfaces,
         })
     }
 }
@@ -1187,6 +1355,49 @@ struct GlobalParams {
 struct BatchParams {
     start_index: u32,
     _padding: [u32; 3],
+}
+
+/// What the surface shader reads of a `PaintSurface`; its texture is bound on its own.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct SurfaceSprite {
+    bounds: Bounds<ScaledPixels>,
+    content_mask: Bounds<ScaledPixels>,
+}
+
+impl SurfaceSprite {
+    fn of(surface: &PaintSurface) -> Self {
+        Self {
+            bounds: surface.bounds,
+            content_mask: surface.content_mask.bounds,
+        }
+    }
+}
+
+// `t_luma` and `t_chroma` in the shader, past the path buffers.
+const SURFACE_PLANES_SLOT: u32 = 4;
+
+/// The planes of an NV12 texture: R8 for luma, R8G8 for the chroma at half size.
+fn plane_views(
+    device: &ID3D11Device,
+    texture: &ID3D11Texture2D,
+) -> Result<[Option<ID3D11ShaderResourceView>; 2]> {
+    let view = |format| {
+        let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+            Format: format,
+            ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_SRV {
+                    MostDetailedMip: 0,
+                    MipLevels: 1,
+                },
+            },
+        };
+        let mut view = None;
+        unsafe { device.CreateShaderResourceView(texture, Some(&desc), Some(&mut view)) }
+            .map(|()| view)
+    };
+    Ok([view(DXGI_FORMAT_R8_UNORM)?, view(DXGI_FORMAT_R8G8_UNORM)?])
 }
 
 struct StructuredBuffer<T> {
@@ -1339,6 +1550,33 @@ impl<T> PipelineState<T> {
             let unbound = [None];
             device_context.VSSetShaderResources(0, Some(&unbound));
             device_context.PSSetShaderResources(0, Some(&unbound));
+        }
+        Ok(())
+    }
+
+    fn draw_with_planes(
+        &self,
+        device_context: &ID3D11DeviceContext,
+        planes: &[Option<ID3D11ShaderResourceView>],
+        batch_params_buffer: &ID3D11Buffer,
+        sampler: &[Option<ID3D11SamplerState>],
+        instance: u32,
+    ) -> Result<()> {
+        self.ensure_range(instance, 1)?;
+        update_batch_start(device_context, batch_params_buffer, instance)?;
+        set_pipeline_state(
+            device_context,
+            slice::from_ref(&self.instances.view),
+            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            &self.vertex,
+            &self.fragment,
+            &self.blend_state,
+            &self.depth_stencil_state,
+        );
+        unsafe {
+            device_context.PSSetSamplers(0, Some(sampler));
+            device_context.PSSetShaderResources(SURFACE_PLANES_SLOT, Some(planes));
+            device_context.DrawInstanced(4, 1, 0, 0);
         }
         Ok(())
     }
@@ -1817,6 +2055,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        Surface,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1861,6 +2100,8 @@ pub(crate) mod shader_resources {
             (ShaderModule::PolychromeSprite, ShaderStage::Fragment) => {
                 compiled_shader!("polychrome_sprite_ps")
             }
+            (ShaderModule::Surface, ShaderStage::Vertex) => compiled_shader!("surface_vs"),
+            (ShaderModule::Surface, ShaderStage::Fragment) => compiled_shader!("surface_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(
