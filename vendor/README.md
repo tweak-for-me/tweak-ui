@@ -8,7 +8,12 @@ Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries
 
 Text and focus:
 - `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
+- Keyboard focus scrolls into view through nested scroll containers and lists, its ring included.
 - Tab stops are a log sorted once on use.
+
+Scroll:
+- `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
+- `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
 
 Drawing order and caching:
 - Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.

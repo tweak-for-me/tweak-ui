@@ -1619,6 +1619,9 @@ pub struct Window {
     pub(crate) deferred_priority: Option<StackKey>,
     /// Fork: counts draws; a cached view replays only ranges of the frame just before.
     pub(crate) frame_number: u64,
+    /// Fork: focus moved by the keyboard; the next draw scrolls it into view (`revealing`).
+    reveal_focus: bool,
+    pub(crate) revealing: bool,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2823,6 +2826,8 @@ impl Window {
             last_input_modality: InputModality::Mouse,
             deferred_priority: None,
             frame_number: 0,
+            reveal_focus: false,
+            revealing: false,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3106,6 +3111,7 @@ impl Window {
         self.focus = Some(handle.id);
         self.sync_native_view_focus();
         self.focus_generation = self.focus_generation.wrapping_add(1);
+        self.reveal_focus = self.last_input_was_keyboard();
         self.clear_pending_keystrokes(cx);
 
         self.refresh();
@@ -4248,6 +4254,7 @@ impl Window {
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
         self.frame_number += 1;
+        self.revealing = mem::take(&mut self.reveal_focus);
 
         if self.platform_window.prepare_frame() {
             self.refresh();
