@@ -1661,7 +1661,8 @@ fn file_open_dialog(
     let folder_dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)? };
 
-    let mut dialog_options = FOS_FILEMUSTEXIST;
+    // Fork: the caller wants a path, not an open file: a protected file that refuses reading is still pickable.
+    let mut dialog_options = FOS_FILEMUSTEXIST | FOS_NOVALIDATE;
     if options.multiple {
         dialog_options |= FOS_ALLOWMULTISELECT;
     }
@@ -1675,6 +1676,20 @@ fn file_open_dialog(
         if let Some(prompt) = options.prompt {
             let prompt: &str = &prompt;
             folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
+        }
+
+        // Fork: the strings live until the call returns.
+        if let Some(filter) = &options.filter {
+            let spec = filter
+                .extensions
+                .iter()
+                .map(|extension| format!("*.{extension}"))
+                .join(";");
+            let (name, spec) = (HSTRING::from(filter.name.as_ref()), HSTRING::from(spec));
+            folder_dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
+                pszName: PCWSTR(name.as_ptr()),
+                pszSpec: PCWSTR(spec.as_ptr()),
+            }])?;
         }
 
         if let Err(error) = folder_dialog.Show(window) {

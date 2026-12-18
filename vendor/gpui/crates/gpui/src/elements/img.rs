@@ -623,6 +623,18 @@ impl Asset for ImageAssetLoader {
     type Source = Resource;
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
+    /// Fork: a 404 at debug, a fallback being the usual answer to it.
+    fn failure_level(output: &Self::Output) -> log::Level {
+        match output {
+            Err(ImageCacheError::BadStatus { status, .. })
+                if *status == http_client::StatusCode::NOT_FOUND =>
+            {
+                log::Level::Debug
+            }
+            _ => log::Level::Error,
+        }
+    }
+
     fn load(
         source: Self::Source,
         cx: &mut App,

@@ -25,11 +25,21 @@ Accessibility:
 - An assistive tech Click focuses first.
 - `Window::capture_a11y_debug` opts out of per-frame tree retention.
 
+Smaller ones:
+- `PathPromptOptions::filter` (`FileFilter`): a file prompt with types; it picks a path without opening it.
+- `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
+- A file drag counts as pointer input.
+
 Windows:
 - Vsync wakes a window only on frame demand. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.
+
+## For code written for upstream
+
+New fields break struct literals without `..`:
+- `PathPromptOptions` (`filter`)
 
 # Forked crates
 
