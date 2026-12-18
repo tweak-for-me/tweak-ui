@@ -3614,7 +3614,8 @@ pub(crate) fn decode_static_image_from_decoder(
         pixel.swap(0, 2);
     }
 
-    Ok(SmallVec::from_elem(Frame::new(data), 1))
+    // Fork: moved in, as `from_elem` clones the decoded frame.
+    Ok(smallvec::smallvec![Frame::new(data)])
 }
 
 fn decode_animated_frames<'a>(
