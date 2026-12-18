@@ -589,6 +589,26 @@ impl WindowsWindow {
         let hwnd = creation_result?;
         let this = this.unwrap();
 
+        // Fork: the composition swap chain failed and a window one took over, which needs a redirection bitmap.
+        if dwexstyle.contains(WS_EX_NOREDIRECTIONBITMAP)
+            && !this.state.renderer.borrow().uses_direct_composition()
+        {
+            let dwexstyle = WINDOW_EX_STYLE(dwexstyle.0 & !WS_EX_NOREDIRECTIONBITMAP.0);
+            unsafe { set_window_long(hwnd, GWL_EXSTYLE, dwexstyle.0 as isize) };
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            }
+            .log_err();
+        }
+
         register_drag_drop(&this)?;
         set_non_rude_hwnd(hwnd, true);
         configure_dwm_dark_mode(hwnd, appearance);

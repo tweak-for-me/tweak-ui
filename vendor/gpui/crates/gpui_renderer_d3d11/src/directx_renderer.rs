@@ -196,6 +196,43 @@ impl D3D11Renderer {
         font_rendering_params: FontRenderingParams,
         invalidate_devices: Arc<AtomicBool>,
     ) -> Result<Self> {
+        if !disable_direct_composition {
+            match Self::create(
+                hwnd,
+                directx_devices,
+                false,
+                font_rendering_params,
+                invalidate_devices.clone(),
+            ) {
+                Ok(renderer) => return Ok(renderer),
+                // Fork: Wine has no composition swap chain; a window swap chain works.
+                Err(error) => {
+                    log::warn!("Direct Composition failed, using a window swap chain: {error:#}")
+                }
+            }
+        }
+        Self::create(
+            hwnd,
+            directx_devices,
+            true,
+            font_rendering_params,
+            invalidate_devices,
+        )
+    }
+
+    /// Whether this window presents through DirectComposition.
+    // Fork: lets the window and session follow a failed composition swap chain.
+    pub fn uses_direct_composition(&self) -> bool {
+        self.direct_composition.is_some()
+    }
+
+    fn create(
+        hwnd: HWND,
+        directx_devices: &DirectXDevices,
+        disable_direct_composition: bool,
+        font_rendering_params: FontRenderingParams,
+        invalidate_devices: Arc<AtomicBool>,
+    ) -> Result<Self> {
         if disable_direct_composition {
             log::info!("Direct Composition is disabled.");
         }

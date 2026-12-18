@@ -53,6 +53,10 @@ mod unavailable {
             match *self {}
         }
 
+        pub(crate) fn uses_direct_composition(&self) -> bool {
+            match *self {}
+        }
+
         pub(crate) fn draw(
             &mut self,
             _scene: &Scene,
