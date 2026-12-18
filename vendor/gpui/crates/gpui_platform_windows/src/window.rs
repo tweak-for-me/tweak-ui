@@ -65,7 +65,7 @@ pub struct WindowsWindowState {
     pub last_reported_capslock: Cell<Option<Capslock>>,
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
-    pub direct_manipulation: DirectManipulationHandler,
+    pub direct_manipulation: Option<DirectManipulationHandler>,
 
     pub(crate) renderer: RefCell<GraphicsRenderer>,
     /// Set when the next `draw_window` call must be treated as a forced
@@ -82,6 +82,8 @@ pub struct WindowsWindowState {
     /// Shared with [`WindowsPlatformState::cursor_visible`].
     pub cursor_visible: Arc<AtomicBool>,
     pub nc_button_pressed: Cell<Option<u32>>,
+    /// Fork: the edge drag under way under Wine, see `WindowsWindowInner::start_wine_resize`.
+    pub(crate) wine_resize: Cell<Option<WineResize>>,
 
     pub display: Cell<WindowsDisplay>,
     /// Shared with [`WindowsPlatformState::draw_coordinator`] and every other window.
@@ -159,8 +161,10 @@ impl WindowsWindowState {
         let fullscreen = None;
         let initial_placement = None;
 
+        // Fork: Wine stubs Direct Manipulation; the window then only lacks touchpad gestures.
         let direct_manipulation = DirectManipulationHandler::new(hwnd, scale_factor)
-            .context("initializing Direct Manipulation")?;
+            .context("initializing Direct Manipulation")
+            .log_err();
 
         Ok(Self {
             origin: Cell::new(origin),
@@ -187,6 +191,7 @@ impl WindowsWindowState {
             current_cursor: Cell::new(current_cursor),
             cursor_visible,
             nc_button_pressed: Cell::new(nc_button_pressed),
+            wine_resize: Cell::new(None),
             display: Cell::new(display),
             fullscreen: Cell::new(fullscreen),
             initial_placement: Cell::new(initial_placement),
@@ -1108,6 +1113,12 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+        // Fork: Wine's UI Automation faults while `QueuedEvents::raise` runs inside a draw (an access violation Wine
+        // swallows at the window procedure, leaving the `App` borrowed for good). With no adapter the core never turns
+        // the tree on, and every a11y path here already takes `None`.
+        if crate::util::under_wine() {
+            return;
+        }
         let action_handler = A11yActionHandler(callbacks.action);
         let is_focused = unsafe { GetForegroundWindow() } == self.inner.hwnd;
 
@@ -1411,6 +1422,14 @@ struct AccentPolicy {
 }
 
 type Color = (u8, u8, u8, u8);
+
+/// Fork: where an edge drag under Wine started: the hit-test code of the grabbed edge, the cursor and the window rectangle then.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WineResize {
+    pub hit: u32,
+    pub cursor: POINT,
+    pub rect: RECT,
+}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct WindowBorderOffset {
