@@ -416,8 +416,10 @@ impl D3D11Renderer {
     /// Fork: starts or stops copying each drawn frame into the mirror texture.
     pub fn set_mirroring(&mut self, on: bool) {
         self.mirroring = on;
+        // A frame not taken yet names the texture dropped here.
         if !on {
             self.mirror = None;
+            self.mirrored = None;
         }
     }
 
@@ -537,6 +539,7 @@ impl D3D11Renderer {
         self.direct_composition = direct_composition;
         // Fork: the old device's texture is gone; the next frame makes one with a new handle.
         self.mirror = None;
+        self.mirrored = None;
         self.skip_draws = true;
         Ok(())
     }

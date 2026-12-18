@@ -1,7 +1,7 @@
 use crate::{
-    AnyElement, AnyEntity, App, AppContext, Asset, Bounds, Element, ElementId, Entity,
-    GlobalElementId, ImageCacheError, ImageLogger, InspectorElementId, LayoutId, ParentElement,
-    Pixels, RenderImage, Resource, Style, StyleRefinement, Styled, Window, hash,
+    AnyElement, AnyEntity, App, AppContext, Asset, AssetLogger, Bounds, Element, ElementId, Entity,
+    GlobalElementId, ImageAssetLoader, ImageCacheError, InspectorElementId, LayoutId,
+    ParentElement, Pixels, RenderImage, Resource, Style, StyleRefinement, Styled, Window, hash,
 };
 
 use crate::asset_cache::CachedLoad;
@@ -170,8 +170,7 @@ impl std::fmt::Debug for ImageCacheItem {
 impl ImageCacheItem {
     /// Starts loading an image into a new cache entry.
     pub fn new(source: &Resource, cx: &mut App) -> Self {
-        // Fork: a 404 logs at debug.
-        let future = ImageLogger::load(source.clone(), cx);
+        let future = AssetLogger::<ImageAssetLoader>::load(source.clone(), cx);
         Self(CachedLoad::new(future, cx))
     }
 

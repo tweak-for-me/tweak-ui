@@ -54,7 +54,8 @@ use std::{
     any::{Any, TypeId},
     borrow::Cow,
     cell::{Cell, RefCell},
-    cmp,
+    cmp::{self, Reverse},
+    collections::BinaryHeap,
     fmt::{Debug, Display},
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -1033,21 +1034,18 @@ impl std::ops::Deref for ElementIdStack {
     }
 }
 
-/// Fork: a deferred draw's key is its priority in each layer it is nested in, a digit in base
-/// `STACK_BASE`, the outermost most significant: sorted by it, a nested draw stays between its
-/// layer and the next. In `u64`: the key outgrows a 32-bit `usize` (wasm32).
-const STACK_LEVELS: u32 = 4;
-const STACK_BASE: u64 = 1024;
+/// Fork: a deferred draw's key, its priority in each layer it is nested in, outermost first.
+/// Compared as a path, a nested draw stays between its layer and the next; the tree's key is empty.
+pub(crate) type StackKey = SmallVec<[usize; 4]>;
 
-/// Fork: the key of a draw at `priority`, declared `depth` draws deep in the one keyed `parent`.
-fn stack_key(parent: u64, depth: usize, priority: usize) -> u64 {
-    let level = (depth as u32).min(STACK_LEVELS - 1);
-    parent + (priority as u64).min(STACK_BASE - 1) * STACK_BASE.pow(STACK_LEVELS - 1 - level)
+/// Fork: the key of a draw at `priority`, declared in the one keyed `parent`.
+fn stack_key(parent: &[usize], priority: usize) -> StackKey {
+    parent.iter().copied().chain([priority]).collect()
 }
 
 pub(crate) struct DeferredDraw {
     current_view: EntityId,
-    priority: u64,
+    priority: StackKey,
     parent_node: DispatchNodeId,
     element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
@@ -1616,11 +1614,9 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
-    /// Fork: the priority of the deferred draw being prepainted (0 for the tree), which an outline in it
+    /// Fork: the key of the deferred draw being prepainted (empty for the tree), which an outline in it
     /// takes; `None` once they are, so none is queued in a prompt, a drag or a tooltip.
-    pub(crate) deferred_priority: Option<u64>,
-    /// Fork: how many deferred draws deep the one being prepainted is; 0 is the tree itself.
-    deferred_depth: usize,
+    pub(crate) deferred_priority: Option<StackKey>,
     /// Fork: counts draws; a cached view replays only ranges of the frame just before.
     pub(crate) frame_number: u64,
     /// Fork: focus moved by the keyboard; the next draw scrolls it into view (`revealing`).
@@ -2835,7 +2831,6 @@ impl Window {
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
             deferred_priority: None,
-            deferred_depth: 0,
             frame_number: 0,
             reveal_focus: false,
             revealing: false,
@@ -4564,8 +4559,7 @@ impl Window {
     fn draw_roots(&mut self, cx: &mut App) {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
-        self.deferred_priority = Some(0);
-        self.deferred_depth = 0;
+        self.deferred_priority = Some(StackKey::new());
 
         self.a11y.sync_active_flag();
         if self.a11y.is_active() {
@@ -4776,21 +4770,15 @@ impl Window {
         // shifts the indices of nested draws, causing reused subtrees to graft
         // the wrong deferred draws and panic in the dispatch tree.
         //
-        // Fork: in paint's order, the lowest key first and a nested draw after its peers, not by
-        // rounds: hitboxes stack as painted. `pending` holds each draw's nesting depth, `None` once
-        // prepainted.
-        let mut pending = SmallVec::<[Option<usize>; 8]>::from_elem(
-            Some(0),
-            self.next_frame.deferred_draws.len(),
-        );
-        loop {
-            let next = (0..pending.len())
-                .filter(|&ix| pending[ix].is_some())
-                .min_by_key(|&ix| self.next_frame.deferred_draws[ix].priority);
-            let Some(deferred_draw_ix) = next else { break };
-            let depth = pending[deferred_draw_ix].take().unwrap_or_default();
+        // Fork: in paint's order, the lowest key first (ties by index, as paint's stable sort) and
+        // a nested draw after its peers, not by rounds: hitboxes stack as painted.
+        let key = |draws: &[DeferredDraw], ix: usize| Reverse((draws[ix].priority.clone(), ix));
+        let draws = &self.next_frame.deferred_draws;
+        let mut pending: BinaryHeap<_> = (0..draws.len()).map(|ix| key(draws, ix)).collect();
+        while let Some(Reverse((priority, deferred_draw_ix))) = pending.pop() {
             // Limit maximum nesting depth to prevent infinite loops.
-            assert!(depth < 10, "Exceeded maximum (10) deferred depth");
+            assert!(priority.len() <= 10, "Exceeded maximum (10) deferred depth");
+            let queued = self.next_frame.deferred_draws.len();
             {
                 let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
@@ -4808,9 +4796,7 @@ impl Window {
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
-                self.deferred_priority =
-                    Some(self.next_frame.deferred_draws[deferred_draw_ix].priority);
-                self.deferred_depth = depth + 1;
+                self.deferred_priority = Some(priority);
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4844,12 +4830,12 @@ impl Window {
                     prepaint_start..prepaint_end;
             }
 
-            pending.resize(self.next_frame.deferred_draws.len(), Some(depth + 1));
+            let draws = &self.next_frame.deferred_draws;
+            pending.extend((queued..draws.len()).map(|ix| key(draws, ix)));
             self.element_id_stack.clear();
             self.text_style_stack.clear();
         }
         self.deferred_priority = None;
-        self.deferred_depth = 0;
     }
 
     fn paint_deferred_draws(&mut self, cx: &mut App) {
@@ -4899,7 +4885,8 @@ impl Window {
     fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
         let deferred_count = self.next_frame.deferred_draws.len();
         let mut sorted_indices = (0..deferred_count).collect::<SmallVec<[_; 8]>>();
-        sorted_indices.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
+        let draws = &self.next_frame.deferred_draws;
+        sorted_indices.sort_by(|&a, &b| draws[a].priority.cmp(&draws[b].priority));
         sorted_indices
     }
 
@@ -4956,7 +4943,7 @@ impl Window {
                     text_style_stack: deferred_draw.text_style_stack.clone(),
                     content_mask: deferred_draw.content_mask,
                     rem_size: deferred_draw.rem_size,
-                    priority: deferred_draw.priority,
+                    priority: deferred_draw.priority.clone(),
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
@@ -5447,8 +5434,7 @@ impl Window {
         // Fork: a stacking context. The draw's place is its priority within the deferred draw it
         // is declared in: one nested in a layer stays over that layer and under the next one.
         let key = stack_key(
-            self.deferred_priority.unwrap_or(0),
-            self.deferred_depth,
+            self.deferred_priority.as_deref().unwrap_or_default(),
             priority,
         );
         self.defer_draw_keyed(element, absolute_offset, key, content_mask);
@@ -5459,7 +5445,7 @@ impl Window {
         &mut self,
         element: AnyElement,
         absolute_offset: Point<Pixels>,
-        priority: u64,
+        priority: StackKey,
         content_mask: Option<ContentMask<Pixels>>,
     ) {
         self.invalidator.debug_assert_prepaint();
@@ -5493,7 +5479,11 @@ impl Window {
     ) {
         let ancestors = self.content_mask().bounds;
         // Not in a prompt, a drag or a tooltip, nor for a box clipped away.
-        let Some(priority) = self.deferred_priority.filter(|_| !ancestors.is_empty()) else {
+        let Some(priority) = self
+            .deferred_priority
+            .clone()
+            .filter(|_| !ancestors.is_empty())
+        else {
             return;
         };
         let reach = ring.offset + ring.width;
@@ -9367,17 +9357,18 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
 
 #[cfg(test)]
 mod stack_key_tests {
-    use super::stack_key;
+    use super::{StackKey, stack_key};
 
     #[test]
     fn a_nested_draw_stays_between_its_layer_and_the_next() {
-        let low = stack_key(0, 0, 1);
-        let high = stack_key(0, 0, 2);
-        let nested = stack_key(low, 1, 1023);
+        let low = stack_key(&[], 1);
+        let high = stack_key(&[], 2);
+        let nested = stack_key(&low, usize::MAX);
         assert!(low < nested && nested < high);
-        assert!(stack_key(nested, 2, 5) < high);
-        // Past the levels, the deepest digit is reused rather than overflowing.
-        assert!(stack_key(0, 9, usize::MAX) < stack_key(0, 2, 1));
+        assert!(stack_key(&nested, 5) < high);
+        // Upstream's whole range orders, as it did before nesting.
+        assert!(stack_key(&[], 1024) < stack_key(&[], 2048));
+        assert!(StackKey::new() < low);
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::{App, EntityId, SharedString, SharedUri, Task};
-use futures::{Future, TryFutureExt};
+use futures::{Future, FutureExt};
 use gpui_util::collections::{FxBuildHasher, FxHashSet};
 
 use std::cell::RefCell;
@@ -111,6 +111,11 @@ pub trait Asset: 'static {
     /// The loaded asset
     type Output: Clone + Send;
 
+    /// Fork: the level `AssetLogger` logs this failed `output` at.
+    fn failure_level(_output: &Self::Output) -> log::Level {
+        log::Level::Error
+    }
+
     /// Load the asset asynchronously
     fn load(
         source: Self::Source,
@@ -138,8 +143,11 @@ where
         source: Self::Source,
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
-        let load = T::load(source, cx);
-        load.inspect_err(|e| log::error!("Failed to load asset: {:?}", e))
+        T::load(source, cx).inspect(|output| {
+            if let Err(e) = output {
+                log::log!(T::failure_level(output), "Failed to load asset: {:?}", e)
+            }
+        })
     }
 }
 

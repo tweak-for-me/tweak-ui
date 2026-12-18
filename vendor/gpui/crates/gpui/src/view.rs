@@ -329,7 +329,7 @@ struct ViewElementCacheKey {
     text_style: TextStyle,
     opacity: f32,
     /// Fork: the outlines inside take it.
-    deferred_priority: Option<u64>,
+    deferred_priority: Option<crate::window::StackKey>,
 }
 
 #[cfg(not(gpui_hot_reload))]
@@ -592,7 +592,7 @@ fn prepaint_view(
                             content_mask,
                             text_style,
                             opacity,
-                            deferred_priority: window.deferred_priority,
+                            deferred_priority: window.deferred_priority.clone(),
                         },
                     },
                 )

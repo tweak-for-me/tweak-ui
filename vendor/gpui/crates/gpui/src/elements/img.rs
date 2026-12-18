@@ -7,7 +7,7 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 
-use futures::{AsyncReadExt as _, Future, TryFutureExt as _};
+use futures::{AsyncReadExt as _, Future};
 use gpui_scheduler::Instant;
 use gpui_util::ResultExt;
 use http_client::{
@@ -46,29 +46,7 @@ const MAX_ERROR_BODY_BYTES: u64 = 1024; // 1 KiB
 ///
 /// Note: that this is only for Resources, like URLs or file paths.
 /// Custom loaders, or external images will not use this asset loader
-pub type ImgResourceLoader = ImageLogger;
-
-/// Fork: `img`'s loader, logging as `AssetLogger` does, but a 404 at debug: a fallback is the usual answer to it.
-pub enum ImageLogger {}
-
-impl Asset for ImageLogger {
-    type Source = Resource;
-    type Output = <ImageAssetLoader as Asset>::Output;
-
-    fn load(
-        source: Self::Source,
-        cx: &mut App,
-    ) -> impl Future<Output = Self::Output> + Send + 'static {
-        ImageAssetLoader::load(source, cx).inspect_err(|e| match e {
-            ImageCacheError::BadStatus { status, .. }
-                if *status == http_client::StatusCode::NOT_FOUND =>
-            {
-                log::debug!("Failed to load asset: {e:?}")
-            }
-            e => log::error!("Failed to load asset: {e:?}"),
-        })
-    }
-}
+pub type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
 
 /// A source of image content.
 #[derive(Clone)]
@@ -644,6 +622,18 @@ pub enum ImageAssetLoader {}
 impl Asset for ImageAssetLoader {
     type Source = Resource;
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    /// Fork: a 404 at debug, a fallback being the usual answer to it.
+    fn failure_level(output: &Self::Output) -> log::Level {
+        match output {
+            Err(ImageCacheError::BadStatus { status, .. })
+                if *status == http_client::StatusCode::NOT_FOUND =>
+            {
+                log::Level::Debug
+            }
+            _ => log::Level::Error,
+        }
+    }
 
     fn load(
         source: Self::Source,

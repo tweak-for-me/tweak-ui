@@ -25,7 +25,7 @@ Shapes and effects:
 - A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
 
 Drawing order and caching:
-- Deferred draws prepaint in paint's order, a nested one after its peers.
+- Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
 - `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
@@ -43,7 +43,7 @@ Accessibility:
 
 Smaller ones:
 - `PathPromptOptions::filter` (`FileFilter`): a file prompt with types; it picks a path without opening it.
-- An image 404 logs at debug. A decoded still image moves into its frame.
+- `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
 - A file drag counts as pointer input.
 
 Windows:
