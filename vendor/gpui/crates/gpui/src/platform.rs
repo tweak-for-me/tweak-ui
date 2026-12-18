@@ -3194,6 +3194,17 @@ pub struct PathPromptOptions {
     pub multiple: bool,
     /// The prompt to show to a user when selecting a path
     pub prompt: Option<SharedString>,
+    /// Fork: the files listed, all when `None`. Only Windows applies it.
+    pub filter: Option<FileFilter>,
+}
+
+/// Fork: files a prompt lists by extension (`png`, no dot), under a name the user reads.
+#[derive(Clone, Debug)]
+pub struct FileFilter {
+    /// What the prompt calls these files.
+    pub name: SharedString,
+    /// Their extensions.
+    pub extensions: Vec<SharedString>,
 }
 
 /// What kind of prompt styling to show
