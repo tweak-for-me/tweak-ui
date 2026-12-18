@@ -2865,9 +2865,9 @@ impl RenderingParameters {
 mod tests {
     use super::*;
     use gpui::{
-        BorderStyle, ColorSpace, ContentMask, Corners, Edges, Hsla, MonochromeSprite, PathCurve,
-        PathPaint, PathTile, Point, PolychromeSprite, Quad, Shadow, Size, SubpixelSprite,
-        Underline, linear_color_stop, linear_gradient,
+        BorderStyle, ColorSpace, ContentMask, Corners, Edges, Hsla, MonochromeSprite, NoseShape,
+        PathCurve, PathPaint, PathTile, Point, PolychromeSprite, Quad, Shadow, Size,
+        SubpixelSprite, Underline, linear_color_stop, linear_gradient,
     };
     #[cfg(target_os = "linux")]
     use gpui::{DevicePixels, PlatformHeadlessRenderer, Scene};
@@ -2901,6 +2901,7 @@ mod tests {
             border_color: color,
             corner_radii: Corners::default(),
             border_widths: Edges::default(),
+            ..Default::default()
         }
     }
 
@@ -3127,8 +3128,8 @@ mod tests {
 
     #[test]
     fn webgl_record_sizes_match_shader_word_strides() {
-        assert_eq!(std::mem::size_of::<Quad>(), 40 * 4);
-        assert_eq!(std::mem::size_of::<Shadow>(), 28 * 4);
+        assert_eq!(std::mem::size_of::<Quad>(), 48 * 4);
+        assert_eq!(std::mem::size_of::<Shadow>(), 44 * 4);
         assert_eq!(std::mem::size_of::<PathTile>(), 14 * 4);
         assert_eq!(std::mem::size_of::<PathCurve>(), 10 * 4);
         assert_eq!(std::mem::size_of::<PathPaint>(), 28 * 4);
@@ -3205,6 +3206,15 @@ mod tests {
                 bottom: 32.0.into(),
                 left: 33.0.into(),
             },
+            nose: NoseShape {
+                side: NoseShape::LEFT,
+                at: 34.0,
+                height: 35.0,
+                tip: 36.0,
+                slope: 37.0,
+                blend: 38.0,
+            },
+            nose_pad: [0; 2],
         };
 
         let bytes = unsafe { WgpuRendererCore::instance_bytes(std::slice::from_ref(&quad)) };
@@ -3252,6 +3262,14 @@ mod tests {
                 31.0_f32.to_bits(),
                 32.0_f32.to_bits(),
                 33.0_f32.to_bits(),
+                4,
+                34.0_f32.to_bits(),
+                35.0_f32.to_bits(),
+                36.0_f32.to_bits(),
+                37.0_f32.to_bits(),
+                38.0_f32.to_bits(),
+                0,
+                0,
             ]
         );
     }

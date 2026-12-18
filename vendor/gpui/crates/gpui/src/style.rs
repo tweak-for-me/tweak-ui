@@ -8,8 +8,8 @@ use crate::{
     AbsoluteLength, App, Background, BackgroundTag, BorderStyle, Bounds, ContentMask, Corners,
     CornersRefinement, CursorStyle, DefiniteLength, DevicePixels, Edges, EdgesRefinement, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, GridLocation, Hsla, Length, LetterSpacing,
-    Pixels, Point, PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun,
-    TextTransform, Window, black, phi, point, px, quad, rems, size,
+    NoseShape, Pixels, Point, PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled,
+    TextRun, TextTransform, Window, black, phi, point, px, quad, rems, size,
 };
 use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
@@ -291,6 +291,9 @@ pub struct Style {
     /// Box shadow of the element
     pub box_shadow: Vec<BoxShadow>,
 
+    /// Fork: a nose standing out of the element toward a target.
+    pub nose: Option<Nose>,
+
     /// The text style of this element
     #[refineable]
     pub text: TextStyleRefinement,
@@ -342,6 +345,133 @@ pub enum Visibility {
     Visible,
     /// The element should not be drawn, but should still take up space in the layout.
     Hidden,
+}
+
+/// Fork: a popover's nose, a rounded wedge standing out of the edge that faces `toward`, centered on it as far as
+/// the corners allow, and melted into the box; none if `toward` is on none of its sides. It is painted outside the
+/// element's layout bounds, in its fill, border and the clip of its shadows, so a translucent face has no seam.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Nose {
+    /// The target's top left corner in the window.
+    pub from: Point<Pixels>,
+    /// The target's bottom right corner.
+    pub to: Point<Pixels>,
+    /// Its width where it meets the box, before the sides bend.
+    pub width: Pixels,
+    /// How far its tip stands out of the box.
+    pub height: Pixels,
+    /// The radius of its tip.
+    pub tip: Pixels,
+    /// How far from the wedge the box's edge bends to meet it.
+    pub blend: Pixels,
+}
+
+impl Nose {
+    /// A nose toward `target`.
+    pub fn toward(
+        target: Bounds<Pixels>,
+        width: Pixels,
+        height: Pixels,
+        tip: Pixels,
+        blend: Pixels,
+    ) -> Self {
+        Self {
+            from: target.origin,
+            to: target.bottom_right(),
+            width,
+            height,
+            tip,
+            blend,
+        }
+    }
+
+    /// Its shape on `body`, whose corners are `radii`.
+    pub fn shape(&self, body: Bounds<Pixels>, radii: Corners<Pixels>) -> NoseShape {
+        let (from, to, half) = (self.from, self.to, self.width.0 / 2.);
+        if self.height.0 <= 0. || half <= 0. {
+            return NoseShape::default();
+        }
+        // The side with the widest gap to the target, if any.
+        let gaps = [
+            (NoseShape::TOP, (body.top() - to.y).0),
+            (NoseShape::RIGHT, (from.x - body.right()).0),
+            (NoseShape::BOTTOM, (from.y - body.bottom()).0),
+            (NoseShape::LEFT, (body.left() - to.x).0),
+        ];
+        let Some((side, _)) = gaps
+            .into_iter()
+            .filter(|&(_, gap)| gap > 0.)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            return NoseShape::default();
+        };
+        // Along the edge: the middle of what the target shares with it, else of the target.
+        let middle = |start: Pixels, end: Pixels, low: Pixels, high: Pixels| {
+            let (shared_start, shared_end) = (start.max(low), end.min(high));
+            if shared_start < shared_end {
+                (shared_start + shared_end) / 2.
+            } else {
+                (start + end) / 2.
+            }
+        };
+        let (length, at, first, last) = match side {
+            NoseShape::TOP | NoseShape::BOTTOM => (
+                body.size.width,
+                middle(from.x, to.x, body.left(), body.right()) - body.left(),
+                if side == NoseShape::TOP {
+                    radii.top_left
+                } else {
+                    radii.bottom_left
+                },
+                if side == NoseShape::TOP {
+                    radii.top_right
+                } else {
+                    radii.bottom_right
+                },
+            ),
+            _ => (
+                body.size.height,
+                middle(from.y, to.y, body.top(), body.bottom()) - body.top(),
+                if side == NoseShape::LEFT {
+                    radii.top_left
+                } else {
+                    radii.top_right
+                },
+                if side == NoseShape::LEFT {
+                    radii.bottom_left
+                } else {
+                    radii.bottom_right
+                },
+            ),
+        };
+        // Clear of the corners' arcs and the bend, or none: an edge too short would cut the nose.
+        let (height, blend) = (self.height.0, self.blend.0.clamp(0., self.height.0));
+        let room = half + blend / 2.;
+        let (low, high) = (first.0 + room, length.0 - last.0 - room);
+        if low > high {
+            return NoseShape::default();
+        }
+        // A tip of radius r rounds off a wedge of slope s whose sides run through the base's ends: the base's half
+        // width (H - r) s + r sqrt(1 + s^2) grows with s, so the slope is found by bisection.
+        let tip = self.tip.0.clamp(0., height.min(half));
+        let (mut flat, mut steep) = (0., half / height);
+        for _ in 0..16 {
+            let slope = (flat + steep) / 2.;
+            if (height - tip) * slope + tip * slope.hypot(1.) < half {
+                flat = slope;
+            } else {
+                steep = slope;
+            }
+        }
+        NoseShape {
+            side,
+            at: at.0.clamp(low, high),
+            height,
+            tip,
+            slope: (flat + steep) / 2.,
+            blend,
+        }
+    }
 }
 
 /// The possible values of the box-shadow property
@@ -716,7 +846,15 @@ impl Style {
             .to_pixels(rem_size)
             .clamp_radii_for_quad_size(bounds.size);
 
-        window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
+        let nose = self.nose.map_or_else(NoseShape::default, |nose| {
+            nose.shape(bounds, corner_radii)
+                .snapped(window.scale_factor())
+        });
+
+        // Fork: outside the box only, as CSS's: a translucent fill does not show its own shadow.
+        if !self.box_shadow.is_empty() {
+            window.paint_outer_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        }
 
         let background_color = self.background.as_ref().and_then(Fill::color);
         if background_color.is_some_and(|color| !color.is_transparent()) {
@@ -735,17 +873,22 @@ impl Style {
                 None => Hsla::default(),
             };
             border_color.a = 0.;
-            window.paint_quad(quad(
-                bounds,
-                corner_radii,
-                background_color.unwrap_or_default(),
-                Edges::default(),
-                border_color,
-                self.border_style,
-            ));
+            window.paint_nosed_quad(
+                quad(
+                    bounds,
+                    corner_radii,
+                    background_color.unwrap_or_default(),
+                    Edges::default(),
+                    border_color,
+                    self.border_style,
+                ),
+                nose,
+            );
         }
 
-        window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);
+        if !self.box_shadow.is_empty() {
+            window.paint_nosed_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
+        }
 
         continuation(window, cx);
 
@@ -753,14 +896,17 @@ impl Style {
             let border_widths = self.border_widths.to_pixels(rem_size);
             let mut background = self.border_color.unwrap_or_default();
             background.a = 0.;
-            window.paint_quad(quad(
-                bounds,
-                corner_radii,
-                background,
-                border_widths,
-                self.border_color.unwrap_or_default(),
-                self.border_style,
-            ));
+            window.paint_nosed_quad(
+                quad(
+                    bounds,
+                    corner_radii,
+                    background,
+                    border_widths,
+                    self.border_color.unwrap_or_default(),
+                    self.border_style,
+                ),
+                nose,
+            );
         }
 
         #[cfg(debug_assertions)]
@@ -814,6 +960,7 @@ impl Default for Style {
             border_style: BorderStyle::default(),
             corner_radii: Corners::default(),
             box_shadow: Default::default(),
+            nose: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

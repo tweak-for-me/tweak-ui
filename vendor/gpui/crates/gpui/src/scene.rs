@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
     NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
-    bounds_tree::BoundsTree,
+    bounds_tree::BoundsTree, point, px, size,
 };
 use smallvec::SmallVec;
 use std::{
@@ -860,6 +860,74 @@ impl PrimitiveBatch {
     }
 }
 
+/// Fork: a popover's nose, a rounded wedge standing on one edge of a box and melted into it. The `bounds` of the
+/// primitive that has it include the nose: the box is those less `height` on `side`. Lengths are in the unit of that
+/// primitive.
+#[derive(Default, Debug, Copy, Clone, PartialEq)]
+#[repr(C)]
+pub struct NoseShape {
+    /// The edge it stands on: 0 none, else `TOP`, `RIGHT`, `BOTTOM` or `LEFT` (the shaders read the numbers).
+    pub side: u32,
+    /// Where its axis crosses that edge, from the edge's first end (left, or top).
+    pub at: f32,
+    /// How far its tip stands out of the box.
+    pub height: f32,
+    /// The radius of its tip.
+    pub tip: f32,
+    /// The tangent of its half angle.
+    pub slope: f32,
+    /// How far from the wedge the box's edge bends to meet it.
+    pub blend: f32,
+}
+
+impl NoseShape {
+    /// The top edge.
+    pub const TOP: u32 = 1;
+    /// The right edge.
+    pub const RIGHT: u32 = 2;
+    /// The bottom edge.
+    pub const BOTTOM: u32 = 3;
+    /// The left edge.
+    pub const LEFT: u32 = 4;
+
+    /// `bounds`, the box, grown by the nose.
+    pub fn grow(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let by = px(self.height);
+        let Bounds {
+            origin,
+            size: Size { width, height },
+        } = bounds;
+        match self.side {
+            Self::TOP => Bounds::new(point(origin.x, origin.y - by), size(width, height + by)),
+            Self::RIGHT => Bounds::new(origin, size(width + by, height)),
+            Self::BOTTOM => Bounds::new(origin, size(width, height + by)),
+            Self::LEFT => Bounds::new(point(origin.x - by, origin.y), size(width + by, height)),
+            _ => bounds,
+        }
+    }
+
+    /// Its height a whole number of device pixels at `factor`, so the box it leaves is where a quad without a nose
+    /// would have it, whichever pass rounds.
+    pub fn snapped(self, factor: f32) -> Self {
+        Self {
+            height: (self.height * factor).round() / factor,
+            ..self
+        }
+    }
+
+    /// Scaled by `factor`: from pixels to device pixels.
+    pub fn scale(&self, factor: f32) -> Self {
+        Self {
+            side: self.side,
+            at: self.at * factor,
+            height: self.height * factor,
+            tip: self.tip * factor,
+            slope: self.slope,
+            blend: self.blend * factor,
+        }
+    }
+}
+
 #[derive(Default, Debug, Copy, Clone)]
 #[repr(C)]
 #[expect(missing_docs)]
@@ -872,6 +940,9 @@ pub struct Quad {
     pub border_color: Hsla,
     pub corner_radii: Corners<ScaledPixels>,
     pub border_widths: Edges<ScaledPixels>,
+    /// Fork: with one, the border is solid and one width, the largest, along the whole outline.
+    pub nose: NoseShape,
+    pub nose_pad: [u32; 2], // align to 16 bytes: WebGL reads a quad as whole texels
 }
 
 impl From<Quad> for Primitive {
@@ -913,6 +984,15 @@ pub struct Shadow {
     pub shape_corner_radii: Corners<ScaledPixels>,
     pub inset: PaddedBool32,
     pub pad: u32, // align to 8 bytes
+    /// Fork: the element's outline, which `outside` and an inset shadow clip to.
+    pub element_bounds: Bounds<ScaledPixels>,
+    pub element_corner_radii: Corners<ScaledPixels>,
+    /// Fork: the element's nose, which the clip follows; the blurred shape stays the box's.
+    pub element_nose: NoseShape,
+    /// Fork: above 0, a drop shadow left out of the element's own box, as CSS's, its edge fading over this many
+    /// device pixels (1: antialiased).
+    pub outside: u32,
+    pub outside_pad: u32, // align to 8 bytes
 }
 
 impl From<Shadow> for Primitive {

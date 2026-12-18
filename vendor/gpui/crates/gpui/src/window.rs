@@ -15,7 +15,7 @@ use crate::{
     GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero, KeyBinding,
     KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
     Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
-    MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
+    MouseUpEvent, NoseShape, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
     PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
     RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
@@ -5518,11 +5518,42 @@ impl Window {
         corner_radii: Corners<Pixels>,
         shadows: &[BoxShadow],
     ) {
+        self.drop_shadows(bounds, corner_radii, shadows, false, NoseShape::default());
+    }
+
+    /// Fork: the drop shadows from `shadows` outside `bounds` only, as CSS's: a translucent element does not show its
+    /// own shadow. `nose` stands on `bounds`.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_outer_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        nose: NoseShape,
+    ) {
+        self.drop_shadows(bounds, corner_radii, shadows, true, nose);
+    }
+
+    fn drop_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        outside: bool,
+        nose: NoseShape,
+    ) {
         self.invalidator.debug_assert_paint();
+        if !shadows.iter().any(|shadow| !shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
+        let element_bounds = self.cover_bounds(nose.grow(bounds));
+        let element_corner_radii = corner_radii.scale(scale_factor);
+        let element_nose = nose.scale(scale_factor);
         for shadow in shadows {
             if shadow.inset {
                 continue;
@@ -5545,6 +5576,11 @@ impl Window {
                 shape_corner_radii: corner_radii.scale(scale_factor),
                 inset: false.into(),
                 pad: 0,
+                element_bounds,
+                element_corner_radii,
+                element_nose,
+                outside: outside.into(),
+                outside_pad: 0,
             });
         }
     }
@@ -5558,13 +5594,31 @@ impl Window {
         corner_radii: Corners<Pixels>,
         shadows: &[BoxShadow],
     ) {
+        self.paint_nosed_inset_shadows(bounds, corner_radii, shadows, NoseShape::default());
+    }
+
+    /// Fork: [`Self::paint_inset_shadows`] for a box with a nose standing on its bounds: the shadows clip to its
+    /// outline.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_nosed_inset_shadows(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        shadows: &[BoxShadow],
+        nose: NoseShape,
+    ) {
         self.invalidator.debug_assert_paint();
+        if !shadows.iter().any(|shadow| shadow.inset) {
+            return;
+        }
 
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
-        let element_bounds = self.cover_bounds(bounds);
+        let element_bounds = self.cover_bounds(nose.grow(bounds));
         let element_corner_radii = corner_radii.scale(scale_factor);
+        let element_nose = nose.scale(scale_factor);
         for shadow in shadows {
             if !shadow.inset {
                 continue;
@@ -5590,6 +5644,11 @@ impl Window {
                 shape_corner_radii: hole_corner_radii.scale(scale_factor),
                 inset: true.into(),
                 pad: 0,
+                element_bounds,
+                element_corner_radii,
+                element_nose,
+                outside: 0,
+                outside_pad: 0,
             });
         }
     }
@@ -5646,10 +5705,18 @@ impl Window {
     /// where the circular arcs meet. This will not display well when combined with dashed borders.
     /// Use `Corners::clamp_radii_for_quad_size` if the radii should fit within the bounds.
     pub fn paint_quad(&mut self, quad: PaintQuad) {
+        self.paint_nosed_quad(quad, NoseShape::default());
+    }
+
+    /// Fork: [`Self::paint_quad`] with a nose standing on its bounds; the border is one width, the largest, along
+    /// the whole outline.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_nosed_quad(&mut self, quad: PaintQuad, nose: NoseShape) {
         self.invalidator.debug_assert_paint();
 
         let opacity = self.element_opacity();
-        let snapped_bounds = self.snap_bounds(quad.bounds);
+        let snapped_bounds = self.snap_bounds(nose.grow(quad.bounds));
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
             order: 0,
@@ -5660,6 +5727,8 @@ impl Window {
             corner_radii: quad.corner_radii.scale(self.scale_factor()),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
+            nose: nose.scale(self.scale_factor()),
+            nose_pad: [0; 2],
         };
         self.insert_quad(quad);
     }
@@ -5674,7 +5743,8 @@ impl Window {
 
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
-        if has_background && is_rectangle {
+        // Fork: the room of a nose is no part of a rounded box, so a nosed quad is drawn whole.
+        if quad.nose.side != 0 || (has_background && is_rectangle) {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }

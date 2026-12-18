@@ -482,6 +482,57 @@ float quarter_ellipse_sdf(float2 pt, float2 radii) {
 **
 */
 
+// Fork: a popover's nose, `NoseShape`; `side` 0 none, 1 to 4 top, right, bottom, left.
+struct Nose {
+    uint side;
+    float at;
+    float height;
+    float tip;
+    float slope;
+    float blend;
+};
+
+// The box `bounds` hold with its nose; `local` is `pt` along the box's edge from the nose's axis, and out of it.
+Bounds nose_box(Bounds bounds, Nose nose, float2 pt, out float2 local) {
+    local = float2(0., 0.);
+    if (nose.side == 1u) {
+        bounds.origin.y += nose.height;
+        bounds.size.y -= nose.height;
+        local = float2(pt.x - (bounds.origin.x + nose.at), bounds.origin.y - pt.y);
+    } else if (nose.side == 2u) {
+        bounds.size.x -= nose.height;
+        local = float2(pt.y - (bounds.origin.y + nose.at), pt.x - (bounds.origin.x + bounds.size.x));
+    } else if (nose.side == 3u) {
+        bounds.size.y -= nose.height;
+        local = float2(pt.x - (bounds.origin.x + nose.at), pt.y - (bounds.origin.y + bounds.size.y));
+    } else if (nose.side == 4u) {
+        bounds.origin.x += nose.height;
+        bounds.size.x -= nose.height;
+        local = float2(pt.y - (bounds.origin.y + nose.at), bounds.origin.x - pt.x);
+    }
+    return bounds;
+}
+
+// Fork: the signed distance to a box and its nose, a wedge with a rounded tip melted into the box (polynomial smooth
+// minimum): the border and the shadow's clip follow one outline. As `shaders.wgsl`'s.
+float shape_sdf(float2 pt, Bounds bounds, Corners corner_radii, Nose nose) {
+    if (nose.side == 0u) {
+        return quad_sdf(pt, bounds, corner_radii);
+    }
+    float2 local;
+    bounds = nose_box(bounds, nose, pt, local);
+    float body = quad_sdf(pt, bounds, corner_radii);
+    // Below the box's edge the wedge stays as it is there, fading out with depth, or it would open the far edge.
+    float2 q = float2(abs(local.x), max(local.y, 0.) - (nose.height - nose.tip));
+    float inverse = rsqrt(1. + nose.slope * nose.slope);
+    float2 slope = float2(nose.slope * inverse, inverse);
+    float wedge = q.x * slope.x - q.y * slope.y < 0. ? length(q) : q.x * slope.y + q.y * slope.x;
+    float nosed = wedge - nose.tip + 2. * max(-local.y, 0.);
+    float blend = max(nose.blend, 0.001);
+    float melt = max(blend - abs(body - nosed), 0.) / blend;
+    return min(body, nosed) - melt * melt * blend * 0.25;
+}
+
 struct Quad {
     uint order;
     uint border_style;
@@ -491,6 +542,8 @@ struct Quad {
     Hsla border_color;
     Corners corner_radii;
     Edges border_widths;
+    Nose nose;
+    uint2 nose_pad;
 };
 
 bool has_rounded_corners(Corners corner_radii) {
@@ -508,7 +561,7 @@ bool has_border(Edges border_widths) {
 }
 
 bool is_shaped(Quad quad) {
-    return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths);
+    return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths) || quad.nose.side != 0u;
 }
 
 struct QuadFragmentInput {
@@ -523,10 +576,23 @@ bool is_opaque_rectangle(Quad quad) {
     return quad.background.tag == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
-        && !has_border(quad.border_widths);
+        && !has_border(quad.border_widths)
+        && quad.nose.side == 0u;
 }
 
 StructuredBuffer<Quad> quads: register(t1);
+
+// Fork: a quad with a nose: one border width, the largest, along the whole outline.
+float4 nosed_quad(Quad quad, float2 position, float4 background, float4 border) {
+    float width = max(max(quad.border_widths.top, quad.border_widths.right),
+                      max(quad.border_widths.bottom, quad.border_widths.left));
+    float outer = shape_sdf(position, quad.bounds, quad.corner_radii, quad.nose);
+    float4 color = background;
+    if (width > 0.) {
+        color = lerp(background, over(background, border), saturate(0.5 + outer + width));
+    }
+    return color * float4(1., 1., 1., saturate(0.5 - outer));
+}
 
 QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     uint quad_id = batch_start_index + instance_id;
@@ -562,6 +628,9 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     Quad quad = quads[input.quad_id];
     float4 background =
         background_color(input.background, quad.background, quad.bounds, input.position.xy);
+    if (quad.nose.side != 0u) {
+        return nosed_quad(quad, input.position.xy, background, input.border_color);
+    }
     bool unrounded = !has_rounded_corners(quad.corner_radii);
 
     float2 size = quad.bounds.size;
@@ -885,6 +954,13 @@ struct Shadow {
     Corners shape_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
+    // Fork: the element's outline, which `outside` and an inset shadow clip to.
+    Bounds element_bounds;
+    Corners element_corner_radii;
+    Nose element_nose;
+    // Fork: above 0, a drop shadow left out of the element, its edge fading over this many pixels.
+    uint outside;
+    uint outside_pad;
 };
 
 struct PreparedBlurredRoundedRect {
@@ -991,12 +1067,18 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
         alpha = blurred_rounded_rect(input.position.xy - center, input.blur);
     }
 
-    if (shadow.inset != 0u) {
-        // The inset shadow is the complement of the (blurred) hole rect, clipped to the element.
-        // `saturate(0.5 - d)` gives a 1-pixel antialiased edge: d <= -0.5 -> 1, d >= 0.5 -> 0.
-        alpha = 1.0 - alpha;
-        float element_distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
-        alpha *= saturate(0.5 - element_distance);
+    // The inset shadow is the complement of the (blurred) hole rect, clipped to the element; Fork: an `outside` one,
+    // as CSS's drop shadows, is clipped out of it. `saturate(0.5 + d / edge)` fades over `edge` pixels: 1 is
+    // antialiased.
+    if (shadow.inset != 0u || shadow.outside != 0u) {
+        float element_distance = shape_sdf(input.position.xy, shadow.element_bounds,
+                                           shadow.element_corner_radii, shadow.element_nose);
+        if (shadow.inset != 0u) {
+            alpha = 1.0 - alpha;
+            element_distance = -element_distance;
+        }
+        float edge = max(float(shadow.outside), 1.);
+        alpha *= saturate(0.5 + element_distance / edge);
     }
 
     return input.color * float4(1., 1., 1., alpha);
