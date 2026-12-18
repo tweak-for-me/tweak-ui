@@ -821,7 +821,7 @@ pub trait InteractiveElement: Sized {
     /// the first tab stop inside it while having the container element itself be unreachable via the keyboard.
     /// Should only be used with `tab_index`.
     fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.interactivity().tab_stop = tab_stop;
+        self.interactivity().tab_stop = Some(tab_stop);
         self
     }
 
@@ -832,7 +832,7 @@ pub trait InteractiveElement: Sized {
     fn tab_index(mut self, index: isize) -> Self {
         self.interactivity().focusable = true;
         self.interactivity().tab_index = Some(index);
-        self.interactivity().tab_stop = true;
+        self.interactivity().tab_stop = Some(true);
         self
     }
 
@@ -868,6 +868,13 @@ pub trait InteractiveElement: Sized {
             "hover style already set"
         );
         self.interactivity().hover_style = Some(Box::new(f(StyleRefinement::default())));
+        self
+    }
+
+    /// Drops the style set for hover, if any.
+    // Fork: `hover` asserts it is set once, so an element given one and then unavailable needs this.
+    fn no_hover(mut self) -> Self {
+        self.interactivity().hover_style = None;
         self
     }
 
@@ -1445,6 +1452,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Set the expanded state for this element.
     fn aria_expanded(mut self, expanded: bool) -> Self {
         self.interactivity().aria.expanded = Some(expanded);
+        self
+    }
+
+    /// Mark this element's accessibility node disabled while `disabled` is true.
+    // Fork: there was no setter for it.
+    fn aria_disabled(mut self, disabled: bool) -> Self {
+        self.interactivity().aria.disabled = disabled;
         self
     }
 
@@ -2199,6 +2213,7 @@ pub(crate) struct AriaProperties {
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
+    pub(crate) disabled: bool,
     pub(crate) toggled: Option<accesskit::Toggled>,
     pub(crate) numeric_value: Option<f64>,
     pub(crate) min_numeric_value: Option<f64>,
@@ -2278,7 +2293,8 @@ pub struct Interactivity {
     pub(crate) hitbox_behavior: HitboxBehavior,
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
-    pub(crate) tab_stop: bool,
+    // Fork: unset is not `false`, so a control over the element can read back a caller's choice.
+    pub(crate) tab_stop: Option<bool>,
 
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
@@ -2295,6 +2311,24 @@ pub struct Interactivity {
 }
 
 impl Interactivity {
+    /// The focus handle a caller tracks on this element, if any.
+    // Fork: lets a control built over an element keep what its caller set on it.
+    pub fn tracked_focus(&self) -> Option<&FocusHandle> {
+        self.tracked_focus_handle.as_ref()
+    }
+
+    /// The caller's tab stop and tab index, each `None` where unset.
+    // Fork: as `tracked_focus`.
+    pub fn tab_order(&self) -> (Option<bool>, Option<isize>) {
+        (self.tab_stop, self.tab_index)
+    }
+
+    /// Whether a hover style is set.
+    // Fork: as `tracked_focus`; setting a second one panics in debug.
+    pub fn has_hover(&self) -> bool {
+        self.hover_style.is_some()
+    }
+
     /// Layout this element according to this interactivity state's configured styles
     pub fn request_layout(
         &mut self,
@@ -2350,7 +2384,7 @@ impl Interactivity {
                         .focus_handle
                         .get_or_insert_with(|| cx.focus_handle())
                         .clone()
-                        .tab_stop(self.tab_stop);
+                        .tab_stop(self.tab_stop.unwrap_or(false));
 
                     if let Some(index) = self.tab_index {
                         handle = handle.tab_index(index);
@@ -3652,6 +3686,9 @@ impl Interactivity {
     }
 
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        if self.aria.disabled {
+            node.set_disabled();
+        }
         if let Some(id) = &self.aria.author_id {
             node.set_author_id(id.to_string());
         }

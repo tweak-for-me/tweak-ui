@@ -4290,6 +4290,11 @@ impl Window {
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
+        // Fork: a11y went idle, so keep the last captured frame's tab-stop count before its frame is dropped.
+        if !self.a11y.is_active() && self.a11y.needs_debug_tab_stop_count() {
+            let count = self.rendered_frame.tab_stops.tab_stop_count();
+            self.a11y.latch_debug_tab_stop_count(count);
+        }
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
@@ -4568,7 +4573,6 @@ impl Window {
             let frame_info = crate::window::a11y::debug::FrameDebugInfo {
                 viewport_size: self.viewport_size,
                 scale_factor: self.scale_factor,
-                tab_stop_count: self.next_frame.tab_stops.tab_stop_count(),
             };
             // clear the builder state regardless
             let tree_update = self.a11y.end_frame(frame_info);
@@ -8044,7 +8048,22 @@ impl Window {
 
     /// Debug representation of the last frame's accessibility information.
     pub fn debug_a11y_tree_json(&self) -> Option<String> {
-        self.a11y.debug_tree_json()
+        if !self.a11y.has_debug_snapshot() {
+            return None;
+        }
+        // Fork: counted here, not per frame, while the captured frame is still the rendered one.
+        let tab_stops = self
+            .a11y
+            .needs_debug_tab_stop_count()
+            .then(|| self.rendered_frame.tab_stops.tab_stop_count());
+        self.a11y.debug_tree_json(tab_stops)
+    }
+
+    /// Whether each accessibility frame retains its tree and metadata for
+    /// [`Self::debug_a11y_tree_json`]. On by default; turn off when not inspecting the dump.
+    // Fork: avoids per-frame tree clones.
+    pub fn capture_a11y_debug(&mut self, capture: bool) {
+        self.a11y.set_debug_capture(capture);
     }
 
     /// Register a listener for an accessibility action on a specific node.
@@ -8067,6 +8086,13 @@ impl Window {
 
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
+        // Fork: a Click focuses its element first, as a pointer press does.
+        if request.action == accesskit::Action::Click
+            && let Some(focus_id) = self.a11y.focus_ids.get(&request.target_node).copied()
+            && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
+        {
+            self.focus(&handle, cx);
+        }
         // Take listeners out temporarily so the closures can borrow Window
         // mutably, then restore them afterward.
         if let Some(mut listeners) = self.a11y.action_listeners.remove(&request.target_node) {
