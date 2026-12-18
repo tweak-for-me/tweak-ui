@@ -4,6 +4,9 @@
 //! `TWEAK_SHOT=out.png` saves the first frames to a PNG and quits; `STORY=form/checkbox` (that story open), `TWEAK_TWEAKS=0`
 //! (the dock closed), `TWEAK_TOUR=1` (the Tour story's tour started) and `TWEAK_KEYS="tab tab"` (keys typed first) set up a shot.
 
+// GPUI's own derives (through `prelude::*`) name `::gpui`: the kit is it.
+extern crate gpui_kit as gpui;
+
 mod app;
 mod guide;
 mod icons;
@@ -24,14 +27,17 @@ fn main() {
         app::open_look(cx);
         let bounds = Bounds::centered(None, size(px(1600.), px(860.)), cx);
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        let (window, _) =
-            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Gallery::new(window, cx))).expect("window opens");
-        #[cfg(feature = "shot")]
-        if let Some(path) = std::env::var_os("TWEAK_SHOT") {
-            app::shoot(window, path.into(), cx);
-        }
-        #[cfg(not(feature = "shot"))]
-        let _ = window;
+        let opened = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::Gallery::new(window, cx)));
+        cx.spawn(async move |cx| {
+            let (window, _) = opened.await.expect("window opens");
+            #[cfg(feature = "shot")]
+            if let Some(path) = std::env::var_os("TWEAK_SHOT") {
+                cx.update(|cx| app::shoot(window, path.into(), cx));
+            }
+            #[cfg(not(feature = "shot"))]
+            let _ = (window, cx);
+        })
+        .detach();
         cx.activate(true);
     });
 }

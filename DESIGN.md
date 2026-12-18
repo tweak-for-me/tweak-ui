@@ -715,8 +715,8 @@ A virtual workspace; the gallery reaches the kit through its public surface, as 
   properties (`css`): one source for both.
 - `ui/`, `tweak-ui`: GPUI. The adapter (tokens as a global, gpui-component's theme, fonts, the motion policy),
   primitives, components, stage, overlays (tour, dialog, menu, toast).
-- `vendor/`: the GPUI fork. gpui-kit pulls `gpui-pre` from crates.io, so each app repeats the kit's
-  `[patch.crates-io]` lines, its paths to this folder.
+- `vendor/`: the GPUI fork, official GPUI as a subtree. gpui-kit pulls `gpui` from crates.io, so each app repeats the
+  kit's `[patch.crates-io]` lines, its paths to this folder.
 - `gallery/`, `tweak-gallery`: the stories, one per control, and the app that shows them (see Gallery); a screenshot
   per preset in the tests, later.
 - `web/`: a pnpm workspace beside the Cargo one, with its own lockfile: `web/ui` (`@tweak/ui`), `web/theme`

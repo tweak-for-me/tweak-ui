@@ -5,9 +5,10 @@ paths:
 
 # GPUI fork
 
-- `vendor/` holds crates.io releases of `gpui-pre`, `gpui-pre-windows` and `gpui-pre-apple` with the fork's changes, patched in by the workspace's `[patch.crates-io]`; every app on the kit repeats those lines.
+- `vendor/gpui` is official GPUI as a git subtree with the fork's changes, every crate patched in by the workspace's `[patch.crates-io]`; every app on the kit repeats those lines. A crate left out of the patch comes unforked from crates.io and may not build against the forked `gpui`.
 - Every change is marked `Fork:` in a comment and listed in `vendor/README.md` in the same change. A comment names no app: the fork serves any app on GPUI.
 - Upstream's public API stays as it was: a new behavior is a new method, field or opt-in, never a changed signature or a renamed item.
-- A cost the kit's effects need is paid only when they are used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread protection once an app asks for `d3d11_device`.
+- A cost the kit's effects need is paid only when they are used: D3D11's multithread protection once an app asks for `d3d11_device`.
+- A scene struct is uploaded raw to wgpu: its WGSL twin keeps Rust's field order under WGSL alignment (explicit pad fields), and `Quad` stays a multiple of 16 bytes for WebGL's texel reader; `cargo test -p gpui_renderer_wgpu` checks all four shader variants. HLSL is compiled at runtime in debug, so check a change with `fxc` before a release build does.
 - Wheel smoothing is opt-in. Only line deltas glide; precise pixels already carry inertia. Drive steps from mounted containers with current layout bounds, never a callback loop that outlives the view.
-- To follow a new release: copy it over, replay the diff (`git diff` against the commit that added the release), and keep `gpui-kit`'s exact pin in step.
+- To follow a new release: `git subtree pull` (`vendor/README.md`), and keep `gpui-kit`'s exact pin in step.

@@ -1,5 +1,8 @@
 //! The design engine's GPUI side: a resolved theme as the tokens widgets read, and gpui-component's theme from them.
 
+// GPUI's own derives (through `prelude::*`) name `::gpui`: the kit is it.
+extern crate gpui_kit as gpui;
+
 pub mod look;
 pub mod motion;
 mod part;

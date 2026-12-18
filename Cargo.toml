@@ -13,7 +13,7 @@ undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "warn"
 
 [workspace.dependencies]
-gpui-kit = "=0.11.0"
+gpui-kit = "=1.0.0"
 # A video stage's decoders (tweak-ui's `video`): AVFoundation on macOS, Media Foundation on Windows. `windows` is
 # GPUI's version, so a frame's texture is the one `paint_surface` takes.
 windows = { version = "0.62", features = [
@@ -41,11 +41,26 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = ["s
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSString", "NSURL", "NSValue", "NSArray"] }
 
-# The GPUI fork (vendor/README.md). An app on the kit repeats these lines, its paths to this folder.
+# The GPUI fork, official gpui as a subtree (vendor/README.md). An app on the kit repeats these lines, its paths to
+# this folder.
 [patch.crates-io]
-gpui-pre = { path = "vendor/gpui-pre" }
-gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
+gpui = { path = "vendor/gpui/crates/gpui" }
+gpui-macros = { path = "vendor/gpui/crates/gpui_macros" }
+gpui_http_client = { path = "vendor/gpui/crates/http_client" }
+gpui_platform = { path = "vendor/gpui/crates/gpui_platform" }
+gpui_platform_apple = { path = "vendor/gpui/crates/gpui_platform_apple" }
+gpui_platform_ios = { path = "vendor/gpui/crates/gpui_platform_ios" }
+gpui_platform_linux = { path = "vendor/gpui/crates/gpui_platform_linux" }
+gpui_platform_macos = { path = "vendor/gpui/crates/gpui_platform_macos" }
+gpui_platform_web = { path = "vendor/gpui/crates/gpui_platform_web" }
+gpui_platform_windows = { path = "vendor/gpui/crates/gpui_platform_windows" }
+gpui_refineable = { path = "vendor/gpui/crates/refineable" }
+gpui_renderer_d3d11 = { path = "vendor/gpui/crates/gpui_renderer_d3d11" }
+gpui_renderer_wgpu = { path = "vendor/gpui/crates/gpui_renderer_wgpu" }
+gpui_scheduler = { path = "vendor/gpui/crates/gpui_scheduler" }
+gpui_shared_string = { path = "vendor/gpui/crates/gpui_shared_string" }
+gpui_sum_tree = { path = "vendor/gpui/crates/sum_tree" }
+gpui_util = { path = "vendor/gpui/crates/gpui_util" }
 
 [profile.dev.package."*"]
 opt-level = 2
