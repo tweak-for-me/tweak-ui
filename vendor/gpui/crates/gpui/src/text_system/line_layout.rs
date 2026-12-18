@@ -1,4 +1,7 @@
-use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
+use crate::{
+    FontId, GlyphId, LetterSpacing, Pixels, PlatformTextSystem, Point, SharedString, Size,
+    TextTransform, point, px,
+};
 use gpui_util::collections::{FxHashMap, FxHashSet};
 use itertools::Itertools;
 use smallvec::SmallVec;
@@ -13,6 +16,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::LineWrapper;
 
@@ -375,8 +379,17 @@ impl LineLayout {
         text: &str,
         wrap_width: Pixels,
         max_lines: Option<usize>,
+        runs: &[LayoutRun],
         scratch: &mut WrapScratch,
     ) -> SmallVec<[WrapBoundary; 1]> {
+        let has_spacing = runs.iter().any(|run| run.letter_spacing.0 != 0.);
+        let starts: SmallVec<[usize; 64]> = if has_spacing {
+            text.grapheme_indices(true)
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            SmallVec::new()
+        };
         let mut boundaries = SmallVec::new();
         let mut current_segment: Option<Range<usize>> = None;
         let mut last_candidate_ix = None;
@@ -445,8 +458,17 @@ impl LineLayout {
                 current_segment = Some(start..end);
             }
 
+            // Fork: the spacing after this letter is not part of the line's width.
+            let trailing_spacing = match glyphs.peek() {
+                Some((_, next_index, _))
+                    if has_spacing && starts.binary_search(next_index).is_ok() =>
+                {
+                    spacing_after(runs, self.font_size, index)
+                }
+                _ => px(0.),
+            };
             let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
-            let width = next_x - last_boundary_x;
+            let width = next_x - last_boundary_x - trailing_spacing;
 
             if width > wrap_width && boundary > last_boundary {
                 // When used line_clamp, we should limit the number of lines.
@@ -799,7 +821,7 @@ impl LineLayoutCache {
         &self,
         text: Text,
         font_size: Pixels,
-        runs: &[FontRun],
+        runs: &[LayoutRun],
         wrap_width: Option<Pixels>,
         max_lines: Option<usize>,
     ) -> Arc<WrappedLineLayout>
@@ -841,6 +863,7 @@ impl LineLayoutCache {
                     text.as_ref(),
                     wrap_width,
                     max_lines,
+                    runs,
                     &mut self.wrap_scratch.borrow_mut(),
                 )
             } else {
@@ -875,7 +898,7 @@ impl LineLayoutCache {
         &self,
         text: Text,
         font_size: Pixels,
-        runs: &[FontRun],
+        runs: &[LayoutRun],
         force_width: Option<Pixels>,
     ) -> Arc<LineLayout>
     where
@@ -909,13 +932,22 @@ impl LineLayoutCache {
             layout
         } else {
             let text = SharedString::from(text);
-            let mut layout = self
-                .platform_text_system
-                .layout_line(&text, font_size, runs);
+            // Fork: the platform shapes the cased text; spacing is applied after.
+            let font_runs = runs
+                .iter()
+                .map(|run| run.font)
+                .collect::<SmallVec<[FontRun; 8]>>();
+            let shown = cased(&text, runs);
+            let mut layout = self.platform_text_system.layout_line(
+                shown.as_deref().unwrap_or(&text),
+                font_size,
+                &font_runs,
+            );
 
             if let Some(force_width) = force_width {
                 apply_force_width_to_layout(&mut layout, force_width);
             }
+            track(&mut layout, &text, font_size, runs);
 
             let key = Arc::new(CacheKey {
                 text,
@@ -988,6 +1020,97 @@ pub struct FontRun {
     pub font_id: FontId,
 }
 
+/// Fork: a `FontRun` and how its letters are shown. The layout cache's key: the platform shapes the `FontRun`s.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct LayoutRun {
+    pub font: FontRun,
+    pub letter_spacing: LetterSpacing,
+    pub text_transform: TextTransform,
+}
+
+impl LayoutRun {
+    pub fn new(
+        len: usize,
+        font_id: FontId,
+        letter_spacing: LetterSpacing,
+        text_transform: TextTransform,
+    ) -> Self {
+        Self {
+            font: FontRun { len, font_id },
+            letter_spacing,
+            text_transform,
+        }
+    }
+}
+
+impl From<FontRun> for LayoutRun {
+    fn from(font: FontRun) -> Self {
+        Self {
+            font,
+            letter_spacing: LetterSpacing::default(),
+            text_transform: TextTransform::None,
+        }
+    }
+}
+
+/// The text as shown, when a run changes its case; byte indices stay those of `text`.
+fn cased(text: &str, runs: &[LayoutRun]) -> Option<String> {
+    if runs
+        .iter()
+        .all(|run| run.text_transform == TextTransform::None)
+    {
+        return None;
+    }
+    let mut shown = String::with_capacity(text.len());
+    let mut start = 0;
+    for run in runs {
+        let end = (start + run.font.len).min(text.len());
+        shown.extend(
+            text.get(start..end)?
+                .chars()
+                .map(|c| run.text_transform.apply(c)),
+        );
+        start = end;
+    }
+    shown.push_str(text.get(start..)?);
+    Some(shown)
+}
+
+/// The spacing after the letter at byte `index`, in the run that holds it.
+fn spacing_after(runs: &[LayoutRun], font_size: Pixels, index: usize) -> Pixels {
+    let mut end = 0;
+    let run = runs.iter().find(|run| {
+        end += run.font.len;
+        index < end
+    });
+    font_size * run.map_or(0., |run| run.letter_spacing.0)
+}
+
+/// Letter spacing between letters, none after the last, so a centered label stays centered: a glyph that starts a
+/// grapheme moves by the spacing of every letter before it. Exact on one line of simple text; a ligature, a wrap and a
+/// reordered script are approximated.
+fn track(layout: &mut LineLayout, text: &str, font_size: Pixels, runs: &[LayoutRun]) {
+    if runs.iter().all(|run| run.letter_spacing.0 == 0.) {
+        return;
+    }
+    let starts = text
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .collect::<SmallVec<[usize; 64]>>();
+    let (mut offset, mut pending, mut letter) = (px(0.), px(0.), None);
+    for run in &mut layout.runs {
+        for glyph in &mut run.glyphs.glyphs {
+            if letter != Some(glyph.index) && starts.binary_search(&glyph.index).is_ok() {
+                offset += pending;
+                pending = spacing_after(runs, font_size, glyph.index);
+                letter = Some(glyph.index);
+            }
+            glyph.position.x += offset;
+        }
+    }
+    layout.width += offset;
+}
+
 trait AsCacheKeyRef {
     fn as_cache_key_ref(&self) -> CacheKeyRef<'_>;
 }
@@ -996,7 +1119,7 @@ trait AsCacheKeyRef {
 struct CacheKey {
     text: SharedString,
     font_size: Pixels,
-    runs: SmallVec<[FontRun; 1]>,
+    runs: SmallVec<[LayoutRun; 1]>,
     wrap_width: Option<Pixels>,
     max_lines: Option<usize>,
     force_width: Option<Pixels>,
@@ -1006,7 +1129,7 @@ struct CacheKey {
 struct CacheKeyRef<'a> {
     text: &'a str,
     font_size: Pixels,
-    runs: &'a [FontRun],
+    runs: &'a [LayoutRun],
     wrap_width: Option<Pixels>,
     max_lines: Option<usize>,
     force_width: Option<Pixels>,
@@ -1201,7 +1324,7 @@ mod tests {
         layout.len = "你好".len();
         assert_eq!(
             layout
-                .compute_wrap_boundaries("你好", px(15.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries("你好", px(15.), None, &[], &mut WrapScratch::default())
                 .as_slice(),
             &[WrapBoundary {
                 run_ix: 0,
@@ -1214,7 +1337,7 @@ mod tests {
         layout.len = 1;
         assert!(
             layout
-                .compute_wrap_boundaries("a", px(10.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries("a", px(10.), None, &[], &mut WrapScratch::default())
                 .is_empty()
         );
     }
@@ -1235,7 +1358,13 @@ mod tests {
             layout.width = px(indices.len() as f32 * 10.);
             layout.len = text.len();
             assert_eq!(
-                layout.compute_wrap_boundaries(text, px(40.), None, &mut WrapScratch::default()),
+                layout.compute_wrap_boundaries(
+                    text,
+                    px(40.),
+                    None,
+                    &[],
+                    &mut WrapScratch::default()
+                ),
                 expected_boundaries
                     .into_iter()
                     .map(|glyph_ix| WrapBoundary {
@@ -1261,7 +1390,7 @@ mod tests {
         layout.len = text.len();
         assert_eq!(
             layout
-                .compute_wrap_boundaries(text, px(60.), None, &mut WrapScratch::default())
+                .compute_wrap_boundaries(text, px(60.), None, &[], &mut WrapScratch::default())
                 .as_slice(),
             &[WrapBoundary {
                 run_ix: 0,
@@ -1355,10 +1484,10 @@ mod tests {
 
     #[test]
     fn test_wrap_ignores_the_sign_of_a_zero_wrap_width_in_the_cache() {
-        let runs = [FontRun {
+        let runs = [LayoutRun::from(FontRun {
             len: 2,
             font_id: FontId(1),
-        }];
+        })];
 
         let cold_cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
         let cold = cold_cache.layout_wrapped_line("ab", px(0.), &runs, Some(px(0.)), None);
@@ -1373,10 +1502,10 @@ mod tests {
     #[test]
     fn test_wrap_cache_distinguishes_max_lines() {
         let text = "one two three four five six";
-        let runs = [FontRun {
+        let runs = [LayoutRun::from(FontRun {
             len: text.len(),
             font_id: FontId(1),
-        }];
+        })];
         let cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
 
         let unclamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), None);
@@ -1384,5 +1513,69 @@ mod tests {
 
         let clamped = cache.layout_wrapped_line(text, px(14.), &runs, Some(px(50.)), Some(1));
         assert!(clamped.wrap_boundaries.is_empty());
+    }
+
+    #[test]
+    fn test_letter_spacing_moves_letters_apart_but_not_past_the_last() {
+        let text = "abc";
+        let cache = LineLayoutCache::new(Arc::new(NoopTextSystem::new()), Arc::default());
+        let plain = cache.layout_line(
+            text,
+            px(10.),
+            &[LayoutRun::from(FontRun {
+                len: text.len(),
+                font_id: FontId(0),
+            })],
+            None,
+        );
+        let spaced = cache.layout_line(
+            text,
+            px(10.),
+            &[LayoutRun::new(
+                text.len(),
+                FontId(0),
+                LetterSpacing(0.5),
+                TextTransform::None,
+            )],
+            None,
+        );
+
+        let xs = |layout: &LineLayout| {
+            layout
+                .runs
+                .iter()
+                .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.position.x))
+                .collect::<Vec<_>>()
+        };
+        let (plain_xs, spaced_xs) = (xs(&plain), xs(&spaced));
+        assert_eq!(plain_xs.len(), 3);
+        for (ix, (plain_x, spaced_x)) in plain_xs.iter().zip(&spaced_xs).enumerate() {
+            assert_eq!(*spaced_x, *plain_x + px(5.) * ix as f32);
+        }
+        assert_eq!(spaced.width, plain.width + px(10.));
+    }
+
+    #[test]
+    fn test_uppercase_keeps_byte_indices() {
+        let runs = [LayoutRun::new(
+            6,
+            FontId(0),
+            LetterSpacing::default(),
+            TextTransform::Uppercase,
+        )];
+        assert_eq!(
+            cased("a\u{df}b\u{e9}", &runs).as_deref(),
+            Some("A\u{df}B\u{c9}")
+        );
+        assert_eq!(
+            cased(
+                "abc",
+                &[LayoutRun::from(FontRun {
+                    len: 3,
+                    font_id: FontId(0)
+                })]
+            ),
+            None
+        );
     }
 }

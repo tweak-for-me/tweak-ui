@@ -712,7 +712,12 @@ impl TextMeasure {
         let (text, runs) = if let Some(truncate_width) = truncate_width {
             // Taking a wrapper from the pool locks it twice and moves its
             // character width cache around, so only do it when truncating.
-            let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+            let mut line_wrapper = cx.text_system().line_wrapper_styled(
+                text_style.font(),
+                font_size,
+                text_style.letter_spacing,
+                text_style.text_transform,
+            );
             if let Some(max_lines) = text_style.line_clamp
                 && let Some(wrap_width) = wrap_width
             {
@@ -726,7 +731,15 @@ impl TextMeasure {
                 )
             } else if let Some(unclipped) = window
                 .text_system()
-                .shape_text(text.clone(), font_size, &runs, None, None)
+                .shape_text_styled(
+                    text.clone(),
+                    font_size,
+                    &runs,
+                    None,
+                    None,
+                    text_style.letter_spacing,
+                    text_style.text_transform,
+                )
                 .log_err()
                 && unclipped
                     .iter()
@@ -757,12 +770,14 @@ impl TextMeasure {
         // Text that fails to shape is measured as empty.
         let (lines, len) = window
             .text_system()
-            .shape_text(
+            .shape_text_styled(
                 text,
                 font_size,
                 &runs,
                 wrap_width,            // Wrap if we know the width.
                 text_style.line_clamp, // Limit the number of lines if line_clamp is set.
+                text_style.letter_spacing,
+                text_style.text_transform,
             )
             .log_err()
             .map(|lines| (lines, len))
