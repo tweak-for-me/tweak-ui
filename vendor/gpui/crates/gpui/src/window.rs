@@ -1086,6 +1086,8 @@ pub(crate) struct Frame {
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) inspector_hitboxes: FxHashMap<HitboxId, crate::InspectorElementId>,
     pub(crate) tab_stops: TabStopMap,
+    /// Fork: the views that read each entity while drawn; its notify draws them again.
+    readers: FxHashMap<EntityId, SmallVec<[EntityId; 2]>>,
 }
 
 #[derive(Clone, Default)]
@@ -1106,6 +1108,7 @@ pub(crate) struct PaintIndex {
     mouse_listeners_index: usize,
     input_handlers_index: usize,
     cursor_styles_index: usize,
+    window_control_hitboxes_index: usize,
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
@@ -1113,6 +1116,16 @@ pub(crate) struct PaintIndex {
 }
 
 impl Frame {
+    /// Fork: `reader` read `entities` in this frame.
+    pub(crate) fn record_reads(&mut self, reader: EntityId, entities: &FxHashSet<EntityId>) {
+        for entity in entities {
+            let readers = self.readers.entry(*entity).or_default();
+            if !readers.contains(&reader) {
+                readers.push(reader);
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn record_debug_bounds(&mut self, selector: String, bounds: Bounds<Pixels>) {
         self.debug_bounds.insert(selector.clone(), bounds);
@@ -1147,6 +1160,7 @@ impl Frame {
             #[cfg(any(feature = "inspector", debug_assertions))]
             inspector_hitboxes: FxHashMap::default(),
             tab_stops: TabStopMap::default(),
+            readers: FxHashMap::default(),
         }
     }
 
@@ -1164,6 +1178,7 @@ impl Frame {
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
+        self.readers.clear();
         self.focus = None;
 
         #[cfg(any(test, feature = "test-support"))]
@@ -1602,6 +1617,8 @@ pub struct Window {
     pub(crate) deferred_priority: Option<u64>,
     /// Fork: how many deferred draws deep the one being prepainted is; 0 is the tree itself.
     deferred_depth: usize,
+    /// Fork: counts draws; a cached view replays only ranges of the frame just before.
+    pub(crate) frame_number: u64,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2803,6 +2820,7 @@ impl Window {
             last_input_modality: InputModality::Mouse,
             deferred_priority: None,
             deferred_depth: 0,
+            frame_number: 0,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -4213,6 +4231,7 @@ impl Window {
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
+        self.frame_number += 1;
 
         if self.platform_window.prepare_frame() {
             self.refresh();
@@ -4404,6 +4423,10 @@ impl Window {
         let mut views = self.invalidator.take_views();
         for entity in views.drain() {
             self.mark_view_dirty(entity);
+            let readers = self.rendered_frame.readers.get(&entity).cloned();
+            for reader in readers.into_iter().flatten() {
+                self.mark_view_dirty(reader);
+            }
         }
         self.invalidator.replace_views(views);
     }
@@ -4804,6 +4827,8 @@ impl Window {
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
+            self.next_frame
+                .record_reads(deferred_draw.current_view, &deferred_draw.accessed_entities);
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
@@ -4887,6 +4912,7 @@ impl Window {
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
             cursor_styles_index: self.next_frame.cursor_styles.len(),
+            window_control_hitboxes_index: self.next_frame.window_control_hitboxes.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
@@ -4906,6 +4932,13 @@ impl Window {
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
+                .iter()
+                .cloned(),
+        );
+        // Fork: a replayed view keeps its title bar's drag and caption areas, or the window stops moving.
+        self.next_frame.window_control_hitboxes.extend(
+            self.rendered_frame.window_control_hitboxes[range.start.window_control_hitboxes_index
+                ..range.end.window_control_hitboxes_index]
                 .iter()
                 .cloned(),
         );
