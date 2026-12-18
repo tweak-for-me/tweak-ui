@@ -16,7 +16,7 @@ use crate::{
         control::{Press, control},
         forward::{bare, element},
         icon,
-        surface::indent,
+        surface::{Rows, indent},
         text::styled,
     },
 };
@@ -35,6 +35,11 @@ enum Look {
     Sub(usize),
     /// The fold line that opens a hidden group of rows: no fill, its text in the meta role.
     Inline(usize),
+    Tree {
+        level: usize,
+        inset: Pixels,
+        pitch: Pixels,
+    },
     /// A list's section head: no fill, the chevron at its end.
     Section,
 }
@@ -113,6 +118,13 @@ impl Collapsible {
         self
     }
 
+    /// A disclosure among sibling rows, not an ARIA tree. `inset` precedes the guides and `pitch` includes the divider.
+    /// The caller supplies the fill. The chevron occupies one indent after the guides.
+    pub fn tree(mut self, level: usize, inset: Pixels, pitch: Pixels) -> Self {
+        self.look = Some(Look::Tree { level, inset, pitch });
+        self
+    }
+
     /// A list's section head, 40 px tall with the chevron at its end; as `level`'s, its padding is the button's, so a
     /// press anywhere on the line folds.
     pub fn section(mut self) -> Self {
@@ -140,7 +152,16 @@ impl RenderOnce for Collapsible {
         // The header and its controls in a row; the controls are no part of what folds.
         let beside = |head: AnyElement, trailing: Option<AnyElement>| match trailing {
             Some(trailing) => {
-                div().flex().items_center().gap(gap).child(div().flex_1().min_w_0().child(head)).child(trailing).into_any_element()
+                let tree = matches!(look, Some(Look::Tree { .. }));
+                let main = div().flex_1().min_w_0().when(tree, |main| main.self_stretch().flex().flex_col());
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(gap)
+                    .when(tree, |row| row.flex_1())
+                    .child(main.child(head))
+                    .child(trailing)
+                    .into_any_element()
             }
             None => head,
         };
@@ -163,6 +184,11 @@ impl RenderOnce for Collapsible {
             None => (row.justify_between().gap(gap).child(header).children(chevron), column),
             // The height is the root's, a list's divider in it; the button fills what is left.
             Some(Look::Section) => (row.flex_1().gap(gap).px(px(SIDE)).child(header).children(chevron), column.min_h(px(40.))),
+            Some(Look::Tree { level, inset, pitch }) => {
+                let slot = div().flex().flex_none().w(indent(1, cx)).justify_center().children(chevron);
+                let row = row.flex_1().pl(inset).pr(px(SIDE)).children(Rows::guides(level, cx)).child(slot).child(header.ml(t.u(1.)));
+                (row, column.min_h(pitch))
+            }
             Some(Look::Sub(level) | Look::Inline(level)) => {
                 let sub = matches!(look, Some(Look::Sub(_)));
                 let header = if sub { header } else { styled(header, Text::Meta, t).text_color(ink) };
@@ -321,12 +347,18 @@ mod tests {
 
     /// The height of a fold in `look` and the x its header starts at, with `indent(level)` the window's.
     fn looked(look: fn(Collapsible) -> Collapsible) -> (f32, f32) {
+        looked_with(look, Knobs::default())
+    }
+
+    fn looked_with(look: fn(Collapsible) -> Collapsible, knobs: Knobs) -> (f32, f32) {
         let mut cx: TestAppContext = app();
+        cx.update(|cx| set_knobs(cx, knobs));
         let seen = Rc::new(Cell::new((0., 0.)));
         let window = window_of(&mut cx, {
             let seen = seen.clone();
             move |_| Looked { look, seen }
         });
+        cx.simulate_window_scale_factor_change(window, 1.);
         draw(&mut cx, window);
         draw(&mut cx, window);
         seen.get()
@@ -345,6 +377,18 @@ mod tests {
         assert_eq!(looked(|c| c), (20., 0.), "the stock fold keeps its chevron at the end");
         assert_eq!(looked(Collapsible::section), (40., 16.), "a section's chevron is at its end too");
         assert_eq!(looked(|c| c.section().border_t_1()).0, 40., "a list's divider is in a section's height");
+    }
+
+    #[test]
+    fn a_tree_header_uses_the_row_pitch_and_one_indent_for_its_chevron() {
+        use tweak_theme::Density;
+
+        for density in [Density::Compact, Density::Comfortable, Density::Spacious] {
+            let knobs = Knobs { density, ..Knobs::default() };
+            let left = 10. + 16. * density.unit();
+            assert_eq!(looked_with(|c| c.tree(2, px(10.), px(31.)).border_t_1(), knobs.clone()), (31., left));
+            assert_eq!(looked_with(|c| c.tree(2, px(10.), px(40.)).trailing(div().size(px(16.))), knobs), (40., left));
+        }
     }
 
     /// A section head 300 px wide, and how often it folded.

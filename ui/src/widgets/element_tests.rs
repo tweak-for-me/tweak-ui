@@ -42,6 +42,7 @@ fn builders() -> Vec<(&'static str, Make)> {
         ("pager", Box::new(|hits, _, _| used(pager("p", "P", 0, 3).on_page(|_, _, _| {}), hits))),
         ("clipped", Box::new(|hits, _, _| used(clipped("f", Text::Body, "Clipped"), hits))),
         ("check tile", Box::new(|hits, _, cx| used(check_tile("ct", "Tile", false, cx), hits))),
+        ("dense switch", Box::new(|hits, _, cx| used(super::switch_pair("sw", "Pair", false, cx).dense(), hits))),
         ("keycap button", Box::new(|hits, _, cx| used(keycap_button("k", "Ctrl K", "Bind", cx), hits))),
         (
             "number input",

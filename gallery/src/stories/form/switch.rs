@@ -62,6 +62,14 @@ impl Render for Switches {
                         "Small, in a menu's row",
                         cx,
                     ))
+                    .child(labelled(
+                        switch_pair("pair-dense", "Dense", self.0[1], cx).size(Size::Sm).dense().h(px(22.)).on_press(cx.listener(|this, _, _, cx| {
+                            this.0[1] = !this.0[1];
+                            cx.notify();
+                        })),
+                        "Dense cells, custom height",
+                        cx,
+                    ))
                     .child(labelled(switch_pair("pair-locked-on", "Locked on", true, cx).disabled(true), "Locked, on: not lit", cx))
                     .child(labelled(switch_pair("pair-locked-off", "Locked off", false, cx).disabled(true), "Locked, off", cx))
                     .child(hint("`switch_pair`: the cells under any style; a `switch` above is a thumb where the style picks soft (the web preset).", cx)),

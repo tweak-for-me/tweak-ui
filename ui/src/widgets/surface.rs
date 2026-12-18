@@ -88,6 +88,11 @@ impl Rows {
         self
     }
 
+    /// Full-height guides for a nested row, continuing across the divider above it.
+    pub fn guides(levels: usize, cx: &App) -> impl Iterator<Item = Div> + use<> {
+        guides(levels, cx).map(|line| line.mt(-DIVIDER))
+    }
+
     pub fn row(mut self, row: impl Into<Row>) -> Self {
         self.rows.push(row.into());
         self
@@ -128,8 +133,9 @@ pub fn indent(level: usize, cx: &App) -> Pixels {
 /// The lines a row `levels` deep shows before its index, one per level: each as tall as the row, a slot of `indent(1)`
 /// with its hairline in the middle, so a nested row moves in as far as a deeper header. The caller sets no gap between.
 pub fn guides(levels: usize, cx: &App) -> impl Iterator<Item = Div> + use<> {
-    let (line, half) = (tokens(cx).color.stroke_2, indent(1, cx) / 2.);
-    (0..levels).map(move |_| div().self_stretch().flex_none().w(half).ml(half).border_l_1().border_color(line))
+    let (line, step) = (tokens(cx).color.stroke_2, indent(1, cx));
+    // Two half-slots would snap independently at odd widths.
+    (0..levels).map(move |_| div().self_stretch().flex_none().w(step).pl(step / 2.).flex().child(div().w(DIVIDER).bg(line)))
 }
 
 /// A float over the page: menus, popovers, dialogs.
@@ -244,9 +250,9 @@ mod tests {
             let mut all: Vec<Div> = guides(3, cx).collect();
             assert_eq!(all.len(), 3);
             let style = all[0].style();
-            let half = indent(1, cx) / 2.;
-            assert_eq!((style.size.width, style.margin.left), (Some(half.into()), Some(half.into())));
-            assert_eq!(style.border_color, Some(tokens(cx).color.stroke_2));
+            let step = indent(1, cx);
+            assert_eq!((style.size.width, style.padding.left), (Some(step.into()), Some((step / 2.).into())));
+            assert_eq!(Rows::guides(1, cx).next().unwrap().style().margin.top, Some((-DIVIDER).into()));
             assert_eq!(guides(0, cx).count(), 0);
         });
     }

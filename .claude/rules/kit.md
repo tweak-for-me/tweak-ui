@@ -20,6 +20,7 @@ paths:
 - A popup over an element states a preferred `Side` and is flipped and shifted to fit, by gpui-base's `Positioner` through `place::beside`, never `anchored`; a popover is `popover(..)` on gpui-base's `PopoverState`; a tooltip is `.tip(tip(..))` through a `TipLayer`, timed by `TooltipDefaults`.
 - A tab's leading icon (`.icons`) and badge are decoration: its label alone keys its focus. A vertical rail clips the label, never the badge.
 - A menu's leading icon is decoration, never a focus stop or a replacement for the trailing check. Rows without icons keep their inset.
+- A switch's `.dense()` tightens the pair's cells, never the thumb track. Translated labels can widen either cell.
 - A panel's edge is `grip` over gpui-base's `resize_handle` (the band, its cursor, the drag); the kit draws the line and resolves a `Span`, the caller keeps the size. It is laid out after what it borders, so their hitboxes do not cover it.
 - Motion is a policy (durations, easings, springs, the user's level, reduced motion) over gpui-base's engine, never an engine of the kit's: a control animates through `motion::{fade, slide, fade_in, slide_in, arrive}`, never `with_animation` or a timer of its own. A lifecycle (a toast's time, its exit) runs on deadlines, drawn or not; motion only draws it.
 - Tests run in debug too (`cargo test --workspace`), not only `--release`: the fork's debug assertions (a `hover` set twice) panic only there. A style that replaces an element's hover calls `no_hover()` first.
@@ -29,4 +30,5 @@ paths:
 - Use `ListBox::windowed` for a continuous option list inside a page, `long_list` for its own scroll. Give the former stable keys and cached offsets through the final edge, not a scan per row.
 - Large flat selects use `Dropdown::windowed` with a stable label snapshot and `details` for per-row metadata and actions. Keep branches and custom intrinsic widths on short menus.
 - `Rows::uniform` takes body height without the divider. Use `Rows::measured` for wrapping rows with the parent scroll handle, estimated pitch, row-order revision, cached sorted tab rows and any open triggers. Keep stable IDs and store drafts outside rows. Use eager rows for small sets or custom tab order.
+- A `Collapsible::tree` and its sibling rows share an inset and a minimum pitch including the divider. Put `Rows::guides` on the unpadded row, not in the padded content, to join across dividers.
 - Rows of a panel go through `rows()`, the text through the `Text` roles, every color and size through `tokens(cx)`. A role carries its line height (`Type::leading`), in every style; a keycap keeps its own so a cap stands as tall in each.

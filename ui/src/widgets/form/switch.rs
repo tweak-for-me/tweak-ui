@@ -45,6 +45,7 @@ pub struct Switch {
     face: Base,
     look: Look,
     size: Size,
+    dense: bool,
     disabled: bool,
     on_press: Option<OnPress>,
 }
@@ -77,7 +78,7 @@ fn build(id: ElementId, name: SharedString, on: bool, pair: bool, cx: &App) -> S
             (face, Look::Thumb(Track { id, on, off_color: c.stroke_3, on_color: c.accent.base, thumb }))
         }
     };
-    Switch { face: ring(face, false, cx), look, size: Size::Md, disabled: false, on_press: None }
+    Switch { face: ring(face, false, cx), look, size: Size::Md, dense: false, disabled: false, on_press: None }
 }
 
 impl Switch {
@@ -91,6 +92,12 @@ impl Switch {
     /// The pair's height, a control's at `size` (medium unless said); a thumb keeps its own.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Tighter cells for an off-on pair. A thumb keeps its own width.
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -110,11 +117,11 @@ impl Primitive for Base {
 
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { mut face, look, size, disabled, on_press } = self;
+        let Self { mut face, look, size, dense, disabled, on_press } = self;
         let focus = Focus::of(&mut face);
         let (face, style) = bare(face);
         let face = match look {
-            Look::Pair { on } => pair(face, on, size, disabled, cx),
+            Look::Pair { on } => pair(face, on, size, dense, disabled, cx),
             Look::Thumb(Track { id, on, off_color, on_color, thumb }) => {
                 let color = fade((id.clone(), "color"), on, window, cx);
                 let place = slide((id, "thumb"), on, window, cx);
@@ -128,7 +135,7 @@ impl RenderOnce for Switch {
 }
 
 /// OFF and ON in a frame, the current one filled: ON with the accent, OFF with the selected fill; locked, neither lit.
-fn pair(face: Base, on: bool, size: Size, disabled: bool, cx: &App) -> Base {
+fn pair(face: Base, on: bool, size: Size, dense: bool, disabled: bool, cx: &App) -> Base {
     let t = tokens(cx);
     let c = t.color;
     let words = words(cx);
@@ -141,8 +148,8 @@ fn pair(face: Base, on: bool, size: Size, disabled: bool, cx: &App) -> Base {
     // Inside the frame's corners: a cell's fill would cover a round one.
     let inner = (t.radius(Radius::Base) - px(1.)).max(px(0.));
     // A longer word (a language's) widens its cell.
-    let cell =
-        |text: SharedString, lit: bool| cell(text, lit.then_some(current), rest, t).min_w(least).h_full().px(t.u(1.5)).rounded(px(0.));
+    let (least, pad) = if dense { (t.u(6.), t.u(1.)) } else { (least, t.u(1.5)) };
+    let cell = |text: SharedString, lit: bool| cell(text, lit.then_some(current), rest, t).min_w(least).h_full().px(pad).rounded(px(0.));
     face.h(height)
         .border_1()
         .border_color(frame)

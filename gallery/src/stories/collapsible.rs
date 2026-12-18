@@ -1,15 +1,15 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Check, Row, badge, checkbox, collapsible, guides, hint, indent, panel, rows, text},
+    widgets::{Check, Row, Rows, badge, checkbox, collapsible, guides, hint, indent, panel, rows, text},
 };
 
 use super::{page, section, setter, view};
 
-struct Folds([bool; 8]);
+struct Folds([bool; 10]);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Folds([true, false, true, true, true, false, true, false]))
+    view(cx, |_| Folds([true, false, true, true, true, false, true, false, true, true]))
 }
 
 impl Render for Folds {
@@ -61,7 +61,23 @@ impl Render for Folds {
                 .fold(("fold", at), label, self.0[at], setter(cx, move |this: &mut Self, open| this.0[at] = open))
                 .child(div().flex().pl(indent(level, cx)).children(guides(level, cx)).child(text(Text::Body, "text, script", cx)))
         };
+        let (inset, pitch) = (px(10.), px(32.));
+        let tree = |level: usize, label: &'static str| {
+            let at = 8 + level;
+            collapsible(text(Text::Name, label, cx)).tree(level, inset, pitch).bg(t.color.neutral.soft).fold(
+                ("fold", at),
+                label,
+                self.0[at],
+                setter(cx, move |this: &mut Self, open| this.0[at] = open),
+            )
+        };
+        let folders = rows().row(tree(0, "Files")).when(self.0[8], |rows| {
+            rows.row(tree(1, "Documents")).when(self.0[9], |rows| {
+                rows.row(div().flex().items_center().h(pitch).pl(inset).children(Rows::guides(2, cx)).child(text(Text::Body, "Notes", cx)))
+            })
+        });
         page(cx)
+            .child(section("TREE", cx).child(folders.w(px(360.))))
             .child(section("OPEN", cx).child(div().w(px(360.)).child(panel(cx).p(t.u(4.)).child(fold(0, "Open at first", cx)))))
             .child(section("CLOSED", cx).child(div().w(px(360.)).child(panel(cx).p(t.u(4.)).child(fold(1, "Closed at first", cx)))))
             .child(
