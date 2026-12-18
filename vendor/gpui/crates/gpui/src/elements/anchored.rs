@@ -1,4 +1,4 @@
-use std::cmp::Ordering;
+use std::{cell::Cell, cmp::Ordering, rc::Rc};
 
 use smallvec::SmallVec;
 
@@ -22,6 +22,8 @@ pub struct Anchored {
     placement: Placement,
     position_mode: AnchoredPositionMode,
     offset: Option<Point<Pixels>>,
+    // Fork: attach target read at prepaint
+    tracked: Option<Rc<Cell<Bounds<Pixels>>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -44,6 +46,7 @@ pub fn anchored() -> Anchored {
         placement: Placement::InPlace,
         position_mode: AnchoredPositionMode::Window,
         offset: None,
+        tracked: None,
     }
 }
 
@@ -71,6 +74,16 @@ impl Anchored {
     /// [`AnchoredFitMode::SwitchAnchor`] has no effect here.
     pub fn attach(mut self, target: Bounds<Pixels>, corner: Anchor) -> Self {
         self.placement = Placement::Attached { target, corner };
+        self.tracked = None; // Fork: a by-value target replaces a tracked one
+        self
+    }
+
+    /// [`Anchored::attach`] to bounds read at prepaint, such as a trigger's set by its own
+    /// prepaint earlier in the frame: a deferred element prepaints after the rest.
+    // Fork: follows a target that moved in the same frame
+    pub fn attach_tracked(mut self, target: Rc<Cell<Bounds<Pixels>>>, corner: Anchor) -> Self {
+        self = self.attach(target.get(), corner);
+        self.tracked = Some(target);
         self
     }
 
@@ -156,6 +169,12 @@ impl Element for Anchored {
     ) {
         if request_layout.child_layout_ids.is_empty() {
             return;
+        }
+        // Fork: read the target's bounds of this frame
+        if let (Some(tracked), Placement::Attached { target, .. }) =
+            (&self.tracked, &mut self.placement)
+        {
+            *target = tracked.get();
         }
 
         let children_bounds = request_layout
@@ -372,9 +391,11 @@ impl AnchoredPositionMode {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use crate::{
-        Anchor, Bounds, Context, Pixels, PlatformInput, Point, TestAppContext, Window, deferred,
-        div, point, prelude::*, px, size,
+        Anchor, Bounds, Context, Pixels, PlatformInput, Point, TestAppContext, Window, canvas,
+        deferred, div, point, prelude::*, px, size,
     };
 
     struct AnchoredTestView {
@@ -618,5 +639,59 @@ mod tests {
                 "target: {target:?}, corner: {corner:?}, anchor: {anchor:?}"
             );
         }
+    }
+
+    struct TrackedTestView {
+        target: Rc<Cell<Bounds<Pixels>>>,
+    }
+
+    impl Render for TrackedTestView {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let target = self.target.clone();
+            div()
+                .size_full()
+                .child(canvas(
+                    move |_, _, _| {
+                        target.set(Bounds::new(
+                            point(px(300.), px(200.)),
+                            size(px(100.), px(20.)),
+                        ))
+                    },
+                    |_, _, _, _| {},
+                ))
+                .child(
+                    deferred(
+                        super::anchored()
+                            .attach_tracked(self.target.clone(), Anchor::BottomLeft)
+                            .child(
+                                div()
+                                    .debug_selector(|| "MENU".into())
+                                    .w(px(200.))
+                                    .h(px(100.)),
+                            ),
+                    )
+                    .with_priority(1),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn test_anchored_attach_tracked_reads_target_at_prepaint(cx: &mut TestAppContext) {
+        let target = Rc::new(Cell::new(Bounds::new(
+            point(px(10.), px(10.)),
+            size(px(100.), px(20.)),
+        )));
+        let window = cx.open_window(size(px(800.), px(600.)), |_, _| TrackedTestView { target });
+
+        cx.run_until_parked();
+
+        let menu_bounds = window
+            .update(cx, |_, window, _| {
+                window.rendered_frame.debug_bounds.get("MENU").copied()
+            })
+            .unwrap()
+            .expect("MENU debug bounds not found");
+
+        assert_eq!(menu_bounds.origin, point(px(300.), px(220.)));
     }
 }
