@@ -326,6 +326,8 @@ struct ViewElementCacheKey {
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
     opacity: f32,
+    /// Fork: the outlines inside take it.
+    deferred_priority: Option<u64>,
 }
 
 #[cfg(not(gpui_hot_reload))]
@@ -546,6 +548,7 @@ fn prepaint_view(
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
                     && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
+                    && element_state.cache_key.deferred_priority == window.deferred_priority
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
@@ -582,6 +585,7 @@ fn prepaint_view(
                             content_mask,
                             text_style,
                             opacity,
+                            deferred_priority: window.deferred_priority,
                         },
                     },
                 )

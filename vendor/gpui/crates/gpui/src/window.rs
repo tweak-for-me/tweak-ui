@@ -1033,9 +1033,21 @@ impl std::ops::Deref for ElementIdStack {
     }
 }
 
+/// Fork: a deferred draw's key is its priority in each layer it is nested in, a digit in base
+/// `STACK_BASE`, the outermost most significant: sorted by it, a nested draw stays between its
+/// layer and the next. In `u64`: the key outgrows a 32-bit `usize` (wasm32).
+const STACK_LEVELS: u32 = 4;
+const STACK_BASE: u64 = 1024;
+
+/// Fork: the key of a draw at `priority`, declared `depth` draws deep in the one keyed `parent`.
+fn stack_key(parent: u64, depth: usize, priority: usize) -> u64 {
+    let level = (depth as u32).min(STACK_LEVELS - 1);
+    parent + (priority as u64).min(STACK_BASE - 1) * STACK_BASE.pow(STACK_LEVELS - 1 - level)
+}
+
 pub(crate) struct DeferredDraw {
     current_view: EntityId,
-    priority: usize,
+    priority: u64,
     parent_node: DispatchNodeId,
     element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
@@ -1587,7 +1599,9 @@ pub struct Window {
     last_input_modality: InputModality,
     /// Fork: the priority of the deferred draw being prepainted (0 for the tree), which an outline in it
     /// takes; `None` once they are, so none is queued in a prompt, a drag or a tooltip.
-    pub(crate) deferred_priority: Option<usize>,
+    pub(crate) deferred_priority: Option<u64>,
+    /// Fork: how many deferred draws deep the one being prepainted is; 0 is the tree itself.
+    deferred_depth: usize,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2788,6 +2802,7 @@ impl Window {
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
             deferred_priority: None,
+            deferred_depth: 0,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -4465,6 +4480,7 @@ impl Window {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
         self.deferred_priority = Some(0);
+        self.deferred_depth = 0;
 
         self.a11y.sync_active_flag();
         if self.a11y.is_active() {
@@ -4674,22 +4690,23 @@ impl Window {
         // slices on the next frame. Moving the draws out and re-appending them
         // shifts the indices of nested draws, causing reused subtrees to graft
         // the wrong deferred draws and panic in the dispatch tree.
-        let mut round_start = 0;
-        let mut depth = 0;
+        //
+        // Fork: in paint's order, the lowest key first and a nested draw after its peers, not by
+        // rounds: hitboxes stack as painted. `pending` holds each draw's nesting depth, `None` once
+        // prepainted.
+        let mut pending = SmallVec::<[Option<usize>; 8]>::from_elem(
+            Some(0),
+            self.next_frame.deferred_draws.len(),
+        );
         loop {
-            let round_end = self.next_frame.deferred_draws.len();
-            if round_start == round_end {
-                break;
-            }
+            let next = (0..pending.len())
+                .filter(|&ix| pending[ix].is_some())
+                .min_by_key(|&ix| self.next_frame.deferred_draws[ix].priority);
+            let Some(deferred_draw_ix) = next else { break };
+            let depth = pending[deferred_draw_ix].take().unwrap_or_default();
             // Limit maximum nesting depth to prevent infinite loops.
             assert!(depth < 10, "Exceeded maximum (10) deferred depth");
-            depth += 1;
-
-            // Sort this round by priority.
-            let mut traversal_order = (round_start..round_end).collect::<SmallVec<[usize; 8]>>();
-            traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
-
-            for deferred_draw_ix in traversal_order {
+            {
                 let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
@@ -4708,6 +4725,7 @@ impl Window {
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
                 self.deferred_priority =
                     Some(self.next_frame.deferred_draws[deferred_draw_ix].priority);
+                self.deferred_depth = depth + 1;
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4741,11 +4759,12 @@ impl Window {
                     prepaint_start..prepaint_end;
             }
 
+            pending.resize(self.next_frame.deferred_draws.len(), Some(depth + 1));
             self.element_id_stack.clear();
             self.text_style_stack.clear();
-            round_start = round_end;
         }
         self.deferred_priority = None;
+        self.deferred_depth = 0;
     }
 
     fn paint_deferred_draws(&mut self, cx: &mut App) {
@@ -5330,6 +5349,24 @@ impl Window {
         priority: usize,
         content_mask: Option<ContentMask<Pixels>>,
     ) {
+        // Fork: a stacking context. The draw's place is its priority within the deferred draw it
+        // is declared in: one nested in a layer stays over that layer and under the next one.
+        let key = stack_key(
+            self.deferred_priority.unwrap_or(0),
+            self.deferred_depth,
+            priority,
+        );
+        self.defer_draw_keyed(element, absolute_offset, key, content_mask);
+    }
+
+    /// Fork: `defer_draw` at a key as it is: where an outline stands in the layer it decorates.
+    fn defer_draw_keyed(
+        &mut self,
+        element: AnyElement,
+        absolute_offset: Point<Pixels>,
+        priority: u64,
+        content_mask: Option<ContentMask<Pixels>>,
+    ) {
         self.invalidator.debug_assert_prepaint();
         let parent_node = self.next_frame.dispatch_tree.active_node_id().unwrap();
         self.next_frame.deferred_draws.push(DeferredDraw {
@@ -5389,7 +5426,7 @@ impl Window {
         let mask = ContentMask {
             bounds: ancestors.dilate(reach.max(px(0.))),
         };
-        self.defer_draw(element, outer.origin, priority, Some(mask));
+        self.defer_draw_keyed(element, outer.origin, priority, Some(mask));
     }
 
     /// Creates a new painting layer. A "layer" is a batch of geometry that are
@@ -9017,6 +9054,22 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
         Ok(())
     } else {
         ELEMENT_ARENA.try_with(|arena| callback(&mut arena.borrow_mut()))
+    }
+}
+
+#[cfg(test)]
+mod stack_key_tests {
+    use super::stack_key;
+
+    #[test]
+    fn a_nested_draw_stays_between_its_layer_and_the_next() {
+        let low = stack_key(0, 0, 1);
+        let high = stack_key(0, 0, 2);
+        let nested = stack_key(low, 1, 1023);
+        assert!(low < nested && nested < high);
+        assert!(stack_key(nested, 2, 5) < high);
+        // Past the levels, the deepest digit is reused rather than overflowing.
+        assert!(stack_key(0, 9, usize::MAX) < stack_key(0, 2, 1));
     }
 }
 

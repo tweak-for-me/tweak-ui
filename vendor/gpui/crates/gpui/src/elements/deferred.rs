@@ -21,7 +21,8 @@ pub struct Deferred {
 impl Deferred {
     /// Sets the `priority` value of the `deferred` element, which
     /// determines the drawing order relative to other deferred elements,
-    /// with higher values being drawn on top.
+    /// with higher values being drawn on top. Fork: among the draws nested in the same deferred
+    /// draw (a stacking context); one nested in a draw is over it, and under what is over that draw.
     pub fn with_priority(mut self, priority: usize) -> Self {
         self.priority = priority;
         self
