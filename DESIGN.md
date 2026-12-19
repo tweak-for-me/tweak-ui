@@ -606,6 +606,9 @@ keeps the remaining distance while measured rows settle.
 Upstream's API is kept (`paint_inset_shadows`, `Shadow::pad`; a nosed inset shadow is `paint_nosed_inset_shadows`), and
 an effect's cost is paid only when used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread
 protection once an app asks for `d3d11_device`.
+On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
+clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.
+The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide when it may show the keyboard.
 On Windows an app can cloak a window and still request frames for `mirror_frames` or before showing it.
 
 Next, by need:

@@ -2882,6 +2882,9 @@ impl Window {
 pub struct DispatchEventResult {
     pub propagate: bool,
     pub default_prevented: bool,
+    /// Fork: the web keyboard can open only on a recognized tap, inside pointerup.
+    #[cfg(target_arch = "wasm32")]
+    pub touch_tap: bool,
 }
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
@@ -7169,12 +7172,13 @@ impl Window {
             PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) => event,
         };
 
+        let mut _touch_tap = false;
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
             self.dispatch_key_event(any_key_event, cx);
         } else if let Some(touch_event) = event.touch_event() {
-            self.dispatch_touch_event(touch_event, cx);
+            _touch_tap = self.dispatch_touch_event(touch_event, cx);
         }
         if let PlatformInput::LongPress(long_press) = &event {
             match long_press.phase {
@@ -7202,6 +7206,8 @@ impl Window {
         DispatchEventResult {
             propagate: cx.propagate_event,
             default_prevented: self.default_prevented,
+            #[cfg(target_arch = "wasm32")]
+            touch_tap: _touch_tap,
         }
     }
 
@@ -7252,7 +7258,7 @@ impl Window {
     /// Runs the portable gesture recognizer over a raw touch event and
     /// dispatches whatever it resolves (scroll steps, synthesized taps)
     /// through the ordinary mouse-event path.
-    fn dispatch_touch_event(&mut self, event: &TouchEvent, cx: &mut App) {
+    fn dispatch_touch_event(&mut self, event: &TouchEvent, cx: &mut App) -> bool {
         let mut event = event.clone();
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
@@ -7289,6 +7295,7 @@ impl Window {
         if self.touch_gestures.has_momentum() {
             self.schedule_touch_momentum_tick();
         }
+        tapped
     }
 
     fn dispatch_recognized_touch_gesture(&mut self, gesture: RecognizedTouchGesture, cx: &mut App) {
@@ -7304,6 +7311,12 @@ impl Window {
                 self.dispatch_mouse_event(&down, cx);
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&up, cx);
+            }
+            RecognizedTouchGesture::Pinch(step) => {
+                // Fork: captured touches can end outside the canvas. Hit-test the start, not the live centroid.
+                self.mouse_position = step.start;
+                cx.propagate_event = true;
+                self.dispatch_mouse_event(&step.into_event(self.modifiers), cx);
             }
             RecognizedTouchGesture::TouchDrag(touch_drag) => {
                 self.mouse_position = touch_drag.start_position;

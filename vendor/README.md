@@ -11,11 +11,13 @@ Text and focus:
 - `TextLayout::is_truncated`.
 - `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
 - Keyboard focus scrolls into view through nested scroll containers and lists, its ring included.
+- Web: clipboard reads and writes tolerate a missing browser API on HTTP. A denied write does not raise an unhandled rejection.
 - Tab stops are a log sorted once on use.
 
 Scroll:
 - `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
 - `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
+- Web: two touches emit `PinchEvent` with the live centroid, hit-tested at the initial centroid so a release outside still reaches the canvas. `delta` is the scale ratio minus one, `rotation` the clockwise step in radians. One remaining finger pans without a tap or fling. Capture loss cancels the gesture. The browser uses `DispatchEventResult::touch_tap` for keyboard eligibility. Both new fields are wasm32-only.
 
 Shapes and effects:
 - `Styled::nose(Nose)`: a popover's nose. `Quad`, `Shadow` and `Backdrop` carry its `NoseShape`.

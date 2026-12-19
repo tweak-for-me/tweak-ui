@@ -78,13 +78,8 @@ pub(crate) struct WebWindowInner {
     /// A mid-gesture change means the software keyboard opened or closed and
     /// reflowed the layout, so the release position no longer refers to what
     /// the user aimed at.
+    /// Fork: GPUI reports tap recognition on release; only the viewport is checked here.
     pub(crate) gesture_start_visual_viewport_height: Cell<f64>,
-    /// A touch that may still resolve into a tap: its pointer id and starting
-    /// position, cleared once it travels beyond touch slop. Virtual keyboard
-    /// and IME focus may only change when a touch release completes a tap;
-    /// pans must leave them untouched, or scrolling over editable content
-    /// flickers the keyboard and drags the caret around.
-    pub(crate) touch_tap_candidate: Cell<Option<(i32, Point<Pixels>)>>,
     mql_handle: RefCell<Option<MqlHandle>>,
     pending_physical_size: Cell<Option<(u32, u32)>>,
     raf_id: Cell<Option<i32>>,
@@ -224,7 +219,6 @@ impl WebWindow {
             is_composing: Cell::new(false),
             suppress_focus_status_events: Cell::new(false),
             gesture_start_visual_viewport_height: Cell::new(0.0),
-            touch_tap_candidate: Cell::new(None),
             mql_handle: RefCell::new(None),
             pending_physical_size: Cell::new(None),
             raf_id: Cell::new(None),
