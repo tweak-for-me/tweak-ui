@@ -1,9 +1,10 @@
 //! The stack's lifecycle, without a window: at most `LIMIT` shown, the newest first, the rest waiting their turn; a key
 //! shown or waiting is replaced in place; a toast's time runs only while it is shown, then it leaves for `LEAVE`.
 
-use std::{collections::VecDeque, mem, time::Instant};
+use std::{collections::VecDeque, mem};
 
 use gpui_kit::SharedString;
+use web_time::Instant;
 
 use super::EdgeToast;
 use crate::motion::LEAVE;

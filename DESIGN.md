@@ -132,6 +132,8 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
 
 ## Component model
 
+`widgets::WidgetAssets` embeds the glyphs the controls draw themselves. Browser hosts can use it without fetching icons on first paint. A host with overrides supplies one asset source: its own files first, then `WidgetAssets`. The host owns its fonts and other art.
+
 GPUI already is the reactive layer (`Entity`, `notify`, `Render`); the kit adds conventions, not a second framework.
 A view is a function of a view model: the owner's logic projects its state into plain data, the view renders it and
 sends commands back, nothing else.
@@ -289,6 +291,8 @@ its keys (`roving::pick_keys`) and keys an item's focus by its label, so a reord
 range and mask the state's.
 
 ## Stage
+
+The browser shares the ground painter and its in-memory textures. File media is native only: a browser image or video stage paints the base, `opening()` is false and there is no `Picked` event. Neither file reads nor decoder threads are part of that build.
 
 - `plain`, `clean`, `noisy`, `grid`: painted from tokens, static. The base and blobs are one coarse picture, made
   on the CPU once per look and size (the shadow shader's math), a texel beyond each edge; the dots or lines are
@@ -609,6 +613,7 @@ protection once an app asks for `d3d11_device`.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.
 The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide when it may show the keyboard.
+If the browser exposes no clipboard API, reads report unavailable and writes do nothing. Permission denial is not a page error.
 On Windows an app can cloak a window and still request frames for `mirror_frames` or before showing it.
 
 Next, by need:

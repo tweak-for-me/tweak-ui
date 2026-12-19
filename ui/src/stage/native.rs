@@ -1,10 +1,6 @@
 //! The page's background, a view of its own: the theme's ground, or the image or video its stage names. A video
 //! frame redraws only this view; the screen over it is a sibling.
 
-mod ground;
-mod picture;
-mod video;
-
 use std::{
     mem,
     path::Path,
@@ -13,20 +9,20 @@ use std::{
 };
 
 use gpui_kit::{
-    AppContext, Bounds, Context, Corners, EventEmitter, Hsla, IntoElement, Pixels, Render, RenderImage, Styled, Subscription, Task, Window,
-    canvas, fill, px, size,
+    AppContext, Bounds, Context, Corners, Hsla, IntoElement, Pixels, Render, RenderImage, Styled, Subscription, Task, Window, canvas, fill,
+    px, size,
 };
 use tweak_theme::accent_of;
 
-use super::{Current, Media, Picked, tokens};
-pub(crate) use ground::paint_grid;
-use picture::Picture;
-use video::{Cap, Playing, Surface};
+use super::{
+    GROUND, ground,
+    picture::{self, Picture},
+    video::{self, Cap, Playing, Surface},
+};
+use crate::{Current, Media, Picked, tokens};
 
 /// A blur dragged on its slider or a window being resized settles before the file is read again.
 const SETTLE: Duration = Duration::from_millis(120);
-/// The element state keeping the theme's own ground.
-const GROUND: &str = "ground";
 
 /// Emits `Picked` for every new file: its palette, or none if it cannot be shown.
 pub struct Stage {
@@ -50,8 +46,6 @@ enum Drawn {
     Picture(Picture),
     Video(Playing),
 }
-
-impl EventEmitter<Picked> for Stage {}
 
 impl Stage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {

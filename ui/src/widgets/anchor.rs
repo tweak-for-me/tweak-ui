@@ -7,7 +7,7 @@ use std::{
     mem,
     panic::Location,
     rc::{Rc, Weak},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use gpui_kit::{
@@ -15,6 +15,7 @@ use gpui_kit::{
     InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, WindowId, fill, point,
 };
+use web_time::Instant;
 
 use super::Callback;
 use crate::{Motion, Radius, tokens};

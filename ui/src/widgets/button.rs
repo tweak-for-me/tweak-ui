@@ -213,23 +213,33 @@ pub fn pressable_on_media(
     control(face, Aria::Button, name, cx)
 }
 
-/// The glyphs a kit control draws itself, from the app's assets: gpui-kit's default `Assets` have them, an app's own file at
-/// the path wins.
 pub(super) mod glyph {
-    pub const CHECK: &str = "icons/check.svg";
-    pub const MINUS: &str = "icons/minus.svg";
-    pub const PLUS: &str = "icons/plus.svg";
-    pub const X: &str = "icons/close.svg";
-    pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
-    pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
-    pub const CHEVRON_LEFT: &str = "icons/chevron-left.svg";
-    pub const CHEVRON_RIGHT: &str = "icons/chevron-right.svg";
-    pub const CIRCLE_CHECK: &str = "icons/circle-check.svg";
-    pub const TRIANGLE_ALERT: &str = "icons/triangle-alert.svg";
-    pub const CIRCLE_X: &str = "icons/circle-x.svg";
-    pub const INFO: &str = "icons/info.svg";
-    pub const EYE: &str = "icons/eye.svg";
-    pub const EYE_OFF: &str = "icons/eye-off.svg";
+    // Widgets take static paths, but the upstream bundle takes icon names.
+    macro_rules! glyphs {
+        ($($key:ident: $icon:ident = $file:literal),* $(,)?) => {
+            gpui_kit::assets::icon_assets!(pub WidgetAssets, [$($icon),*]);
+            $(pub const $key: &str = concat!("icons/", $file, ".svg");)*
+            #[cfg(test)]
+            pub const ALL: &[&str] = &[$($key),*];
+        };
+    }
+
+    glyphs! {
+        CHECK: Check = "check",
+        MINUS: Minus = "minus",
+        PLUS: Plus = "plus",
+        X: Close = "close",
+        CHEVRON_DOWN: ChevronDown = "chevron-down",
+        CHEVRON_UP: ChevronUp = "chevron-up",
+        CHEVRON_LEFT: ChevronLeft = "chevron-left",
+        CHEVRON_RIGHT: ChevronRight = "chevron-right",
+        CIRCLE_CHECK: CircleCheck = "circle-check",
+        TRIANGLE_ALERT: TriangleAlert = "triangle-alert",
+        CIRCLE_X: CircleX = "circle-x",
+        INFO: Info = "info",
+        EYE: Eye = "eye",
+        EYE_OFF: EyeOff = "eye-off",
+    }
 }
 
 /// An svg at `path` in the app's assets, in `color`: an icon takes no color from its parent.
@@ -299,10 +309,11 @@ mod tests {
     }
 
     #[test]
-    fn every_glyph_a_control_draws_is_in_the_stock_assets() {
-        let paths = [glyph::CHECK, glyph::MINUS, glyph::PLUS, glyph::X, glyph::CHEVRON_DOWN, glyph::CHEVRON_UP];
-        for path in paths.into_iter().chain([glyph::CHEVRON_LEFT, glyph::CHEVRON_RIGHT, glyph::EYE, glyph::EYE_OFF]) {
-            assert!(matches!(Assets.load(path), Ok(Some(_))), "{path} is not in the default assets");
+    fn every_widget_glyph_matches_the_native_bundle() {
+        for path in glyph::ALL {
+            let native = Assets.load(path).unwrap().unwrap_or_else(|| panic!("missing native glyph: {path}"));
+            let embedded = glyph::WidgetAssets.load(path).unwrap().unwrap_or_else(|| panic!("missing widget glyph: {path}"));
+            assert_eq!(native, embedded, "{path}");
         }
     }
 

@@ -11,6 +11,7 @@ Get-Command cargo -ErrorAction Stop | Out-Null
 $steps = @(
     @('fmt', '--all', '--', '--check'),
     @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings'),
+    @('clippy', '-p', 'tweak-ui', '--lib', '--target', 'wasm32-unknown-unknown', '--', '-D', 'warnings'),
     @('test', '--workspace', '--quiet')
 )
 foreach ($step in $steps) {

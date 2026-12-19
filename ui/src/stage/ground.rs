@@ -9,6 +9,9 @@ use crate::{self as kit, Pattern, StageLook};
 
 /// The look over `bounds`; keeps its picture under `id`.
 pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<Pixels>, window: &mut Window) {
+    if bounds.is_empty() {
+        return release(id, window);
+    }
     paint_ground(id, look, bounds, window);
     // One layer orders the whole pattern at once; a pattern quad over the window would shade every pixel.
     window.paint_layer(|window| match look.pattern {
@@ -42,16 +45,8 @@ pub(crate) fn paint_grid(window: &mut Window, bounds: Bounds<Pixels>, step: f32,
     }
 }
 
-/// Takes the picture under `id` out of the atlas: the stage shows media.
 pub(super) fn release(id: ElementId, window: &mut Window) {
-    window.with_global_id(id, |id, window| {
-        window.with_element_state(id, |ground: Option<Option<Ground>>, window| {
-            if let Some(stale) = ground.flatten() {
-                let _ = window.drop_image(stale.image);
-            }
-            ((), None::<Ground>)
-        })
-    })
+    texture(id, None, window);
 }
 
 /// The base and its blobs as one coarse picture, drawn again only for a new look or size: a blob as a blurred shadow
@@ -63,26 +58,34 @@ struct Ground {
     image: Arc<RenderImage>,
 }
 
-fn paint_ground(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<Pixels>, window: &mut Window) {
-    let drawn = window.with_global_id(id, |id, window| {
+fn texture(
+    id: ElementId,
+    wanted: Option<(&Arc<StageLook<Hsla>>, Size<Pixels>)>,
+    window: &mut Window,
+) -> Option<(Size<Pixels>, Arc<RenderImage>)> {
+    window.with_global_id(id, |id, window| {
         window.with_element_state(id, |ground: Option<Option<Ground>>, window| {
-            let ground = match ground.flatten() {
-                Some(ground) if Arc::ptr_eq(&ground.look, look) && ground.size == bounds.size => Some(ground),
-                stale => {
+            let ground = match (ground.flatten(), wanted) {
+                (Some(ground), Some((look, size))) if Arc::ptr_eq(&ground.look, look) && ground.size == size => Some(ground),
+                (stale, wanted) => {
                     // An image left in the atlas stays there until the window closes.
                     if let Some(stale) = stale {
                         let _ = window.drop_image(stale.image);
                     }
-                    (!look.blobs.is_empty()).then(|| {
-                        let (cell, image) = picture(look, bounds.size);
-                        Ground { look: look.clone(), size: bounds.size, cell, image }
+                    wanted.map(|(look, size)| {
+                        let (cell, image) = picture(look, size);
+                        Ground { look: look.clone(), size, cell, image }
                     })
                 }
             };
             (ground.as_ref().map(|ground| (ground.cell, ground.image.clone())), ground)
         })
-    });
-    let Some((cell, image)) = drawn else {
+    })
+}
+
+fn paint_ground(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<Pixels>, window: &mut Window) {
+    let wanted = (!look.blobs.is_empty()).then_some((look, bounds.size));
+    let Some((cell, image)) = texture(id, wanted, window) else {
         return window.paint_quad(fill(bounds, look.base));
     };
     // Its outer texels lie outside `bounds`: filtering at the window's edge reads them, not the atlas's neighbors.
@@ -99,7 +102,9 @@ fn picture(look: &StageLook<Hsla>, area: Size<Pixels>) -> (Size<Pixels>, Arc<Ren
     let blobs: Vec<Blob> = look.blobs.iter().map(|blob| Blob::new(blob, w, h)).collect();
     // Linear filtering between texels a sixth of the narrowest blur apart stays within a level of 8-bit color.
     let pitch = blobs.iter().map(|blob| blob.sigma).fold(f32::INFINITY, f32::min) / 6.;
-    let (cols, rows) = ((w / pitch).ceil().max(1.), (h / pitch).ceil().max(1.));
+    // A nearly collapsed side drives the pitch toward zero. Fit both borders on minimum-spec WebGL2.
+    let cells = |side: f32| (side / pitch).ceil().clamp(1., 2048. - 2.);
+    let (cols, rows) = (cells(w), cells(h));
     let cell = (w / cols, h / rows);
     let Rgba { r, g, b, .. } = look.base.into();
     let texels = RgbaImage::from_fn(cols as u32 + 2, rows as u32 + 2, |col, row| {
@@ -174,7 +179,11 @@ fn erf(x: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc, sync::Arc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        sync::Arc,
+    };
 
     use gpui_kit::{Context, ElementId, IntoElement, Render, RenderImage, Styled, Window, canvas};
     use tweak_theme::{Knobs, Motion, Stage, Surface};
@@ -182,15 +191,23 @@ mod tests {
     use super::*;
     use crate::{testing, tokens};
 
-    struct GroundView(Rc<RefCell<Option<Arc<RenderImage>>>>);
+    #[derive(Clone, Default)]
+    struct GroundView {
+        seen: Rc<RefCell<Option<Arc<RenderImage>>>>,
+        collapsed: Rc<Cell<bool>>,
+    }
 
     impl Render for GroundView {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let look = tokens(cx).stage.clone();
-            let seen = self.0.clone();
+            let seen = self.seen.clone();
+            let collapsed = self.collapsed.get();
             canvas(
                 |_, _, _| (),
-                move |bounds, _, window, _| {
+                move |mut bounds, _, window, _| {
+                    if collapsed {
+                        bounds.size.width = px(0.);
+                    }
                     let id = ElementId::from("ground");
                     paint(id.clone(), &look, bounds, window);
                     *seen.borrow_mut() = window.with_global_id(id, |id, window| {
@@ -207,11 +224,37 @@ mod tests {
     }
 
     #[test]
+    fn a_thin_stage_fits_the_minimum_webgl_texture_size() {
+        let cx = testing::app();
+        cx.update(|cx| {
+            testing::set_knobs(cx, Knobs { stage: Stage::Noisy, ..Knobs::default() });
+            for area in [size(px(1280.), px(1.)), size(px(1.), px(1280.))] {
+                let (_, image) = picture(&tokens(cx).stage, area);
+                let size = image.size(0);
+                assert!(size.width.0 <= 2048 && size.height.0 <= 2048, "{size:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_collapsed_stage_releases_its_texture_and_can_reopen() {
+        let mut cx = testing::app();
+        let view = GroundView::default();
+        let drawn = view.clone();
+        let window = testing::window_of(&mut cx, move |_| drawn);
+        for collapsed in [false, true, false] {
+            view.collapsed.set(collapsed);
+            testing::draw(&mut cx, window);
+            assert_eq!(view.seen.borrow().is_none(), collapsed);
+        }
+    }
+
+    #[test]
     fn ground_keeps_its_image_across_non_stage_edits() {
         let mut cx = testing::app();
-        let seen = Rc::new(RefCell::new(None));
-        let slot = seen.clone();
-        let window = testing::window_of(&mut cx, move |_| GroundView(slot));
+        let view = GroundView::default();
+        let seen = view.seen.clone();
+        let window = testing::window_of(&mut cx, move |_| view);
         testing::draw(&mut cx, window);
         let first = seen.borrow().clone().expect("Clean stage produces a ground image");
 

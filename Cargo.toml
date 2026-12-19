@@ -13,7 +13,9 @@ undocumented_unsafe_blocks = "warn"
 allow_attributes_without_reason = "warn"
 
 [workspace.dependencies]
-gpui-kit = "=1.0.0"
+# The default web-threads feature needs nightly and cross-origin isolation.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+web-time = "1"
 # A video stage's decoders (tweak-ui's `video`): AVFoundation on macOS, Media Foundation on Windows. `windows` is
 # GPUI's version, so a frame's texture is the one `paint_surface` takes.
 windows = { version = "0.62", features = [

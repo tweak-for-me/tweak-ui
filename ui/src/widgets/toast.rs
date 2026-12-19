@@ -1,13 +1,6 @@
-//! Toasts: notes that come to a corner and go by themselves. The lifecycle (timers that wait while the pointer or the
-//! focus is on the stack, the exit) and the stack's layout and motion are gpui-base's `ToastManager` and `ToastStack`;
-//! the card, the host and what motion is allowed are the kit's. The host is made once where the window is composed and
-//! mounted once at its root, as `Dialogs` is.
+//! One host per window root. gpui-base owns toast transitions and stack layout; the kit schedules idle wakes.
 
-use std::{
-    collections::HashMap,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
     Anchor, App, AppContext, Context, Div, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, SharedString, Styled, Task,
@@ -17,6 +10,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use web_time::Instant;
 
 use crate::{
     Role, Text,
@@ -36,15 +30,12 @@ const WIDTH: f32 = 340.;
 const MARGIN: f32 = 16.;
 /// How many show at once; the older ones are hidden, and still run out their time.
 const SHOWN: usize = 5;
-/// A line's height over its text's size.
 const LEADING: f32 = 1.4;
-/// The glyph before the text and the one on the close button, and the button's side.
 const GLYPH: f32 = 18.;
 const CLOSE: f32 = 32.;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What to say: a title, a description or both. One alone stands in the middle, in up to two lines; both stack, a line
-/// each. A glyph before it, in its tone; one thing to do about it. Every toast is as tall as the others.
+/// A fixed-height card. One text can wrap to two lines; a title and description get one each.
 #[derive(Clone)]
 pub struct Toast {
     title: Option<SharedString>,
@@ -283,19 +274,14 @@ fn motion(cx: &App) -> ToastMotion {
 
 struct Host {
     manager: ToastManager<u64, Toast>,
-    /// The timing the manager was made with: it takes a new one while it holds nothing.
     snaps: bool,
-    /// What the manager's clock was told last, and the time each present toast has left on it: the manager keeps its
-    /// timers to itself, so they are kept in step here to know when the next one runs out.
+    // The manager's timers are private, so mirror them to wake an idle window.
     clock: Instant,
     left: HashMap<u64, Duration>,
-    /// The frame that comes when the next timer runs out, and when.
     wake: Option<(Instant, Task<()>)>,
-    /// Whether the pointer or the focus held the stack at the last frame, and whether the focus was in it: the stack
-    /// writes its own flags as it draws, after the host has read them.
+    // The stack writes these flags during draw, after the host reads them.
     held: bool,
     focused: bool,
-    /// Where the focus was before it came into the stack: it goes back there when a press in the stack takes a toast away.
     back: Option<WeakFocusHandle>,
     state: ToastStackState,
     /// `state` has no hover/expansion from an earlier stack, avoiding default reallocations when empty.
@@ -326,18 +312,16 @@ impl Host {
         }
     }
 
-    /// The manager's clock to `now`, and `left` with it: its timers run only while a toast is present and nothing holds it.
-    /// The time since the last frame ran under the hold of that frame, as no frame comes while the stack is held.
+    // No frames arrive during a hold. Charge elapsed time against the previous frame's state.
     fn advance(&mut self, now: Instant) {
-        let (elapsed, paused) = (now.saturating_duration_since(std::mem::replace(&mut self.clock, now)), self.held);
-        if !paused {
+        let elapsed = now.saturating_duration_since(std::mem::replace(&mut self.clock, now));
+        if !self.held {
             for left in self.left.values_mut() {
                 *left = left.saturating_sub(elapsed);
             }
         }
-        let advanced = self.manager.advance(now, paused);
-        let gone = advanced.ending.iter().chain(advanced.removed.iter().map(|(id, _)| id));
-        for id in gone {
+        let advanced = self.manager.advance(now, self.held);
+        for id in advanced.ending.iter().chain(advanced.removed.iter().map(|(id, _)| id)) {
             self.left.remove(id);
         }
         for id in advanced.presented {
@@ -347,20 +331,15 @@ impl Host {
         }
     }
 
-    /// Wakes the host when the first running timer ends, none while the stack is held: letting go of it repaints.
     fn wake_at(&mut self, now: Instant, cx: &mut Context<Self>) {
-        let next = (!self.held)
-            .then(|| {
-                let present = self.manager.iter().filter(|(_, _, status)| *status == ToastTransitionStatus::Present);
-                present.filter_map(|(id, _, _)| self.left.get(id)).min().copied()
-            })
-            .flatten();
-        let Some(left) = next else {
+        let present = self.manager.iter().filter(|(_, _, status)| *status == ToastTransitionStatus::Present);
+        let Some(left) = (!self.held).then(|| present.filter_map(|(id, _, _)| self.left.get(id)).min().copied()).flatten() else {
             self.wake = None;
             return;
         };
         let due = now + left;
-        if self.wake.as_ref().is_none_or(|(at, _)| *at != due) {
+        // Browser timers round down to milliseconds and can fire before their deadline.
+        if self.wake.as_ref().is_none_or(|(at, task)| *at != due || task.is_ready()) {
             let task = cx.spawn(async move |host, cx| {
                 cx.background_executor().timer(left).await;
                 host.update(cx, |_, cx| cx.notify()).ok();
@@ -369,8 +348,7 @@ impl Host {
         }
     }
 
-    /// `dismiss` for a press on the toast: the focus it had leaves with it. Whether this press took it away: a second one
-    /// on a toast that is leaving does not.
+    /// Only the first press on a leaving toast acts.
     fn dismiss_pressed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let first = self.manager.dismiss(&id, cx.background_executor().now());
         if first {

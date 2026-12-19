@@ -136,6 +136,27 @@ fn a_toast_at_rest_asks_for_no_frames_and_wakes_the_host_when_its_time_is_up() {
 }
 
 #[test]
+fn a_timer_that_fired_early_is_rearmed_for_the_same_deadline() {
+    let mut run = Run::new(Motion::None);
+    run.cx.update(|cx| run.toasts.push(toast("Saved").timeout(Duration::from_secs(1)), cx));
+    run.wait(0);
+    let host = run.toasts.host.clone();
+    let deadline = run.cx.update(|cx| {
+        host.update(cx, |host, _| {
+            let (due, task) = host.wake.as_mut().unwrap();
+            *task = gpui_kit::Task::ready(());
+            *due
+        })
+    });
+    run.wait(100);
+    run.cx.update(|cx| {
+        let (due, task) = host.read(cx).wake.as_ref().unwrap();
+        assert_eq!(*due, deadline);
+        assert!(!task.is_ready());
+    });
+}
+
+#[test]
 fn a_held_or_sticky_stack_sets_no_timer() {
     let mut run = Run::new(Motion::Full);
     run.cx.update(|cx| run.toasts.push(toast("Stays").sticky(), cx));
