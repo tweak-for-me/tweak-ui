@@ -259,10 +259,10 @@ nose (`pop_bare`: the fork leaves a nose out of an edge shorter than its wedge, 
 would), and takes no focus. `Slider::range(..)` is the same builder with two values and every look: one `Chosen` (shares, `from`
 and `to`) is what is drawn and what is sent, a press takes the nearer knob (the later where both stand together, and a drag then
 lets the pointer pick), the knobs do not pass each other, and each knob is a tab stop with its own focus handle: the second is a
-box over the first, so a ring and a press land on the whole slider and the press gives the focus to the knob it took. Its behavior
-is still the kit's own, not gpui-base's `SliderState`: a log scale and a vertical slider are the reason to move it, and that comes
-with the controlled value and the wrapper's focus to settle (gpui-base's `Slider` is no `InteractiveElement`, and reads keys only
-on the handle it tracks).
+box over the first, so a ring and a press land on the whole slider and the press gives the focus to the knob it took.
+Touch uses `Window::on_axis_drag`. The kit previews locally, sends the release position once and discards cancelled previews.
+A stepped track handles the wheel but passes touch scrolling through. The gpui-base 1.0 track writes on contact and treats
+cancellation as release, so it cannot replace this controlled slider in a scrolling list.
 
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch` (`switch_pair`: the off-on pair whatever the pick; `.dense()` narrows the cells, not the thumb track),
 `checkbox` (a builder; `Check::Mixed` for a select-all; `.labelled()` draws its name beside the box, the whole row one control), `check_tile` (a builder: a large choice card that is a checkbox, a header of the checkbox's box and the name in `Lead` over the caller's children; accent edge and soft fill when checked; `.on_press`, `.disabled`; the box is the labelled checkbox's, `checkbox::tick`), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
