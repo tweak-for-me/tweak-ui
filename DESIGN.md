@@ -613,6 +613,8 @@ protection once an app asks for `d3d11_device`.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.
 The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide when it may show the keyboard.
+`Window::on_axis_drag` waits for direction before taking a drag. Perpendicular motion scrolls the parent.
+The initial offer lets a control remember what was touched. A tap ends the reservation without a mouse click or a request for the keyboard.
 If the browser exposes no clipboard API, reads report unavailable and writes do nothing. Permission denial is not a page error.
 On Windows an app can cloak a window and still request frames for `mirror_frames` or before showing it.
 

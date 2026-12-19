@@ -17,6 +17,7 @@ Text and focus:
 Scroll:
 - `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
 - `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
+- `Window::on_axis_drag` reserves one touch axis for a mounted control. Taps and along-axis releases reach that mount only. Perpendicular swipes scroll, even when the first movement is on release.
 - Web: two touches emit `PinchEvent` with the live centroid, hit-tested at the initial centroid so a release outside still reaches the canvas. `delta` is the scale ratio minus one, `rotation` the clockwise step in radians. One remaining finger pans without a tap or fling. Capture loss cancels the gesture. The browser uses `DispatchEventResult::touch_tap` for keyboard eligibility. Both new fields are wasm32-only.
 
 Shapes and effects:

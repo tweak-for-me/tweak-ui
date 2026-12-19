@@ -6872,6 +6872,43 @@ impl Window {
         )));
     }
 
+    /// Fork: reserve a touch on `hitbox` for one axis. Perpendicular swipes still scroll.
+    /// The enabled mount's `owner` must survive redraws but change on replacement.
+    /// Started only reserves the axis. Wait for movement or a tap's end to act.
+    /// A pan, pinch or interrupted contact cancels the reservation.
+    pub fn on_axis_drag(
+        &mut self,
+        hitbox: &Hitbox,
+        axis: crate::Axis,
+        owner: EntityId,
+        mut listener: impl FnMut(&crate::TouchDragEvent, &mut Window, &mut App) + 'static,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let hit = hitbox.id;
+        // Replay this binding with cached views, not the closure from the initial press.
+        self.next_frame
+            .mouse_listeners
+            .push(Some(Box::new(move |event, phase, window, cx| {
+                if !phase.bubble() {
+                    return;
+                }
+                if let Some(drag) = event.downcast_ref::<crate::gestures::AxisDrag>() {
+                    if drag.owner == owner {
+                        listener(&drag.event, window, cx);
+                        cx.stop_propagation();
+                    }
+                } else if let Some(drag) = event.downcast_ref::<crate::TouchDragEvent>()
+                    && drag.phase == crate::TouchPhase::Started
+                    && !window.default_prevented()
+                    && hit.is_hovered_ignoring_last_input(window)
+                    && window.touch_gestures.reserve_axis(axis, owner)
+                {
+                    listener(drag, window, cx);
+                    cx.stop_propagation();
+                }
+            })));
+    }
+
     /// Register a key event listener on this node for the next frame. The type of event
     /// is determined by the first parameter of the given listener. When the next frame is rendered
     /// the listener will be cleared.
@@ -7317,6 +7354,12 @@ impl Window {
                 self.mouse_position = step.start;
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&step.into_event(self.modifiers), cx);
+            }
+            // Fork: a track gets the terminal position even outside its hitbox.
+            RecognizedTouchGesture::AxisDrag(drag) => {
+                self.mouse_position = drag.event.start_position;
+                cx.propagate_event = true;
+                self.dispatch_mouse_event(&drag, cx);
             }
             RecognizedTouchGesture::TouchDrag(touch_drag) => {
                 self.mouse_position = touch_drag.start_position;
@@ -11321,6 +11364,30 @@ mod tests {
         );
     }
 
+    // Fork: a direct drag over the track is not a portable recognizer offer.
+    #[gpui::test]
+    fn an_axis_binding_leaves_direct_touch_drags_intact(cx: &mut TestAppContext) {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let events = events.clone();
+            move |_, _| TouchDragListener { events }
+        });
+        window
+            .update(cx, |_, window, cx| {
+                let position = point(px(60.), px(10.));
+                for phase in [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Ended] {
+                    let event = TouchDragEvent {
+                        phase,
+                        position,
+                        start_position: position,
+                    };
+                    window.dispatch_event(event.to_platform_input(), cx);
+                }
+            })
+            .unwrap();
+        assert_eq!(events.borrow().len(), 3);
+    }
+
     #[gpui::test]
     fn back_gesture_is_claimed_by_the_innermost_listener(cx: &mut TestAppContext) {
         let claims = Rc::new(RefCell::new(Vec::new()));
@@ -11381,8 +11448,12 @@ mod tests {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
             let events = self.events.clone();
             canvas(
-                |_, _, _| {},
-                move |_, _, window, _| {
+                |_, window, _| {
+                    // Fork: the direct drag crosses the track, the raw drag misses it.
+                    let track = Bounds::new(point(px(50.), px(0.)), size(px(50.), px(50.)));
+                    window.insert_hitbox(track, crate::HitboxBehavior::Normal)
+                },
+                move |_, hit, window, _| {
                     window.on_mouse_event(move |event: &TouchDragEvent, phase, window, _cx| {
                         if phase != DispatchPhase::Bubble {
                             return;
@@ -11392,8 +11463,12 @@ mod tests {
                             window.prevent_default();
                         }
                     });
+                    window.on_axis_drag(&hit, crate::Axis::Horizontal, 1.into(), |_, _, _| {
+                        panic!("unexpected axis reservation");
+                    });
                 },
             )
+            .size_full()
         }
     }
 
