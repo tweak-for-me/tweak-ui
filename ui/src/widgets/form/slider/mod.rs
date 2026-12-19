@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AccessibleAction, App, Axis, Bounds, CursorStyle, Deferred, DispatchPhase, ElementId, Entity, HitboxBehavior, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, RenderOnce, Role as Aria, ScrollEvent, SharedString, Styled, Window,
-    base::Align, canvas, div, prelude::*, px,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, RenderOnce, Role as Aria, ScrollEvent, ScrollSource, SharedString,
+    Styled, TouchPhase, Window, base::Align, canvas, div, prelude::*, px,
 };
 use gpui_kit::{Div, FocusHandle, Stateful, base::StyledExt};
 
@@ -32,13 +32,20 @@ type Label = Rc<dyn Fn(f32) -> SharedString>;
 struct Held {
     /// The knob a press has, until it is let go.
     grab: Option<usize>,
+    finger: Option<Finger>,
     /// What was drawn when a step was sent, and what was sent.
     sent: Option<(Chosen, Chosen)>,
-    /// The steps and the bounds it was drawn with: a step sent for others is off their grid.
-    grid: (Option<u8>, (f32, f32)),
+    grid: (Option<u8>, (f32, f32), Axis, bool),
     /// Its own focus, a knob's each. A focus that moves draws the window again by itself, so a bubble that shows on the
     /// keyboard's needs no watch of it.
     focus: [FocusHandle; 2],
+}
+
+#[derive(Clone, Copy)]
+struct Finger {
+    /// Only knobs stacked at contact can be picked by the direction of travel.
+    knob: Option<usize>,
+    preview: Option<f32>,
 }
 
 impl Held {
@@ -55,6 +62,39 @@ impl Held {
         let to = chosen.with(knob, snap(share, steps));
         (self.grab, self.sent) = (Some(knob), Some((drawn, to)));
         (knob, to)
+    }
+
+    fn preview(&self) -> Option<(usize, f32)> {
+        let finger = self.finger?;
+        Some((finger.knob?, finger.preview?))
+    }
+
+    fn touch(&mut self, drawn: Chosen, phase: TouchPhase, share: f32, steps: Option<u8>) -> Option<(usize, Chosen)> {
+        let chosen = self.latest(drawn);
+        match phase {
+            TouchPhase::Started => {
+                let knob = (chosen.from != chosen.to).then(|| chosen.nearest(share));
+                self.finger = Some(Finger { knob, preview: None });
+                None
+            }
+            TouchPhase::Cancelled => {
+                self.finger = None;
+                None
+            }
+            TouchPhase::Moved | TouchPhase::Ended => {
+                let finger = self.finger.as_mut()?;
+                let knob = *finger.knob.get_or_insert_with(|| chosen.nearest(share));
+                let share = snap(share, steps);
+                let to = chosen.with(knob, share);
+                if phase == TouchPhase::Ended {
+                    self.finger = None;
+                    self.sent = Some((drawn, to));
+                } else {
+                    finger.preview = Some(share);
+                }
+                Some((knob, to))
+            }
+        }
     }
 }
 
@@ -173,18 +213,11 @@ element!(Slider, root, stateful);
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { id, name, low, value, range, steps, look, axis, label, muted, disabled, on_change, mut root } = self;
-        let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held {
-            grab: None,
-            sent: None,
-            grid: (steps, range),
-            focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
-        });
         let t = tokens(cx);
         let look = SliderLook::resolve(look, steps, t.character.ticks);
         let control = t.character.controls[Size::Md as usize].height;
         let share = |value| share_of(range, steps, value);
         let chosen = low.map_or(Chosen::upto(share(value)), |low| Chosen::between(share(low), share(value)));
-        let paint = Paint::of(chosen, muted, t);
         let box_of = |root, cx: &App| {
             told(ring(root, false, cx), 0, chosen, range, axis).map(|shown| match (look.length(steps, axis), axis) {
                 (None, _) => shown.w_full().h(px(look.thickness(control))),
@@ -194,11 +227,7 @@ impl RenderOnce for Slider {
         };
         if disabled {
             let (root, style) = bare(root);
-            // A press let go while it was off is not a drag when it is on again.
-            held.update(cx, |held, _| {
-                held.grab = None;
-                held.sent = None;
-            });
+            let paint = Paint::of(chosen, muted, t);
             let paint_only = canvas(|_, _, _| (), move |bounds, (), window, _| look.paint(Frame { bounds, steps, axis }, &paint, window));
             // A press of any button would focus it, as it is focusable.
             return box_of(root, cx)
@@ -208,15 +237,30 @@ impl RenderOnce for Slider {
                 .tab_stop(false)
                 .on_any_mouse_down(|_, window, _| window.prevent_default());
         }
+        // Only an uninterrupted enabled mount can receive a reserved touch.
+        let grid = (steps, range, axis, chosen.ranged);
+        let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held {
+            grab: None,
+            finger: None,
+            sent: None,
+            grid,
+            focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+        });
         let caller = Focus::of(&mut root);
         let (root, style) = bare(root);
-        held.update(cx, |held, _| {
-            // A step drawn, a value from elsewhere or another grid: the next step starts from what is drawn.
-            let kept = held.grid == (steps, range);
-            held.grid = (steps, range);
-            held.sent = held.sent.filter(|&(drawn, _)| kept && drawn == chosen);
+        let (handles, preview) = held.update(cx, |held, _| {
+            if held.grid != grid {
+                held.grid = grid;
+                held.sent = None;
+                held.finger = None;
+            }
+            held.sent = held.sent.filter(|&(drawn, _)| drawn == chosen);
+            let handles = [caller.or(held.focus[0].clone(), true), held.focus[1].clone()];
+            let preview = held.preview().map(|(knob, share)| held.latest(chosen).with(knob, share));
+            (handles, preview)
         });
-        let handles = held.update(cx, |held, _| [caller.or(held.focus[0].clone(), true), held.focus[1].clone()]);
+        let displayed = preview.unwrap_or(chosen);
+        let paint = Paint::of(displayed, muted, tokens(cx));
         // Where it was drawn last, for a bubble to point at its knob.
         let seen = label.as_ref().map(|_| place::seen(&id, window, cx));
         let watch = seen.as_ref().map(|seen| place::watch(seen, None));
@@ -237,10 +281,31 @@ impl RenderOnce for Slider {
                 look.paint(frame, &paint, window);
                 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
 
+                let (track, commit, knobs) = (drag.clone(), on_change.clone(), focus.clone());
+                window.on_axis_drag(&hitbox, axis, track.entity_id(), move |event, window, cx| {
+                    let share = look.share_at(event.position, frame);
+                    let target = track.update(cx, |held, cx| {
+                        let before = held.preview();
+                        let target = held.touch(chosen, event.phase, share, steps);
+                        if held.preview() != before {
+                            cx.notify();
+                        }
+                        target
+                    });
+                    if let Some((knob, to)) = target {
+                        window.focus(&knobs[knob], cx);
+                        if event.phase == TouchPhase::Ended {
+                            commit(to, window, cx);
+                        }
+                    }
+                });
                 if steps.is_some() {
                     let wheel_hitbox = hitbox.clone();
                     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble && wheel_hitbox.should_handle_scroll(window) {
+                        if event.source != ScrollSource::Touch
+                            && phase == DispatchPhase::Bubble
+                            && wheel_hitbox.should_handle_scroll(window)
+                        {
                             let by = event.delta.pixel_delta(window.line_height()).y;
                             // A sideways scroll is the page's.
                             if by == px(0.) {
@@ -257,6 +322,11 @@ impl RenderOnce for Slider {
                 // A step after a press or a drag, before its frame, starts from where the pointer put it.
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && hitbox.is_hovered(window) {
+                        // A synthesized tap began elsewhere or while this track was disabled.
+                        window.prevent_default();
+                        if window.last_input_was_touch() {
+                            return;
+                        }
                         let (knob, to) = pressed.update(cx, |held, cx| {
                             // The bubble shows with no change of the value.
                             cx.notify();
@@ -264,7 +334,6 @@ impl RenderOnce for Slider {
                         });
                         // The root would take the focus itself, whichever knob the press took.
                         window.focus(&focus[knob], cx);
-                        window.prevent_default();
                         change(to, window, cx);
                     }
                 });
@@ -293,7 +362,7 @@ impl RenderOnce for Slider {
         // The track fills the root, which has a size of its own until the caller gives it another.
         let shown = box_of(root, cx).child(element.size_full()).refine_style(&style);
         let knobs = if chosen.ranged { 2 } else { 1 };
-        let grabbed = held.read(cx).grab.is_some();
+        let grabbed = held.read(cx).grab.is_some() || preview.is_some();
         // One for each knob, whichever of them is held or has the keyboard.
         let bubbles: Vec<_> = label
             .zip(seen)
@@ -301,7 +370,7 @@ impl RenderOnce for Slider {
                 let keyed = window.last_input_was_keyboard() && handles.iter().take(knobs).any(|handle| handle.is_focused(window));
                 let frame = Frame { bounds: seen.read(cx).bounds().filter(|_| grabbed || keyed)?, steps, axis };
                 let side = if axis == Axis::Vertical { Side::Right } else { Side::Top };
-                Some(chosen.knobs().map(|share| bubble(look.knob(frame, share), label(real(range, share)), side, cx)).collect())
+                Some(displayed.knobs().map(|share| bubble(look.knob(frame, share), label(real(range, share)), side, cx)).collect())
             })
             .unwrap_or_default();
         let second = chosen.ranged.then(|| {

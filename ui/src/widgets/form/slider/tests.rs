@@ -10,6 +10,8 @@ use gpui_kit::{
     PlatformInput, Render, ScrollDelta, ScrollEvent, TestAppContext, Window, WindowHandle, div, point, prelude::*, px, size,
 };
 
+mod touch;
+
 use super::{
     Slider,
     look::{Chosen, Frame, Slab, SliderLook, snap},
