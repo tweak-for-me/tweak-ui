@@ -12,5 +12,6 @@ paths:
 - A scene struct is uploaded raw to wgpu: its WGSL twin keeps Rust's field order under WGSL alignment (explicit pad fields), and `Quad` stays a multiple of 16 bytes for WebGL's texel reader; `cargo test -p gpui_renderer_wgpu` checks all four shader variants; every Windows build compiles the HLSL with `fxc`.
 - Windows: an app-cloaked window needs frames for mirroring and pre-reveal draws. A shell or inherited cloak still suspends them.
 - Web touch: one owner at a time. A second contact cancels the first's pan, long press, tap and keyboard eligibility and starts a pinch; lifting one finger resumes as a pan only, never a tap or fling. `PinchEvent::rotation` and the recognizer's `DispatchEventResult::touch_tap` for the IME exist on `wasm32` alone.
+- `navigator.clipboard` can be absent on LAN HTTP. Probe before calling it. Keep the call inside the gesture and handle rejection asynchronously.
 - Wheel smoothing is opt-in. Only line deltas glide; precise pixels already carry inertia. Drive steps from mounted containers with current layout bounds, never a callback loop that outlives the view.
 - To follow a new release: `git subtree pull` (`vendor/README.md`), and keep `gpui-kit`'s exact pin in step.

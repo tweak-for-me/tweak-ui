@@ -11,6 +11,7 @@ Text and focus:
 - `TextLayout::is_truncated`.
 - `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
 - Keyboard focus scrolls into view through nested scroll containers and lists, its ring included.
+- Web: clipboard reads and writes tolerate a missing browser API on HTTP. A denied write does not raise an unhandled rejection.
 - Tab stops are a log sorted once on use.
 
 Scroll:

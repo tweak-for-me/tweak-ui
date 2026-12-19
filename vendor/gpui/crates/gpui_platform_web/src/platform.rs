@@ -213,6 +213,14 @@ impl WebPlatform {
         }
     }
 
+    // Fork: navigator.clipboard can be undefined on HTTP, even during a user gesture.
+    fn clipboard(&self) -> Option<web_sys::Clipboard> {
+        js_sys::Reflect::get(&self.browser_window.navigator(), &"clipboard".into())
+            .ok()?
+            .dyn_into()
+            .ok()
+    }
+
     /// Returns an HTTP client that runs browser Fetch operations on this platform's main thread.
     pub fn fetch_http_client(&self) -> FetchHttpClient {
         FetchHttpClient::new(self.foreground_executor.to_send())
@@ -618,19 +626,13 @@ impl Platform for WebPlatform {
     }
 
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
-        let navigator = self.browser_window.navigator();
-        // `navigator.clipboard` is undefined outside secure contexts; probing
-        // first avoids a wasm-bindgen abort from invoking a method on
-        // `undefined`.
-        let clipboard_available = js_sys::Reflect::get(navigator.as_ref(), &"clipboard".into())
-            .is_ok_and(|clipboard| !clipboard.is_undefined() && !clipboard.is_null());
-        if !clipboard_available {
+        let Some(clipboard) = self.clipboard() else {
             return Task::ready(Err(ClipboardReadError::Unavailable));
-        }
+        };
         // `read()` must be called synchronously so it is still covered by the
         // user activation (e.g. the click on a context-menu item) that
         // triggered this read.
-        let read = navigator.clipboard().read();
+        let read = clipboard.read();
         self.foreground_executor.spawn(async move {
             let items = wasm_bindgen_futures::JsFuture::from(read)
                 .await
@@ -680,11 +682,13 @@ impl Platform for WebPlatform {
 
     fn write_to_clipboard(&self, item: ClipboardItem) {
         if let Some(text) = item.text()
-            && let Some(window) = web_sys::window()
+            && let Some(clipboard) = self.clipboard()
         {
-            // Fire-and-forget; called synchronously inside the user's input
-            // event, which satisfies the browser's user-activation requirement.
-            drop(window.navigator().clipboard().write_text(&text));
+            // Fork: start during the gesture, but handle asynchronous permission denial too.
+            let write = clipboard.write_text(&text);
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = wasm_bindgen_futures::JsFuture::from(write).await;
+            });
         }
     }
 
