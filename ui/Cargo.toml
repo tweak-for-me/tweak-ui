@@ -11,6 +11,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 rustc-hash = "2"
 serde_json = "1"
 tweak-theme = { path = "../theme" }
+web-time.workspace = true
 
 # Tests: a headless window.
 [dev-dependencies]

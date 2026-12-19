@@ -26,9 +26,21 @@ pnpm --dir web/theme build      # dist/theme.wasm after a change to the theme (n
 
 ## Using it
 
-An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[patch.crates-io]` lines, its paths pointing at `vendor/`: patches apply only from the root of the app's workspace. It pins `gpui-kit = "=0.11.0"`, the release the fork matches.
+An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[patch.crates-io]` lines, its paths pointing at `vendor/`: patches apply only from the root of the app's workspace. Use the same `gpui-kit` pin and features as this workspace. For GPUI derives, add `extern crate gpui_kit as gpui;` at the crate root.
 
-macOS and Windows only for now: the fork patches GPUI's Apple and Windows renderers, not the Linux and web one, and `TWEAK_SHOT` captures on macOS and Windows. Where it goes and what is done: `DESIGN.md`.
+### Rust widgets in the browser
+
+The library builds on stable Rust for `wasm32-unknown-unknown`. The desktop gallery and the Vue kit are separate. Check the library with `cargo clippy -p tweak-ui --lib --target wasm32-unknown-unknown -- -D warnings`.
+
+```toml
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+```
+
+Cargo combines features across dependencies. One `gpui-kit` with defaults enables `web-threads`, which needs nightly and cross-origin isolation. Prefer `gpui_kit::web` to another platform dependency. If using `gpui_platform` or `gpui_platform_web` directly, disable their defaults too.
+
+Use a single-threaded `WebPlatform` and WebGL2 on plain HTTP. The browser clipboard API needs a secure context, such as HTTPS or localhost. Register fonts before opening the window. `.with_assets(tweak_ui::widgets::WidgetAssets)` embeds the controls' own icons. For custom art, register one source that checks app overrides first, then `WidgetAssets`. A second `with_assets` replaces the first. Upstream browser `Assets` starts a fetch on a cache miss, so put it last if needed.
+
+`Stage` draws the theme, not files on the host computer. The native gallery uses the Windows renderer; see `vendor/README.md` for other platform support.
 
 GPUI gaps worked around now: no radial gradient (a stage blob is a blurred shadow), no gradient border (glass's lit edge is the backdrop's rim).
 

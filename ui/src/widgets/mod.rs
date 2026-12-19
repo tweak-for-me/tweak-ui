@@ -43,6 +43,8 @@ pub(crate) type Handler<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 pub(crate) use anchor::sync as sync_anchor;
 pub use anchor::{Anchor, Anchored, Spotted, Target, anchor, anchor_if, spot, target};
 pub use badge::{Badge, badge};
+/// Built-in widget icons for `Application::with_assets`, embedded even in a browser.
+pub use button::glyph::WidgetAssets;
 pub use button::{
     Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, pressable_on_media, toggle,
     toggle_look,
