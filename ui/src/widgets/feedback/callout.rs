@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{panic::Location, rc::Rc};
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
@@ -8,7 +8,7 @@ use gpui_kit::{
 use crate::{
     Radius, Role, Text, tokens,
     widgets::{
-        Handler, collapsible,
+        Handler, clipped, collapsible,
         forward::{bare, element},
         icon, text,
     },
@@ -16,11 +16,12 @@ use crate::{
 
 const GLYPH: f32 = 14.;
 
-/// A note that stays on the page, in a tone: a title and, under it, what it says, and one thing to do about it at its end.
-/// It can fold: the whole title is then a button, and the caller keeps whether it is open.
+/// A note with a two-line title, an optional description and an action.
+/// Give repeated notes from the same call site distinct row ids for their title tips.
 #[derive(IntoElement)]
 pub struct Callout {
     role: Role,
+    caller: &'static Location<'static>,
     title: SharedString,
     description: Option<SharedString>,
     /// The description's most lines, `None` for all of it.
@@ -31,8 +32,22 @@ pub struct Callout {
     root: Div,
 }
 
+#[track_caller]
 pub fn callout(role: Role, title: impl Into<SharedString>) -> Callout {
-    Callout { role, title: title.into(), description: None, lines: None, glyph: None, fold: None, action: None, root: div() }
+    // GPUI's line clamp preserves trailing blank lines.
+    let title = title.into();
+    let trimmed = title.trim_end();
+    Callout {
+        role,
+        caller: Location::caller(),
+        title: if trimmed.len() == title.len() { title } else { SharedString::new(trimmed) },
+        description: None,
+        lines: None,
+        glyph: None,
+        fold: None,
+        action: None,
+        root: div(),
+    }
 }
 
 impl Callout {
@@ -70,7 +85,7 @@ element!(Callout, root);
 
 impl RenderOnce for Callout {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { role, title, description, lines, glyph, fold, action, root } = self;
+        let Self { role, caller, title, description, lines, glyph, fold, action, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let tone = t.color.tone(role);
@@ -80,7 +95,13 @@ impl RenderOnce for Callout {
             .gap(t.u(2.5))
             .min_w_0()
             .when_some(glyph, |header, path| header.child(icon(path, GLYPH, tone.ink).flex_none()))
-            .child(text(Text::Label, title.clone(), cx).min_w_0().truncate().text_color(tone.ink));
+            .child(
+                clipped((ElementId::from(caller), title.clone()), Text::Label, title.clone())
+                    .min_w_0()
+                    .whitespace_normal()
+                    .line_clamp(2)
+                    .text_color(tone.ink),
+            );
         let note = description.map(|description| {
             let indent = if glyph.is_some() { px(GLYPH) + t.u(2.5) } else { px(0.) };
             let note = text(Text::Hint, description, cx).min_w_0().pl(indent).text_color(t.color.text_2);

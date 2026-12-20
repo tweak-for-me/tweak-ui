@@ -20,6 +20,7 @@ paths:
 - A control that can be drawn in more than one way takes a `Look` enum on its builder (`.look(..)`), drawn apart from its behavior, which is one for all; the theme gives the default only where it already had a say, and has no knob for it. A look's geometry (which value a point is, where the knob is) is a pure function, tested without a window.
 - A control has an accessible role and a required name; a glyph it draws is a prop over a stock path; `.disabled(..)` gates its press and its focus and is read as disabled.
 - A popup over an element states a preferred `Side` and is flipped and shifted to fit, by gpui-base's `Positioner` through `place::beside`, never `anchored`; a popover is `popover(..)` on gpui-base's `PopoverState`; a tooltip is `.tip(tip(..))` through a `TipLayer`, timed by `TooltipDefaults`.
+- Repeated callouts from one call site need distinct row ids when their titles match: the title tips share the nearest stateful ancestor.
 - A tab's leading icon (`.icons`) and badge are decoration: its label alone keys its focus. A vertical rail clips the label, never the badge.
 - A menu's leading icon is decoration, never a focus stop or a replacement for the trailing check. Rows without icons keep their inset.
 - A switch's `.dense()` tightens the pair's cells, never the thumb track. Translated labels can widen either cell.

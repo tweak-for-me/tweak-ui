@@ -9,9 +9,9 @@ use gpui_kit::{
 
 use super::{TipLayer, WithTip, tip};
 use crate::{
-    Text,
+    Role, Text,
     testing::{app, draw},
-    widgets::{Check, Slider, SliderLook, checkbox, clipped},
+    widgets::{Check, Slider, SliderLook, callout, checkbox, clipped},
 };
 
 thread_local! {
@@ -69,6 +69,8 @@ impl Render for Scene {
                     },
                 ),
             ))
+            .child(callout(Role::Info, LONG).absolute().left(px(300.)).top(px(160.)).w(px(90.)))
+            .child(callout(Role::Info, LONG).absolute().left(px(300.)).top(px(240.)).w(px(90.)))
             .child(self.layer.clone())
     }
 }
@@ -146,6 +148,16 @@ fn a_tip_shows_after_the_delay_and_the_next_one_inside_the_grace_period_at_once(
     assert!(run.shown().contains(&"B".into()), "B, entered while A was up, shows at once");
     run.wait(400);
     assert!(run.shown().contains(&"B".into()), "and stays past A's grace period: A's leave is not B's");
+}
+
+#[test]
+fn each_callout_with_the_same_clipped_title_has_its_own_tip() {
+    let mut run = Run::new();
+    for y in [180., 260.] {
+        run.at(325., y);
+        run.wait(500);
+        assert!(run.shown().contains(&LONG.into()), "callout at {y}");
+    }
 }
 
 #[test]
