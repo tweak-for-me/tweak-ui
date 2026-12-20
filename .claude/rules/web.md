@@ -6,7 +6,7 @@ paths:
 # Web kit
 
 - `web/ui` (`@tweak/ui`, source only), `web/theme` (`@tweak/theme`: the theme crate's `css` as WASM), `web/gallery`
-  (Storybook): a pnpm workspace with its own lockfile. Decisions: `DESIGN.md` (Web kit); progress: `web/PLAN.md`.
+  (Storybook): a pnpm workspace with its own lockfile. Decisions: `DESIGN.md` (Web kit).
 - The spec is the GPUI kit and `DESIGN.md`; the code is ported from a Vue kit an app already has. A component comes
   when an app needs it, checked against its GPUI counterpart (look, states, motion); no parity for its own sake.
 

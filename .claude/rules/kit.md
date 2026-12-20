@@ -7,7 +7,7 @@ paths:
 
 # Kit
 
-- `theme/` (no GPUI), `ui/` (the kit: tokens, widgets, stage, tours, `look`), `gallery/` (the kit's storybook; self-contained, names no app). Plan and decisions: `DESIGN.md`.
+- `theme/` (no GPUI), `ui/` (the kit: tokens, widgets, stage, tours, `look`), `gallery/` (the kit's storybook; self-contained, names no app). Design decisions: `DESIGN.md`.
 - Every kit control gets a gallery story made of kit controls only, with a sample of each look and builder option it takes: a missing control is a kit gap, not a div in a story. The user judges the look; verify with build, clippy and tests, a new sample with a shot (`TWEAK_SHOT`, debug: the fork's assertions), and a pure refactor with the story's canvas against a shot from before. A story's glyph is in gpui-kit's default bundle (`gpui_kit::assets::Assets`, its `default-icons.txt`): one outside it draws nothing.
 - Keep built-in glyphs in `button::glyph`: browser `Assets` fetches on a miss, so a host resolves `WidgetAssets` before any network source.
 - Reuse first. Before building or growing a control, look in gpui-base (`gpui_kit::base`: Base UI's headless components, `Positioner`, `TooltipOverlay`, `Popover`, `Dialog`, `Toast`, `Select`, `Slider`, `Progress`, focus trap, the Motion engine) and in gpui-component. Never rebuild what they do. When a control needs the advanced behavior (a slider's log scale; a progress's indeterminate state; a select's combobox accessibility; a dialog's focus trap; a transition or a spring), move it onto theirs; do not grow ours.

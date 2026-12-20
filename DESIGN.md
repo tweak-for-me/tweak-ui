@@ -1,7 +1,5 @@
 # Design engine and UI kit
 
-The kit's plan, and what is done of it.
-
 ## Goals
 
 - Any look is a file: no rebuild, no code. `hud` is one preset, the default; the web's is another.
@@ -21,23 +19,13 @@ Done:
   its text and a `save`). The tweaks UI is the app's own, on `look::tweak`.
 - Surfaces: bars, panels and pops by one recipe; washes over them; `flat`, `subtle`, `glass` with `veil`, `frost`,
   `lens`, and a pop's own veil and frost.
-- Style: `soft` and `hud` characters, text roles, control heights; the gallery and an app's main window (Impulse's,
-  in its repository) drawn from the kit alone; live tweaks, copy and paste of the file.
-- Fork, Metal and D3D11: see GPUI fork.
+- Style: `soft` and `hud` characters, text roles, control heights, live tweaks, copy and paste of the theme file.
+- Renderer support and limits: see `vendor/README.md`.
 - Per-frame costs: the fork's and the kit's hot paths, cached parts of a view (see Measured).
 - Stage `image` and `video`, `accent: auto` (see Stage).
 - Tours: the kit's runner, anchors and data; the gallery's Tour story (see Tours).
 - Noses: a pop points at its target with a soft nose (`pop_toward`), drawn as part of the pop's outline, so a flat,
   subtle or glass face has its fill, border, blur, edge and shadow clip follow it (see Noses).
-
-Next, in order:
-
-1. Component semantics: focus, focus ring, Tab, activation, roles and names, keys in a radio group, a slider, a
-   list and a select, Escape, a focused element scrolled into view. Done for every control (see Keyboard).
-2. Motion: postponed; its prerequisite, cached parts, is done.
-3. Tours: done; a help screen, finished tours stored and the tip's motion come with an app that needs them.
-4. The cut: done, this repository.
-5. Apps on the kit: Impulse first, in its repository.
 
 ## Theme file
 
@@ -543,15 +531,14 @@ callbacks, a focus trap and its role, one per window as far as input goes.
 - Only the top open entry is a `base::Dialog`. Covered and closing ones are inert cards painted under it (an exiting
   card must not keep a viewport host or a trap). A card's element state does not survive being covered; entity state
   does. The only hidden hook of gpui-base in use is `active_focus_trap` (in the Tab step of `navigable`): a pin-specific
-  dependency, as is the dialog's priority (10) and its backdrop's press; a bump of `=0.9.1` checks the trap, the
-  dismissal and the order first. Escape is the kit's `Dismiss` on the card, which holds the focus, so a menu open in
+  dependency, as are the dialog's priority (10) and its backdrop press. Check the trap, dismissal and stacking
+  order before updating gpui-kit. Escape is the kit's `Dismiss` on the card, which holds the focus, so a menu open in
   it gets Escape first; gpui-base's own key context (Escape, Enter) is off.
 - Smooth by construction. The web's stack was slow because every card's width and height animated, so layout ran each
   frame. A card's size is its own and never animates; the stack moves what is painted: a lift (an inset,
   `relative().top`, which moves the box without resizing it, so its text does not wrap again) and an opacity (the
   fork's backdrop honors it: glass fades whole). GPUI has no subtree scale (a matrix is for sprites), so the deck is a
-  lift and a fade; a scale was built in the fork (`e8de0c7`) and taken out: not worth its weight for now. GPUI lays the
-  whole tree out each frame; what is avoided is an animated size. Motion is gpui-base's: the host gives each card a
+  lift and a fade. GPUI lays the whole tree out each frame without animating its size. Motion is gpui-base's: the host gives each card a
   target depth and a presence, `motion` samples them (`slide_to`, `fade_to`, `present`), the engine asks for frames
   while any runs and none once all settled. No idle frame request. The page is not read by the host: a page that is
   `cached()` is not redrawn by a dialog's frames. To measure, in release: renders, layout requests and frame times, one
@@ -594,22 +581,19 @@ callbacks, a focus trap and its role, one per window as far as input goes.
 
 ## GPUI fork
 
-Done, Metal and D3D11: `backdrop-filter` (blur, saturate, a liquid edge), drop shadows outside their box, noses. Every platform:
-`letter_spacing` and `text_transform` (uppercase), applied once per cache miss of the line layout; exact on a label,
-approximate across a ligature, a wrap or a reordered script. A focus ring over everything (`focus_outline`).
-Per frame: tab stops as a log, a truncated text's measure cached, `BoundsTree`
-as a splitting R-tree. Cached views: an entity read dirties its readers; only the last frame's ranges replay, inside
-a cached view drawn again too; none while assistive tech is active. A tour's: `paint_spotlight` (a feathered
-`Shadow::outside`), `cache_views`,
-`capture_focus`, `hold_outside`; deferred draws prepaint in paint's order, so their hitboxes stack as painted. A
-deferred draw's priority counts among the draws nested in the same layer (four levels of 1024: a stacking context). A
-pop's `Styled::nose` (see Noses). An image turned by a matrix (`paint_image_transformed`, D3D11 only).
+D3D11 and wgpu draw popover noses, outer shadows and transformed images. Only D3D11 draws the backdrop filter
+(blur, saturation and a liquid edge). See `vendor/README.md` for renderer limits.
+
+`letter_spacing` and `text_transform` (uppercase) apply once per line layout cache miss. They are exact on a label,
+approximate across a ligature, a wrap or a reordered script. `focus_outline` draws the keyboard ring above the control.
+The tab order is sorted on demand. Truncated text keeps its measurement. Cached views track the entities they read
+and replay only the last frame's ranges, including inside a redrawn parent. Assistive technology disables replay.
+Tours use `paint_spotlight`, `cache_views`, `capture_focus` and `hold_outside`. Deferred draws sort by the path of
+priorities from the outermost layer in. Prepaint follows paint order so hitboxes stack as drawn.
 `App::set_smooth_wheel` opts into a bounded cubic glide for wheel lines in scroll containers and lists. The duration
 sets its initial speed; zero, reduced motion and precise touchpad deltas scroll immediately. `ScrollHandle::adjust_for_reflow`
 keeps the remaining distance while measured rows settle.
-Upstream's API is kept (`paint_inset_shadows`, `Shadow::pad`; a nosed inset shadow is `paint_nosed_inset_shadows`), and
-an effect's cost is paid only when used: Metal's readable framebuffer once a scene has backdrops, D3D11's multithread
-protection once an app asks for `d3d11_device`.
+D3D11 enables multithread protection only when an app asks for `d3d11_device`.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.
 The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide when it may show the keyboard.
@@ -645,15 +629,12 @@ the open story on a canvas, the knobs docked at the right, the kit's `Stage` beh
 `web/ui` (`@tweak/ui`: Vue 3.5, reka-ui, Tailwind 4; source only, no build step; components `Tw*`, classes `tw-*`),
 `web/theme` (`@tweak/theme`: the theme crate as WASM) and `web/gallery` (Storybook 10, the web's storybook: a story
 file per component, a Playground of its options, then Variants and States that draw every prop and slot, made of kit
-components only). Ported from
-Steam-Organizer's kit, which came from framepod's, to look and behave as the GPUI kit does. Ported as a web app needs a
-component, not all at once.
+components only). Components follow the GPUI kit's look and behavior as web apps need them.
 
 - **The contract is CSS custom properties.** `tweak_theme::css(&Theme)` is a flat `[name, value]` list; the kit reads
   the names and derives no palette color (no `oklch(from ...)`, no `color-mix` for a role): the color math lives in the
   theme crate only. Three deliveries of that one function:
-  - a host with a Rust side resolves the theme and pushes the list with `setProperty` on the root (Impulse's panel: the
-    desktop's theme file and its auto accent included);
+  - a Rust host resolves the theme, including the automatic accent, and sets the properties on the root with `setProperty`;
   - a page without one runs `@tweak/theme` on a theme file's text (the desktop's format) and applies the list, live as
     its knobs change (the gallery's tweaks);
   - or writes the list once as a static `theme.css`.
@@ -734,14 +715,14 @@ A virtual workspace; the gallery reaches the kit through its public surface, as 
 - `web/`: a pnpm workspace beside the Cargo one, with its own lockfile: `web/ui` (`@tweak/ui`), `web/theme`
   (`@tweak/theme`) and `web/gallery` (see Web kit).
 
-An app takes the kit by path from a sibling checkout (Impulse's lab does), with the `[patch]` lines.
+Apps use a sibling checkout and repeat the kit's `[patch.crates-io]` entries.
 
 ## Decided
 
 - The theme crate knows no GPUI and writes the web kit's CSS custom properties too.
 - The web kit has no component parity with the GPUI kit: they share the theme (knobs, presets, tokens, color
   schemes); a component is ported where a web app needs it, looking and behaving as the GPUI one does.
-- The kit is `tweak-ui`, its own repository; the default preset is `hud` (Impulse's look, renamed at the cut).
+- The default preset is `hud`.
 
 ## Measured
 
@@ -752,7 +733,7 @@ numbers run about 3x higher at low clocks), or the pointer moved between two con
 
 - The kit costs nothing measurable over hand-written GPUI: 300 buttons draw in 4.2-4.6 ms either way, and letter
   spacing and uppercase change nothing. About 13 us per button is GPUI's own; an empty window draws in 0.3 ms.
-- The app mock (Impulse's main window): 3.6-4.1 ms of draw, about 4.7 ms of process CPU per frame, the same on every surface.
+- The app mock: 3.6-4.1 ms of draw, about 4.7 ms of process CPU per frame, the same on every surface.
 - GPU per frame (low clocks, so relative): an empty window 2.6 ms; the grid stage's blobs +2 ms; `subtle` +2.5 ms,
   `glass` +3 ms; an open pop's own frost +3 ms more.
 - Footprint: an empty window 147 MB, of which 117 MB are the window's surfaces and GPU buffers; the app mock

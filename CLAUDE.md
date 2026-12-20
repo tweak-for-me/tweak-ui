@@ -1,6 +1,6 @@
 # tweak-ui
 
-A themable UI kit for GPUI and the web (Vue, `web/`), their storybooks and the GPUI fork it draws with. What it is: `README.md`; plan and decisions: `DESIGN.md`.
+A themable UI kit for GPUI and the web (Vue, `web/`), their storybooks and the GPUI fork it draws with. What it is: `README.md`; design decisions: `DESIGN.md`.
 
 ## Commands
 
