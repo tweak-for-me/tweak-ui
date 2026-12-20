@@ -11,6 +11,7 @@ paths:
 - A cost the kit's effects need is paid only when they are used: D3D11's multithread protection once an app asks for `d3d11_device`.
 - A scene struct is uploaded raw to wgpu: its WGSL twin keeps Rust's field order under WGSL alignment (explicit pad fields), and `Quad` stays a multiple of 16 bytes for WebGL's texel reader; `cargo test -p gpui_renderer_wgpu` checks all four shader variants; every Windows build compiles the HLSL with `fxc`.
 - Windows: an app-cloaked window needs frames for mirroring and pre-reveal draws. A shell or inherited cloak still suspends them.
+- Never repost a borrowed `LPARAM` after a nested draw. The D3D11 monitor lends its snapshot only for the synchronous send.
 - An axis reservation uses the enabled mount's identity, not its position or row index. Resolve direction once at slop, including on release. A touch that stops momentum belongs to the pan.
 - Web touch: one owner at a time. A second contact cancels the first's pan, long press, tap and keyboard eligibility and starts a pinch; lifting one finger resumes as a pan only, never a tap or fling. `PinchEvent::rotation` and the recognizer's `DispatchEventResult::touch_tap` for the IME exist on `wasm32` alone.
 - `navigator.clipboard` can be absent on LAN HTTP. Probe before calling it. Keep the call inside the gesture and handle rejection asynchronously.

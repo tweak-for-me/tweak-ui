@@ -1,4 +1,8 @@
-use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::atomic::Ordering,
+};
 
 use anyhow::Context as _;
 use gpui_util::ResultExt;
@@ -48,6 +52,8 @@ pub(crate) struct DrawCoordinator {
     /// Fork: GPUI drew some window and has not presented it yet. A frame request GPUI gets
     /// while its own draw is on the stack is skipped, so a `draw_window` seeing this asks again.
     unpresented: Cell<bool>,
+    /// Fork: a nested message loop must not reborrow the app or the renderer.
+    deferred: RefCell<Vec<Box<dyn FnOnce()>>>,
 }
 
 impl DrawCoordinator {
@@ -55,7 +61,30 @@ impl DrawCoordinator {
         Self {
             drawing: Cell::new(false),
             unpresented: Cell::new(false),
+            deferred: RefCell::default(),
         }
+    }
+
+    pub(crate) fn after_draw(&self, action: impl FnOnce() + 'static) {
+        self.deferred.borrow_mut().push(Box::new(action));
+    }
+
+    /// Fork: only messages with owned parameters can be posted again.
+    pub(crate) fn defer(&self, hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+        if !self.is_drawing() || message == WM_GPUI_GPU_DEVICE_LOST {
+            return false;
+        }
+        self.after_draw(move || unsafe {
+            // Fork: wake_posted suppresses new task wakes until this one is handled.
+            if PostMessageW(Some(hwnd), message, wparam, lparam)
+                .log_err()
+                .is_none()
+                && message == WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD
+            {
+                SendMessageW(hwnd, message, Some(wparam), Some(lparam));
+            }
+        });
+        true
     }
 
     pub(crate) fn set_unpresented(&self, unpresented: bool) {
@@ -89,6 +118,9 @@ struct DrawWindowGuard<'a> {
 impl Drop for DrawWindowGuard<'_> {
     fn drop(&mut self) {
         self.coordinator.drawing.set(false);
+        for action in self.coordinator.deferred.take() {
+            action();
+        }
     }
 }
 
@@ -2125,5 +2157,44 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW},
+    };
+
+    use super::{DrawCoordinator, WM_GPUI_GPU_DEVICE_LOST, WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD};
+
+    #[test]
+    fn recovery_never_reposts_a_borrowed_message() {
+        let coordinator = DrawCoordinator::new();
+        let _draw = coordinator.try_begin_draw().unwrap();
+        let message = WM_GPUI_GPU_DEVICE_LOST;
+        assert!(!coordinator.defer(HWND::default(), message, WPARAM(7), LPARAM(1)));
+    }
+
+    #[test]
+    fn a_message_dispatched_during_a_draw_is_posted_again_after_it() {
+        let coordinator = DrawCoordinator::new();
+        let message = WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD;
+        // A null window makes it a thread message of the test's own thread.
+        let defer = || coordinator.defer(HWND::default(), message, WPARAM(7), LPARAM(0));
+        let posted = || {
+            let mut msg = MSG::default();
+            unsafe { PeekMessageW(&mut msg, None, message, message, PM_REMOVE) }
+                .as_bool()
+                .then_some(msg.wParam)
+        };
+        assert!(!defer());
+        let draw = coordinator.try_begin_draw().unwrap();
+        assert!(defer());
+        assert_eq!(posted(), None);
+        drop(draw);
+        assert_eq!(posted(), Some(WPARAM(7)));
+        assert_eq!(posted(), None);
     }
 }

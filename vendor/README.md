@@ -54,6 +54,7 @@ Windows:
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.
+- A nested message loop (COM, Wine) defers GPUI tasks and callbacks until the draw ends. D3D11 recovery keeps an owned snapshot.
 
 ## For code written for upstream
 

@@ -430,8 +430,7 @@ impl WindowsPlatform {
         let platform_window: SafeHwnd = self.handle.into();
         let validation_number = WPARAM(self.inner.validation_number);
         let device_monitor = graphics.device_monitor(move |recovered| {
-            // The UI thread must finish installing this borrowed snapshot before the
-            // monitor resumes. Posting the pointer instead would outlive the borrow.
+            // Fork: the receiver must use or clone the borrowed snapshot before this send returns.
             unsafe {
                 SendMessageW(
                     platform_window.as_raw(),
@@ -1277,10 +1276,24 @@ impl WindowsPlatformInner {
         }
     }
 
-    fn handle_gpui_events(&self, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+    fn handle_gpui_events(
+        self: &Rc<Self>,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<isize> {
         if wparam.0 != self.validation_number {
             log::error!("Wrong validation number while processing message: {message}");
             return None;
+        }
+        // Fork: COM and Wine can pump app messages during a draw.
+        let hwnd = self.dispatcher.platform_window_handle.as_raw();
+        if self
+            .state
+            .draw_coordinator
+            .defer(hwnd, message, wparam, lparam)
+        {
+            return Some(0);
         }
         match message {
             #[cfg(feature = "d3d11")]
@@ -1463,8 +1476,25 @@ impl WindowsPlatformInner {
     }
 
     #[cfg(feature = "d3d11")]
-    fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
+    fn handle_device_lost(self: &Rc<Self>, lparam: LPARAM) -> Option<isize> {
         let graphics = unsafe { (lparam.0 as *const GraphicsSession).as_ref()? };
+        // Fork: the sender lends the snapshot only until SendMessageW returns.
+        if self.state.draw_coordinator.is_drawing() {
+            let platform = Rc::downgrade(self);
+            let snapshot = graphics.clone();
+            self.state.draw_coordinator.after_draw(move || {
+                if let Some(platform) = platform.upgrade() {
+                    platform.install_recovery(&snapshot);
+                }
+            });
+        } else {
+            self.install_recovery(graphics);
+        }
+        Some(0)
+    }
+
+    #[cfg(feature = "d3d11")]
+    fn install_recovery(&self, graphics: &GraphicsSession) {
         // A detached monitor can finish recovery after a new session has started.
         if !self
             .state
@@ -1473,11 +1503,13 @@ impl WindowsPlatformInner {
             .as_ref()
             .is_some_and(|active| active.same_session(graphics))
         {
-            return Some(0);
+            return;
         }
         self.state.graphics.replace(Some(graphics.clone()));
-        self.broadcast_recovery_message(WM_GPUI_GPU_DEVICE_LOST, lparam);
-        Some(0)
+        self.broadcast_recovery_message(
+            WM_GPUI_GPU_DEVICE_LOST,
+            LPARAM(std::ptr::from_ref(graphics) as isize),
+        );
     }
 
     #[cfg(feature = "d3d11")]

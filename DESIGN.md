@@ -617,14 +617,9 @@ The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide whe
 The initial offer lets a control remember what was touched. A tap ends the reservation without a mouse click or a request for the keyboard.
 If the browser exposes no clipboard API, reads report unavailable and writes do nothing. Permission denial is not a page error.
 On Windows an app can cloak a window and still request frames for `mirror_frames` or before showing it.
+Nested message loops defer app callbacks until drawing finishes. Recovery keeps its own D3D11 snapshot.
 
-Next, by need:
-
-1. A gradient border.
-2. Shadows as `Arc<[BoxShadow]>`: a styled element clones a `Vec` per frame now.
-3. An inverted backdrop (spotlight blur), the previous frame as a texture (reveal).
-
-Each change stays small and is listed in `vendor/README.md`; a new release is copied over and the diff replayed.
+`vendor/README.md` lists fork changes and the `git subtree pull` command for upgrades.
 
 ## Gallery
 
