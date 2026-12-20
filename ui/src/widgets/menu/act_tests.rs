@@ -9,7 +9,7 @@ use std::{
 use gpui_kit::{AnyWindowHandle, App, Context, FocusHandle, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
 use tweak_theme::{Knobs, Motion};
 
-use super::{Dropdown, MenuEvent};
+use super::{Dropdown, MenuEvent, list::CHECK, opened::ACT};
 use crate::testing::{app, click, draw, hover, press, set_knobs, window_of};
 use crate::{tokens, widgets::navigable};
 
@@ -73,10 +73,10 @@ impl Run {
         (60., 30. + 3. * self.inset + 32. * at as f32 + ruled + 16.)
     }
 
-    /// The middle of row `at`'s action `n` of two, at the row's end inside the list's inset and the row's own.
+    /// The middle of row `at`'s action `n` of two, over the row's end: the last one's glyph where a check sits.
     fn act(&self, at: usize, n: usize) -> (f32, f32) {
-        let last = 200. - self.inset - self.gap - 12.;
-        (last - (1 - n) as f32 * (24. + self.gap), self.row(at).1)
+        let last = 200. - self.inset - self.gap - CHECK / 2.;
+        (last - (1 - n) as f32 * (ACT + self.gap), self.row(at).1)
     }
 
     fn events(&self) -> Vec<String> {

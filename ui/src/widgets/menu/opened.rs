@@ -54,7 +54,7 @@ pub(super) const BRANCH: Pixels = px(180.);
 /// The group a row's actions light with.
 const OPTION: &str = "dropdown-option";
 /// An action's square.
-const ACT: f32 = 24.;
+pub(super) const ACT: f32 = 24.;
 
 /// The options' actions, each with its focus, by option; and who answers them.
 pub(super) struct Acts {
@@ -103,7 +103,8 @@ impl Opened {
         let toggled = self.checked.iter().rev().find(|(of, _)| *of == at).map(|&(_, on)| on);
         let glyph = self.icons.iter().find(|(of, _)| *of == at).map(|&(_, path)| path);
         let item = Item { label: option, on: toggled, meta };
-        let row = option_row(("option", at), &item, command, self.chosen == Some(at), glyph, cx);
+        let acts = self.acts.of.iter().any(|(of, acts)| *of == at && !acts.is_empty()).then_some(self.acts.lit == Some(at));
+        let row = option_row(("option", at), &item, command, self.chosen == Some(at), glyph, acts, cx);
         if let Some((branch, spot)) = branch {
             return self.branch_row(row, at, branch, spot, cx);
         }
@@ -119,9 +120,9 @@ impl Opened {
         self.with_acts(row, at, cx)
     }
 
-    /// `row` ended by option `at`'s actions, seen while the row is under the pointer or one of them has the focus; Tab
-    /// goes from the row through them, and on out of the list from the last. Hidden, they are clear, not gone: assistive
-    /// tech presses them still.
+    /// `row` with option `at`'s actions over its end, seen while the row is under the pointer or one of them has the
+    /// focus, taking no room meanwhile; Tab goes from the row through them, and on out of the list from the last. Hidden,
+    /// they are clear, not gone: assistive tech presses them still.
     fn with_acts(&self, row: Stateful<Div>, at: usize, cx: &App) -> Stateful<Div> {
         let Some(on_act) = &self.acts.on_act else { return row };
         let Some(acts) = self.acts.of.iter().find(|(of, _)| *of == at).map(|(_, acts)| acts).filter(|acts| !acts.is_empty()) else {
@@ -152,13 +153,23 @@ impl Opened {
                     None => cx.propagate(),
                 }
             });
-        let (ink, lit) = (tokens(cx).color.text_3, self.acts.lit == Some(at));
-        row.children(acts.iter().enumerate().map(|(n, ((glyph, label), handle))| {
+        let t = tokens(cx);
+        let lit = self.acts.lit == Some(at);
+        // Over the check's column, their glyphs where it sits.
+        let over = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(t.u(2.5) - px((ACT - CHECK) / 2.))
+            .flex()
+            .items_center()
+            .gap(t.u(2.5))
+            .opacity(if lit { 1. } else { 0. })
+            .group_hover(OPTION, |style| style.opacity(1.));
+        row.relative().child(over.children(acts.iter().enumerate().map(|(n, ((glyph, label), handle))| {
             let (on_act, focus) = (on_act.clone(), self.focus.clone());
-            icon_button(("act", n), label.clone(), icon(glyph, 13., ink), ACT, cx)
+            icon_button(("act", n), label.clone(), icon(glyph, 13., t.color.text_3), ACT, cx)
                 .track_focus(handle)
-                .opacity(if lit { 1. } else { 0. })
-                .group_hover(OPTION, |style| style.opacity(1.))
                 .on_press(move |_, window, cx| {
                     cx.stop_propagation();
                     // As a pick: the owner closes the list, the trigger keeps the focus.
@@ -170,7 +181,7 @@ impl Opened {
                     window.prevent_default();
                     cx.stop_propagation();
                 })
-        }))
+        })))
     }
 
     /// A branch's row, its words in: hovering it, Right on it or a press opens its list beside it.
@@ -207,7 +218,7 @@ impl Opened {
         let items = branch.items.iter().enumerate().map(|(n, item)| {
             let id = at << SHIFT | n;
             let current = branch.current == Some(n);
-            let row = option_row(("branch", id), item, self.commands, current, None, cx);
+            let row = option_row(("branch", id), item, self.commands, current, None, None, cx);
             match item.on {
                 Some(_) => self.switches(row, MenuEvent::PickIn(at, n)),
                 None => self.picks(row, MenuEvent::PickIn(at, n)),
@@ -258,8 +269,17 @@ impl Opened {
     }
 }
 
-/// A switch keeps the check's space while off. A list option's selection would hide its checkbox state.
-fn option_row(id: impl Into<ElementId>, item: &Item, command: bool, current: bool, glyph: Option<&'static str>, cx: &App) -> Stateful<Div> {
+/// A switch keeps the check's space while off. A list option's selection would hide its checkbox state. `acts`: it has
+/// actions over its end, `Some(true)` while one has the focus: its meta and check fade under them.
+fn option_row(
+    id: impl Into<ElementId>,
+    item: &Item,
+    command: bool,
+    current: bool,
+    glyph: Option<&'static str>,
+    acts: Option<bool>,
+    cx: &App,
+) -> Stateful<Div> {
     let here = current || item.on == Some(true);
     let label = match command {
         true => caption("label", item.label.clone(), Size::Md, cx),
@@ -270,9 +290,18 @@ fn option_row(id: impl Into<ElementId>, item: &Item, command: bool, current: boo
         .when_some(item.on, |row, on| row.aria_toggled(on.into()))
         .when_some(glyph, |row, path| row.child(menu_icon(path, false, cx)))
         .child(label.min_w_0().flex_1())
-        .when_some(item.meta.clone(), |row, meta| row.child(menu_meta(meta, cx)))
-        .when(here, |row| row.child(check(cx)))
+        .when_some(item.meta.clone(), |row, meta| row.child(under(menu_meta(meta, cx), acts)))
+        .when(here, |row| row.child(under(div().flex_none().child(check(cx)), acts)))
         .when(item.on == Some(false), |row| row.child(div().w(px(CHECK)).flex_none()))
+}
+
+/// A trailing part, faded while the row's actions show over it.
+fn under(part: Div, acts: Option<bool>) -> Div {
+    match acts {
+        Some(true) => part.opacity(0.),
+        Some(false) => part.group_hover(OPTION, |style| style.opacity(0.)),
+        None => part,
+    }
 }
 
 fn list_pad(cx: &App) -> Pixels {
