@@ -26,23 +26,48 @@ pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<P
                 y += px(step);
             }
         }
-        Some(Pattern::Grid { step, color }) => paint_grid(window, bounds, step, color),
+        Some(Pattern::Grid { step, color }) => paint_grid(window, bounds, step, color, Corners::default()),
         None => {}
     });
 }
 
 /// A 1 px line every `step` px over `bounds`: GPUI has no repeating backgrounds.
-pub(crate) fn paint_grid(window: &mut Window, bounds: Bounds<Pixels>, step: f32, color: Hsla) {
-    let mut x = bounds.left() + px(step - 1.);
-    while x < bounds.right() {
-        window.paint_quad(fill(Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)), color));
-        x += px(step);
+pub(crate) fn paint_grid(window: &mut Window, bounds: Bounds<Pixels>, step: f32, color: Hsla, corners: Corners<Pixels>) {
+    grid_lines(bounds, step, corners, |line| window.paint_quad(fill(line, color)));
+}
+
+fn grid_lines(bounds: Bounds<Pixels>, step: f32, corners: Corners<Pixels>, mut draw: impl FnMut(Bounds<Pixels>)) {
+    let r = corners.clamp_radii_for_quad_size(bounds.size);
+    let step = px(step.max(1.));
+    for vertical in [true, false] {
+        let (span, start, end) = if vertical {
+            (bounds.size.width, [r.top_left, r.top_right], [r.bottom_left, r.bottom_right])
+        } else {
+            (bounds.size.height, [r.top_left, r.bottom_left], [r.top_right, r.bottom_right])
+        };
+        let mut at = step - px(1.);
+        while at < span {
+            let width = px(1.).min(span - at);
+            let mid = at + width / 2.;
+            let inset = |[a, b]: [Pixels; 2]| arc_inset(a, mid).max(arc_inset(b, span - mid));
+            let (a, b) = (inset(start), inset(end));
+            draw(if vertical {
+                Bounds::new(bounds.origin + point(at, a), size(width, bounds.size.height - a - b))
+            } else {
+                Bounds::new(bounds.origin + point(a, at), size(bounds.size.width - a - b, width))
+            });
+            at += step;
+        }
     }
-    let mut y = bounds.top() + px(step - 1.);
-    while y < bounds.bottom() {
-        window.paint_quad(fill(Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.))), color));
-        y += px(step);
+}
+
+/// Distance to the circular edge at the center of a grid line.
+fn arc_inset(radius: Pixels, distance: Pixels) -> Pixels {
+    if distance >= radius {
+        return px(0.);
     }
+    let (r, d) = (radius.as_f32(), distance.as_f32().max(0.));
+    px(r - (d * (2. * r - d)).sqrt())
 }
 
 pub(super) fn release(id: ElementId, window: &mut Window) {
@@ -190,6 +215,23 @@ mod tests {
 
     use super::*;
     use crate::{testing, tokens};
+
+    #[test]
+    fn only_grid_lines_in_the_corner_stop_short() {
+        let bounds = Bounds::new(point(px(5.), px(7.)), size(px(40.), px(44.)));
+        let corners = Corners { bottom_left: px(10.), bottom_right: px(10.), ..Corners::default() };
+        let mut lines = Vec::new();
+        grid_lines(bounds, 20., corners, |line| lines.push(line));
+        assert_eq!(lines[0].bottom(), bounds.bottom());
+        assert_eq!(lines[1].top(), bounds.top());
+        assert!(lines[1].bottom() < bounds.bottom() && lines[1].bottom() > bounds.bottom() - px(10.));
+        assert_eq!(lines[2].size.width, bounds.size.width);
+        assert!(lines[3].left() > bounds.left() && lines[3].right() < bounds.right());
+        lines.clear();
+        grid_lines(bounds, 20.375, Corners::default(), |line| lines.push(line));
+        assert_eq!(lines[1].right(), bounds.right());
+        assert_eq!(lines[1].bottom(), bounds.bottom());
+    }
 
     #[derive(Clone, Default)]
     struct GroundView {

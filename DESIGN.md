@@ -55,7 +55,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 
 | Knob | Values | Status |
 | --- | --- | --- |
-| `accent` | `"#RRGGBB"`, OKLCH `l`, `c`, `h`, or `auto`: from the stage's media; later an app's art | done |
+| `accent` | `"#RRGGBB"`, OKLCH `l`, `c`, `h`, or `auto`: from the stage's file or the host's current artwork | done |
 | `mode` | `dark`, `light`, `system` | done, no `system` |
 | `contrast` | how strongly text, strokes and washes stand off the page: 1 the web's, 0.9 `hud`'s, more for readability | done |
 | `ground` | the page's lightness within its mode (OLED black to dim); every layer is a step off it | done |
@@ -67,7 +67,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 | `lens` | px glass bends at its edge | done |
 | `pop_veil`, `pop_frost` | the same for what opens over the page: menus, popovers, dialogs | done |
 | `pop_lift` | `lift` of what opens over the page: 1 the web's step, 0.4 `hud`'s | new |
-| `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`; `animated` for blobs that drift | done, no `animated` |
+| `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`, `artwork`; `animated` for blobs that drift | done, no `animated` |
 | `media`, `blur`, `dim`, `fps` | an image or video stage's file, px of blur (an image's), the page's color over it, frames a second at most (a video's); one file for both stages, kept across the others, dropped by `set_stage` between `image` and `video` | done |
 | `density` | `compact`, `comfortable`, `spacious`: paddings and gaps | done |
 | `scale` | the whole UI's zoom, controls included | new |
@@ -128,7 +128,9 @@ sends commands back, nothing else.
 
 1. Primitives: functions that return a styled `Div` (a surface's face, a text role, a row's look). Visual only; the
    caller chains anything. Rows edge to edge in a panel are `rows()`: it draws the hairlines between them and rounds
-   the outer rows to the panel's inside, since GPUI clips by rectangles only; a row draws no border of its own;
+   the outer rows to the panel's inside, since GPUI clips by rectangles only. Flush children use `panel_inner_radius`
+   or `pop_inner_radius` on the corners they share with the face. `rounded_grid` trims just the lines that meet
+   those corners. A row draws no border of its own;
    `flush()` drops the panel for a host that frames the rows already (a dock, a pop). `Rows::uniform` reserves the
    full height of an equal-height run inside a scrolling page. It builds the visible rows, one neighbor each way and
    both ends for keyboard entry. `Rows::measured` lays out wrapping rows at the page width, correcting estimated heights
@@ -300,8 +302,12 @@ The browser shares the ground painter and its in-memory textures. File media is 
   an app may hold its window back until then, as the bare ground shows meanwhile.
 - `image`: scaled to cover the window at a texel of a quarter of the blur, blurred once into one texture under a
   dim of the page color, never a live backdrop; transparency shows black.
+- `artwork`: a native host replaces the selection with `Stage::set_artwork`. Only an active stage calls the loader.
+  The same picture pipeline uses independent `art_blur` and `art_dim` under a left and bottom fade. The file path
+  belongs to `image` or `video` alone. The old picture and its accent stay until the new selection shows or fails.
+  A missing selection shows the base. `Stage::retry_artwork` retries a failed load when the host reopens that selection.
 - `accent: auto`: a 64 px thumbnail (a video's first frame), OKLCH hues binned and weighted by chroma, the peak with
-  its neighbors. The stage emits it with its file's path; the theme takes it only while that file is on the stage,
+  its neighbors. The stage emits it with its source; the theme takes it only while that source is on the stage,
   and keeps it for the session only.
 - `video`: the kit opens the file, paces and places the frames and dims them. Its decoders are the `video`
   feature's, each on a thread of its own, three frames ahead, looping: AVFoundation's reader into full-range 4:2:0

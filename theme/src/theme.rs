@@ -170,8 +170,7 @@ pub enum Pattern<C = Rgba> {
 /// An image or video on the stage, under `dim`, the page's color.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media<C = Rgba> {
-    pub path: Arc<str>,
-    pub video: bool,
+    pub source: crate::MediaSource,
     /// px, an image's only.
     pub blur: f32,
     /// A video's frames a second, at most.
@@ -197,8 +196,7 @@ impl<C: Copy> StageLook<C> {
             }),
             blobs: self.blobs.iter().map(|blob| Blob { at: blob.at, radii: blob.radii, color: f(blob.color) }).collect(),
             media: self.media.as_ref().map(|media| Media {
-                path: media.path.clone(),
-                video: media.video,
+                source: media.source.clone(),
                 blur: media.blur,
                 fps: media.fps,
                 dim: f(media.dim),

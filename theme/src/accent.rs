@@ -45,10 +45,18 @@ fn first() -> Oklch {
     Oklch::from_hex(ACCENTS[0])
 }
 
-/// What a stage's media suggested for `auto`, named by its file: it counts only while that file is on the stage.
+/// The host supplies artwork at runtime, never through a theme's file path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MediaSource {
+    Image(Arc<str>),
+    Video(Arc<str>),
+    Artwork,
+}
+
+/// A suggestion for `auto` counts only on its own stage.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picked {
-    pub media: Arc<str>,
+    pub media: MediaSource,
     pub accent: Option<Oklch>,
 }
 

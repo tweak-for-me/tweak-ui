@@ -20,14 +20,17 @@ impl Picture {
     }
 }
 
-/// `path` scaled to cover `area` at a texel of a quarter of `blur`, then blurred: the blur hides the coarse texels.
-/// Device px both. With the accent its pixels suggest when `pick`.
-pub(super) fn make(path: &Path, blur: f32, area: (f32, f32), pick: bool) -> Result<(Picture, Option<Option<Oklch>>), String> {
+pub(super) fn open(path: &Path) -> Result<DynamicImage, String> {
     let reader = ImageReader::open(path).and_then(|reader| reader.with_guessed_format()).map_err(|e| e.to_string())?;
     let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
     let orientation = decoder.orientation().map_err(|e| e.to_string())?;
     let mut source = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
     source.apply_orientation(orientation);
+    Ok(source)
+}
+
+/// A texel of a quarter of the blur: the blur hides the coarse texels.
+pub(super) fn make(source: DynamicImage, blur: f32, area: (f32, f32), pick: bool) -> (Picture, Option<Oklch>) {
     // Transparent pixels are black under the dim, whatever color they hide.
     let source = match source.color().has_alpha() {
         true => {
@@ -51,7 +54,8 @@ pub(super) fn make(path: &Path, blur: f32, area: (f32, f32), pick: bool) -> Resu
         let [r, g, b] = small.get_pixel(x, y).0;
         image::Rgba([b, g, r, 255])
     });
-    let accent = pick.then(|| accent_of(&imageops::thumbnail(&source, 64, 64).pixels().map(|pixel| pixel.0).collect::<Vec<_>>()));
+    let accent =
+        if pick { accent_of(&imageops::thumbnail(&source, 64, 64).pixels().map(|pixel| pixel.0).collect::<Vec<_>>()) } else { None };
     let size = bgra.dimensions();
-    Ok((Picture { image: Arc::new(RenderImage::new([Frame::new(bgra)])), size, made_for: area }, accent))
+    (Picture { image: Arc::new(RenderImage::new([Frame::new(bgra)])), size, made_for: area }, accent)
 }

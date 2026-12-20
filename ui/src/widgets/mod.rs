@@ -69,7 +69,8 @@ pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{
-    Edge, MeasuredRows, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, pop, pop_toward, rows, rule, well,
+    Edge, MeasuredRows, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, panel_inner_radius, pop,
+    pop_inner_radius, pop_toward, rounded_grid, rows, rule, well,
 };
 pub use text::{cover, dot, eyebrow, figure, hint, markdown, name, readout, ring, styled, text, tile, title};
 pub use tip::{Pinned, Tip, TipLayer, Tipped, WithTip, pinned, tip, tipped};

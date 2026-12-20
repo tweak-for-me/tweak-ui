@@ -5,7 +5,7 @@ pub use measured::MeasuredRows;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
-    AnyElement, App, Bounds, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, canvas, deferred, div, prelude::*, px,
+    AnyElement, App, Bounds, Corners, Deferred, Div, Hsla, IntoElement, Nose, Pixels, Styled, Window, canvas, deferred, div, prelude::*, px,
 };
 
 use crate::{
@@ -25,6 +25,7 @@ pub enum Edge {
 }
 
 const PANEL: Radius = Radius::Xl;
+const POP: Radius = Radius::Lg;
 /// A face's border.
 pub(super) const EDGE: Pixels = px(1.);
 const DIVIDER: Pixels = px(1.);
@@ -33,6 +34,19 @@ const DIVIDER: Pixels = px(1.);
 pub fn panel(cx: &App) -> Div {
     let t = tokens(cx);
     face(&t.material.panel).rounded(t.radius(PANEL))
+}
+
+/// Flush children paint their own corners inside the face's border.
+fn inner_radius(outer: Radius, cx: &App) -> Pixels {
+    (tokens(cx).radius(outer) - EDGE).max(px(0.))
+}
+
+pub fn panel_inner_radius(cx: &App) -> Pixels {
+    inner_radius(PANEL, cx)
+}
+
+pub fn pop_inner_radius(cx: &App) -> Pixels {
+    inner_radius(POP, cx)
 }
 
 /// A `panel` of rows edge to edge: a hairline between each two (CSS `divide-y`), none after the last; the first and
@@ -112,7 +126,7 @@ impl RenderOnce for Rows {
         // GPUI clamps a corner to half a box's shorter side: past it a row's wash shows by a px or two at the corners.
         let (inside, base) = match self.flush {
             true => (px(0.), div()),
-            false => ((t.radius(PANEL) - EDGE).max(px(0.)), panel(cx)),
+            false => (panel_inner_radius(cx), panel(cx)),
         };
         let (last, hairline) = (self.rows.len().saturating_sub(1), t.color.stroke_1);
         let (root, style) = bare(self.root);
@@ -141,7 +155,7 @@ pub fn guides(levels: usize, cx: &App) -> impl Iterator<Item = Div> + use<> {
 /// A float over the page: menus, popovers, dialogs.
 pub fn pop(cx: &App) -> Div {
     let t = tokens(cx);
-    face(&t.material.pop).rounded(t.radius(Radius::Lg))
+    face(&t.material.pop).rounded(t.radius(POP))
 }
 
 const RULE_INSET: f32 = 1.;
@@ -169,7 +183,7 @@ pub fn pop_toward(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
         return pop_bare(cx);
     }
     let height = t.u(2.5);
-    let (tip, blend) = if t.radius(Radius::Lg) > px(0.) { (t.u(1.5), t.u(1.25)) } else { (px(0.), px(0.)) };
+    let (tip, blend) = if t.radius(POP) > px(0.) { (t.u(1.5), t.u(1.25)) } else { (px(0.), px(0.)) };
     (pop(cx).nose(Nose::toward(target, t.u(7.), height, tip, blend)), height)
 }
 
@@ -222,7 +236,12 @@ pub fn brackets(cx: &App) -> Vec<Div> {
 
 /// Faint lines every `step` px over its box, which must be `relative`: the stage's grid for a panel's empty ground.
 pub fn grid(step: f32, color: Hsla) -> impl IntoElement {
-    canvas(|_, _, _| (), move |bounds, _, window, _| paint_grid(window, bounds, step, color)).absolute().size_full()
+    rounded_grid(step, color, Corners::default())
+}
+
+/// Like `grid`, with the lines ending at the host's inner corners.
+pub fn rounded_grid(step: f32, color: Hsla, corners: Corners<Pixels>) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, _| paint_grid(window, bounds, step, color, corners)).absolute().inset_0()
 }
 
 fn face(face: &Face) -> Div {

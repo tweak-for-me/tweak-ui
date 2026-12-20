@@ -12,7 +12,7 @@ use gpui_kit::{
     AppContext, Bounds, Context, Corners, Hsla, IntoElement, Pixels, Render, RenderImage, Styled, Subscription, Task, Window, canvas, fill,
     px, size,
 };
-use tweak_theme::accent_of;
+use tweak_theme::{MediaSource, accent_of};
 
 use super::{
     GROUND, ground,
@@ -24,14 +24,14 @@ use crate::{Current, Media, Picked, tokens};
 /// A blur dragged on its slider or a window being resized settles before the file is read again.
 const SETTLE: Duration = Duration::from_millis(120);
 
-/// Emits `Picked` for every new file: its palette, or none if it cannot be shown.
+/// Emits `Picked` when media opens or fails, and clears the palette when artwork leaves.
 pub struct Stage {
     /// The media the theme names, shown or being opened.
     media: Option<Media<Hsla>>,
     cap: Cap,
     drawn: Drawn,
-    /// The file `drawn` shows, and whether as a video.
-    source: Option<Source>,
+    source: Option<MediaSource>,
+    artwork: Option<Artwork>,
     /// A new file is being opened: until its `Picked`, the stage shows the ground or the file before.
     opening: bool,
     _load: Option<Task<()>>,
@@ -39,7 +39,8 @@ pub struct Stage {
     _watch: [Subscription; 3],
 }
 
-type Source = (Arc<str>, bool);
+/// Asked only while the artwork stage is active. Return a fresh decode off-thread on resize or blur changes.
+pub type Artwork = std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = Option<image::DynamicImage>>>>>;
 
 enum Drawn {
     Nothing,
@@ -59,6 +60,7 @@ impl Stage {
             cap: Cap::new(15),
             drawn: Drawn::Nothing,
             source: None,
+            artwork: None,
             opening: false,
             _load: None,
             _pace: None,
@@ -73,59 +75,93 @@ impl Stage {
         self.opening
     }
 
-    /// Follows the theme: a new file is opened, a new blur made again, a new dim only drawn.
-    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = tokens(cx).stage.media.clone();
-        let prev_fps = self.media.as_ref().map(|media| media.fps);
-        let next_fps = wanted.as_ref().map(|media| media.fps);
-        if let Some(media) = &wanted {
-            self.cap.set(media.fps);
+    /// Replace the host selection. An inactive stage retains just the loader, not the image. The old picture and its
+    /// accent stay until the new one shows or fails: clearing first flashes the base and the default accent.
+    pub fn set_artwork(&mut self, artwork: Option<Artwork>, window: &mut Window, cx: &mut Context<Self>) {
+        self.artwork = artwork;
+        if let Some(media) = self.media.clone().filter(|m| m.source == MediaSource::Artwork) {
+            self.opening = true;
+            self.load(media, window, cx);
         }
-        let made_of = |media: &Option<Media<Hsla>>| media.as_ref().map(|media| (source(media), if media.video { 0. } else { media.blur }));
-        let remake = made_of(&wanted) != made_of(&self.media);
-        self.media = wanted;
-        if !remake {
-            if prev_fps != next_fps && matches!(self.drawn, Drawn::Video(_)) {
+    }
+
+    /// Reopening a selection can retry a failed load without disturbing a visible picture or a pending request.
+    pub fn retry_artwork(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.opening
+            && self.source.is_none()
+            && self.artwork.is_some()
+            && let Some(media) = self.media.clone().filter(|m| m.source == MediaSource::Artwork)
+        {
+            self.load(media, window, cx);
+        }
+    }
+
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = self.media.take();
+        self.media = tokens(cx).stage.media.clone();
+        let Some(media) = self.media.clone() else {
+            if previous.is_some() {
+                self._load = None;
+                self.opening = false;
+                self.show(Drawn::Nothing, None, window, cx);
+            }
+            return;
+        };
+        self.cap.set(media.fps);
+        let video = matches!(media.source, MediaSource::Video(_));
+        if let Some(before) = previous.filter(|m| m.source == media.source && (video || m.blur == media.blur)) {
+            if video && before.fps != media.fps {
                 self._pace = None;
                 self.pace(window, cx);
             }
             return;
         }
-        match self.media.clone() {
-            Some(media) => self.load(media, window, cx),
-            None => {
-                self._load = None;
-                self.opening = false;
-                self.show(Drawn::Nothing, None, window, cx);
-            }
+        // File changes can keep the old frame. A selection must never show another source's picture.
+        if let Some(shown) = &self.source
+            && *shown != media.source
+            && (*shown == MediaSource::Artwork || media.source == MediaSource::Artwork)
+        {
+            self.show(Drawn::Nothing, None, window, cx);
         }
+        self.load(media, window, cx);
     }
 
-    /// A new file is read at once and keeps the old one shown until it is; a remake of the one shown waits for the
-    /// input to settle.
     fn load(&mut self, media: Media<Hsla>, window: &mut Window, cx: &mut Context<Self>) {
-        let source = source(&media);
-        let fresh = self.source.as_ref() != Some(&source);
+        // A reload during an opening (a resize, a blur) still owes its `Picked`.
+        let fresh = self.opening || self.source.as_ref() != Some(&media.source);
         self.opening = fresh;
-        let (scale, area) = (window.scale_factor(), area(window));
-        // Read here: the window's GPU, which a decoder needs, is the UI thread's.
-        let device = video::device(window);
+        let blur = media.blur * window.scale_factor();
+        let area = area(window);
         let cap = self.cap.clone();
+        let device = video::device(window);
+        let artwork = if media.source == MediaSource::Artwork { self.artwork.clone() } else { None };
         self._load = Some(cx.spawn_in(window, async move |stage, cx| {
             if !fresh {
                 cx.background_executor().timer(SETTLE).await;
             }
-            let path = media.path.clone();
-            let (drawn, accent) = if media.video {
-                match cx.background_spawn(async move { video::open(Path::new(&*path), device, cap) }).await {
-                    Ok((playing, thumbnail)) => (Drawn::Video(playing), Some(accent_of(&thumbnail))),
+            let prepare = move |image| {
+                let (picture, accent) = picture::make(image, blur, area, fresh);
+                (Drawn::Picture(picture), accent)
+            };
+            let (drawn, accent) = match media.source.clone() {
+                MediaSource::Video(path) => match cx.background_spawn(async move { video::open(Path::new(&*path), device, cap) }).await {
+                    Ok((playing, thumbnail)) => (Drawn::Video(playing), accent_of(&thumbnail)),
                     Err(error) => (Drawn::Nothing, err(error)),
+                },
+                MediaSource::Image(path) => {
+                    cx.background_spawn(async move {
+                        picture::open(Path::new(&*path)).map(prepare).unwrap_or_else(|error| (Drawn::Nothing, err(error)))
+                    })
+                    .await
                 }
-            } else {
-                let blur = media.blur * scale;
-                match cx.background_spawn(async move { picture::make(Path::new(&*path), blur, area, fresh) }).await {
-                    Ok((picture, accent)) => (Drawn::Picture(picture), accent),
-                    Err(error) => (Drawn::Nothing, err(error)),
+                MediaSource::Artwork => {
+                    if let Some(load) = artwork
+                        && let Some(image) = load().await
+                    {
+                        cx.background_spawn(async move { prepare(image) }).await
+                    } else {
+                        (Drawn::Nothing, None)
+                    }
                 }
             };
             stage
@@ -133,21 +169,24 @@ impl Stage {
                     let shown = !matches!(drawn, Drawn::Nothing);
                     // A remake that failed keeps what it was to replace.
                     if fresh || shown {
-                        stage.show(drawn, shown.then_some(source), window, cx);
+                        stage.show(drawn, shown.then(|| media.source.clone()), window, cx);
                     }
                     if fresh {
                         stage.opening = false;
-                        cx.emit(Picked { media: media.path, accent: accent.flatten() });
+                        cx.emit(Picked { media: media.source, accent });
                     }
                 })
                 .ok();
         }));
     }
 
-    fn show(&mut self, drawn: Drawn, source: Option<Source>, window: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, drawn: Drawn, source: Option<MediaSource>, window: &mut Window, cx: &mut Context<Self>) {
         // An image left in the atlas stays there until the window closes.
         if let Drawn::Picture(old) = mem::replace(&mut self.drawn, drawn) {
             let _ = window.drop_image(old.image);
+        }
+        if self.source == Some(MediaSource::Artwork) && source.is_none() {
+            cx.emit(Picked { media: MediaSource::Artwork, accent: None });
         }
         self.source = source;
         self._pace = None;
@@ -190,16 +229,12 @@ impl Stage {
     /// Makes the picture again for a window grown past it; a video being opened instead is left to open.
     fn refit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let (Drawn::Picture(picture), Some(media)) = (&self.drawn, &self.media)
-            && !media.video
+            && self.source.as_ref() == Some(&media.source)
             && !picture.serves(area(window))
         {
             self.load(media.clone(), window, cx);
         }
     }
-}
-
-fn source(media: &Media<Hsla>) -> Source {
-    (media.path.clone(), media.video)
 }
 
 /// The window's size in device px.
@@ -245,6 +280,11 @@ impl Render for Stage {
                 if let Some(dim) = dim.filter(|dim| dim.a > 0.) {
                     window.paint_quad(fill(bounds, dim));
                 }
+                if look.media.as_ref().is_some_and(|m| m.source == MediaSource::Artwork) {
+                    let stop = |a, at| gpui_kit::linear_color_stop(Hsla { a, ..look.base }, at);
+                    window.paint_quad(fill(bounds, gpui_kit::linear_gradient(90., stop(0.72, 0.16), stop(0., 0.8))));
+                    window.paint_quad(fill(bounds, gpui_kit::linear_gradient(180., stop(0., 0.24), stop(0.62, 0.78))));
+                }
             },
         )
         .size_full()
@@ -270,6 +310,82 @@ mod tests {
     use gpui_kit::point;
 
     use super::*;
+
+    #[test]
+    fn selections_change_auto_but_not_the_saved_look_or_a_fixed_accent() {
+        use crate::{look, testing};
+        use image::{DynamicImage, Rgb, RgbImage};
+        use tweak_theme::{Accent, Oklch, Stage as Choice};
+
+        let mut cx = testing::app();
+        cx.update(|cx| look::open(cx, Some(r#"{"version":1,"stage":"artwork","accent":"auto"}"#), None, |_, _| {}));
+        let window = cx.add_window(Stage::new);
+        let select = |cx: &mut gpui_kit::TestAppContext, color: Option<[u8; 3]>| {
+            let art = color.map(|rgb| -> Artwork {
+                std::rc::Rc::new(move || Box::pin(async move { Some(DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb(rgb)))) }))
+            });
+            window.update(cx, |stage, window, cx| stage.set_artwork(art, window, cx)).unwrap();
+        };
+        let pick = |cx: &mut gpui_kit::TestAppContext, color| {
+            select(cx, color);
+            cx.run_until_parked();
+            cx.update(|cx| look::accent(cx))
+        };
+        let before = cx.update(|cx| look::json(cx));
+        let red = pick(&mut cx, Some([240, 20, 20]));
+        let pending: Artwork = std::rc::Rc::new(|| Box::pin(std::future::pending()));
+        window.update(&mut cx, |stage, window, cx| stage.set_artwork(Some(pending), window, cx)).unwrap();
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| look::accent(cx)), red);
+        window.update(&mut cx, |stage, _, _| assert!(matches!(stage.drawn, Drawn::Picture(_)))).unwrap();
+        let blue = pick(&mut cx, Some([20, 20, 240]));
+        assert_ne!(red, blue);
+        assert_eq!(pick(&mut cx, None), Accent::AUTO.color(None));
+        assert_eq!(cx.update(|cx| look::json(cx)), before);
+        let fixed = Oklch::from_hex(0x33cc88);
+        cx.update(|cx| look::tweak(cx, |k| k.accent = Accent::Set(fixed)));
+        assert_eq!(pick(&mut cx, Some([240, 20, 20])), fixed);
+        cx.update(|cx| look::tweak(cx, |k| k.accent = Accent::AUTO));
+        assert_eq!(cx.update(|cx| look::accent(cx)), red);
+        cx.update(|cx| {
+            look::tweak(cx, |k| {
+                k.media = Some("missing.png".into());
+                k.set_stage(Choice::Image);
+            })
+        });
+        window.update(&mut cx, |stage, _, _| assert!(matches!(stage.drawn, Drawn::Nothing))).unwrap();
+        select(&mut cx, Some([20, 20, 240]));
+        cx.update(|cx| look::tweak(cx, |k| k.set_stage(Choice::Artwork)));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| look::accent(cx)), blue);
+        cx.update(|cx| look::tweak(cx, |k| k.set_stage(Choice::Plain)));
+        assert_eq!(pick(&mut cx, Some([20, 20, 240])), Accent::AUTO.color(None));
+    }
+
+    #[test]
+    fn only_a_failed_selection_reloads_on_retry() {
+        use crate::{look, testing};
+        use std::{cell::Cell, rc::Rc};
+
+        let mut cx = testing::app();
+        cx.update(|cx| look::open(cx, Some(r#"{"version":1,"stage":"artwork"}"#), None, |_, _| {}));
+        let window = cx.add_window(Stage::new);
+        let attempts = Rc::new(Cell::new(0));
+        let count = attempts.clone();
+        let art: Artwork = Rc::new(move || {
+            let n = count.get() + 1;
+            count.set(n);
+            Box::pin(async move { (n > 1).then(|| image::DynamicImage::new_rgb8(16, 16)) })
+        });
+        window.update(&mut cx, |stage, window, cx| stage.set_artwork(Some(art), window, cx)).unwrap();
+        cx.run_until_parked();
+        assert_eq!(attempts.get(), 1);
+        for _ in 0..2 {
+            window.update(&mut cx, |stage, window, cx| stage.retry_artwork(window, cx)).unwrap();
+            cx.run_until_parked();
+            assert_eq!(attempts.get(), 2);
+        }
+    }
 
     #[test]
     fn a_picture_covers_its_box_centred() {

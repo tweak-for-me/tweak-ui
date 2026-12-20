@@ -10,7 +10,7 @@ mod web;
 
 pub(crate) use ground::paint_grid;
 #[cfg(not(target_family = "wasm"))]
-pub use native::Stage;
+pub use native::{Artwork, Stage};
 #[cfg(target_family = "wasm")]
 pub use web::Stage;
 

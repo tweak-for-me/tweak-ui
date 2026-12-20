@@ -1,7 +1,10 @@
 use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
 use tweak_ui::{
     Text, tokens,
-    widgets::{Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, pop, rows, text, well},
+    widgets::{
+        Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, pop, rounded_grid, rows,
+        text, well,
+    },
 };
 
 use super::{page, row, section, view};
@@ -30,7 +33,14 @@ impl Render for Surfaces {
                         .child(sample(panel(cx), "panel", 180., 90., cx))
                         .child(sample(pop(cx), "pop", 180., 90., cx))
                         .child(sample(frame(cx), "frame", 180., 90., cx))
-                        .child(sample(well(cx), "well", 180., 90., cx)),
+                        .child(sample(well(cx), "well", 180., 90., cx))
+                        .child(sample(
+                            panel(cx).relative().child(rounded_grid(20., t.color.stroke_1, panel_inner_radius(cx).into())),
+                            "rounded grid",
+                            180.,
+                            90.,
+                            cx,
+                        )),
                 ),
             )
             .child(

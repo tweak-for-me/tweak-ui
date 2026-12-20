@@ -128,18 +128,19 @@ impl Gallery {
         ]
     }
 
-    /// Six options: a segmented row would not fit the dock.
     fn stage_menu(&self, current: Stage, cx: &Context<Self>) -> Dropdown {
-        let at = Stage::ALL.iter().position(|&stage| stage == current).unwrap_or(0);
+        // The gallery has no selection artwork, but a pasted theme can name it.
+        let stages: Vec<_> = Stage::ALL.iter().copied().filter(|&s| s != Stage::Artwork || s == current).collect();
+        let at = stages.iter().position(|&stage| stage == current).unwrap_or(0);
         let this = cx.weak_entity();
         Dropdown::new(
             |label| select("stage-menu", label, cx),
             "Stage",
-            Stage::ALL.iter().map(|stage| stage.label()),
+            stages.iter().map(|stage| stage.label()).collect::<Vec<_>>(),
             at,
             move |event, _, cx| {
                 if let MenuEvent::Pick(at) = event {
-                    tweak(cx, |knobs| knobs.set_stage(Stage::ALL[at]));
+                    tweak(cx, |knobs| knobs.set_stage(stages[at]));
                 }
                 this.update(cx, |gallery, cx| {
                     gallery.stage_menu = matches!(event, MenuEvent::Open(true));

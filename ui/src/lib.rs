@@ -22,6 +22,8 @@ use gpui_kit::{
 };
 
 pub use part::{Part, part};
+#[cfg(not(target_family = "wasm"))]
+pub use stage::Artwork;
 pub use stage::Stage;
 pub use tokens::{Face, Tokens, hsla};
 pub use tweak_theme::{Blob, Media, Motion, Pattern, Picked, Radius, Role, StageLook, Text};

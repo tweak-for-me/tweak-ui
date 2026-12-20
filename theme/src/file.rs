@@ -144,7 +144,7 @@ pub fn edit(current: &mut Knobs, next: &Knobs) -> Patch {
     }
     check!(
         accent, mode, contrast, ground, lift, tint, surface, veil, frost, lens, pop_veil, pop_frost, pop_lift, density, radius, text, font,
-        mono, fallbacks, style, caps, stage, media, blur, dim, fps, nose, motion,
+        mono, fallbacks, style, caps, stage, media, blur, dim, art_blur, art_dim, fps, nose, motion,
     );
     delta
 }

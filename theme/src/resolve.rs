@@ -178,7 +178,7 @@ fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, c
     let blob = |at, radii, strength: f32| Blob { at, radii, color: accent.alpha(strength).into() };
     let dots = Pattern::Dots { step: 22., color: wash(text_1, 0.08, contrast) };
     let (pattern, blobs) = match knobs.stage {
-        Stage::Plain | Stage::Image | Stage::Video => (None, vec![]),
+        Stage::Plain | Stage::Image | Stage::Video | Stage::Artwork => (None, vec![]),
         Stage::Clean => (Some(dots), vec![blob((0.5, 0.), (0.8, 0.6), 0.1)]),
         Stage::Noisy => (
             Some(dots),
@@ -186,12 +186,11 @@ fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, c
         ),
         Stage::Grid => (Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }), vec![]),
     };
-    let media = knobs.stage_media().map(|path| Media {
-        path: path.clone(),
-        video: knobs.stage == Stage::Video,
-        blur: knobs.blur.clamp(BLUR.0, BLUR.1),
+    let media = knobs.stage_media().map(|source| Media {
+        source,
+        blur: knobs.stage_blur().clamp(BLUR.0, BLUR.1),
         fps: knobs.fps.clamp(FPS.0, FPS.1).round() as u32,
-        dim: base.alpha(knobs.dim.clamp(0., 1.)).into(),
+        dim: base.alpha(knobs.stage_dim().clamp(0., 1.)).into(),
     });
     StageLook { base: base.into(), pattern, blobs, media }
 }
@@ -359,10 +358,28 @@ mod tests {
         let media = Some("/art/wall.jpg".into());
         let stage = of(Knobs { stage: Stage::Image, media: media.clone(), dim: 0.4, ..Knobs::default() }).stage;
         let shown = stage.media.unwrap();
-        assert_eq!((&*shown.path, shown.video, shown.dim.a), ("/art/wall.jpg", false, 0.4));
+        assert_eq!((shown.source, shown.dim.a), (crate::MediaSource::Image("/art/wall.jpg".into()), 0.4));
         assert!(stage.pattern.is_none() && stage.blobs.is_empty());
         assert!(of(Knobs { stage: Stage::Clean, media, ..Knobs::default() }).stage.media.is_none());
         assert!(of(Knobs { stage: Stage::Image, ..Knobs::default() }).stage.media.is_none());
+    }
+
+    #[test]
+    fn host_artwork_ignores_the_saved_file_and_its_palette() {
+        use crate::MediaSource;
+
+        let mut k = Knobs { accent: Accent::AUTO, stage: Stage::Image, media: Some("/wall.jpg".into()), ..Knobs::default() };
+        let file = of(k.clone()).stage.media.unwrap();
+        k.set_stage(Stage::Artwork);
+        let art = of(k.clone()).stage.media.unwrap();
+        assert_eq!((art.source, art.blur, art.dim.a), (MediaSource::Artwork, 0., 0.36));
+        let red = Oklch::from_hex(0xdd3344);
+        let picked = Picked { media: MediaSource::Artwork, accent: Some(red) };
+        assert_eq!(k.accent_color(Some(&picked)), red);
+        assert_eq!(k.accent_color(Some(&Picked { media: file.source.clone(), accent: Some(red) })), k.accent_color(None));
+        k.set_stage(Stage::Image);
+        assert_eq!(of(k.clone()).stage.media.unwrap(), file);
+        assert_eq!(k.accent_color(Some(&picked)), k.accent_color(None));
     }
 
     #[test]
@@ -370,7 +387,7 @@ mod tests {
         let red = Oklch::new(0.7, 0.2, 25.);
         let knobs = Knobs { accent: Accent::AUTO, stage: Stage::Image, media: Some("/a.jpg".into()), ..Knobs::default() };
         let accent = |media: &str| {
-            let picked = Picked { media: media.into(), accent: Some(red) };
+            let picked = Picked { media: crate::MediaSource::Image(media.into()), accent: Some(red) };
             resolve(&knobs, &Overrides::default(), Some(&picked)).palette.accent.base
         };
         assert_eq!(accent("/a.jpg"), red.into());

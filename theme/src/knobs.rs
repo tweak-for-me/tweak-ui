@@ -54,6 +54,9 @@ pub struct Knobs {
     pub blur: f32,
     /// How much of the page's color covers the media, 0 to 1.
     pub dim: f32,
+    /// Host artwork starts sharp without changing a custom image's treatment.
+    pub art_blur: f32,
+    pub art_dim: f32,
     /// The frames a video stage draws a second, at most; one over it is decoded, not drawn.
     pub fps: f32,
     /// A pop points at its target with a nose; off, none does.
@@ -89,6 +92,8 @@ impl Default for Knobs {
             media: None,
             blur: 24.,
             dim: 0.5,
+            art_blur: 0.,
+            art_dim: 0.36,
             fps: 30.,
             nose: true,
             motion: Motion::Full,
@@ -150,12 +155,24 @@ choices!(Density { Compact => "Compact", Comfortable => "Comfy", Spacious => "Sp
 choices!(Style { Soft => "Soft", Hud => "HUD" });
 choices!(Caps { All => "All", Captions => "Captions" });
 choices!(Motion { None => "None", Reduced => "Reduced", Full => "Full" });
-choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video" });
+choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video", Artwork => "Artwork" });
 
 impl Knobs {
-    /// The media on the stage: an `image` or `video` stage's file.
-    pub fn stage_media(&self) -> Option<&Arc<str>> {
-        self.media.as_ref().filter(|_| matches!(self.stage, Stage::Image | Stage::Video))
+    pub fn stage_media(&self) -> Option<crate::MediaSource> {
+        match self.stage {
+            Stage::Image => self.media.clone().map(crate::MediaSource::Image),
+            Stage::Video => self.media.clone().map(crate::MediaSource::Video),
+            Stage::Artwork => Some(crate::MediaSource::Artwork),
+            _ => None,
+        }
+    }
+
+    pub fn stage_blur(&self) -> f32 {
+        if self.stage == Stage::Artwork { self.art_blur } else { self.blur }
+    }
+
+    pub fn stage_dim(&self) -> f32 {
+        if self.stage == Stage::Artwork { self.art_dim } else { self.dim }
     }
 
     /// Moves to `stage`. A picture is no clip: from `image` to `video` or back drops the file, any other stage keeps it.
@@ -168,7 +185,7 @@ impl Knobs {
 
     /// The accent drawn: `auto` takes what the media on the stage suggested.
     pub fn accent_color(&self, picked: Option<&Picked>) -> Oklch {
-        self.accent.color(picked.filter(|picked| self.stage_media() == Some(&picked.media)).and_then(|picked| picked.accent))
+        self.accent.color(picked.filter(|picked| self.stage_media().as_ref() == Some(&picked.media)).and_then(|picked| picked.accent))
     }
 }
 

@@ -10,7 +10,7 @@ mod resolve;
 mod style;
 mod theme;
 
-pub use accent::{ACCENTS, Accent, Auto, Picked, accent_of};
+pub use accent::{ACCENTS, Accent, Auto, MediaSource, Picked, accent_of};
 pub use color::{Oklch, Rgba};
 pub use css::{css, sheet};
 pub use file::{PRESETS, Patch, VERSION, base, changes, defaults, edit, extending, parse, read, stored};
