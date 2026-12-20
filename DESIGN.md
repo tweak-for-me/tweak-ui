@@ -152,6 +152,15 @@ sends commands back, nothing else.
    It shares viewport layout with `Rows::uniform`, keeping the current tab stop and focused neighbors by key.
    `Dropdown::windowed` shares the labels across draws. Long flat menus have a fixed width and make only mounted
    rows, including their `details` (metadata and actions). A new snapshot resets the filtered list.
+   `Dropdown::windowed_multi(id, name, MultiSelection, width, on_event, cx)` is a multiselect on that list. `MultiSelection::new(options,
+   selected, empty)` is a cheap `Clone` over the shared options (`empty` is the localized placeholder and value for no picks,
+   never an option): a bit per option, so a row's check is an indexed `contains`, and the accessible value (the picked
+   labels in option order) and the face's chips are made at `toggle`, never at a draw. The face is a `select` of up to two
+   clipped chips and `+N`, plain text with no button inside. The owner toggles on `Pick(index)` and closes on
+   `Open(false)` only. `set_selected` resets picks on the same snapshot, preserving scroll. `same_options` checks snapshot identity.
+   The button describes its picks; its flat `Menu` has no branches or separate `.checked` overrides. Rows are
+   `MenuItemCheckBox`es for short and long lists alike, none `selected`, and a pick keeps the focus on
+   its row (the branch switch's mechanism), so Space, Enter and the arrows toggle again and again; it opens on the first pick.
    A `Dropdown`'s list lines up with its trigger's start or end (`.align`), or opens at a
    right press's point as a context menu does (`.at`, a page's own menu again over its empty space), opens scrolled to
    its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the

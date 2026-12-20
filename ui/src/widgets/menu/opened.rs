@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::{
-    dropdown::{Held, MenuEvent, close_branch, open_branch},
+    dropdown::{Held, MenuEvent, MultiSelection, close_branch, open_branch},
     list::{CHECK, ListBox, check, menu_icon, menu_item, menu_meta},
 };
 use crate::widgets::{
@@ -73,6 +73,8 @@ pub(super) struct Opened {
     pub(super) chosen: Option<usize>,
     /// Commands that turn something on or off, each with whether it is on (`Dropdown::checked`).
     pub(super) checked: Vec<(usize, bool)>,
+    /// A multiselect's picks (`Dropdown::windowed_multi`): every option is a checkbox, none is the current one.
+    pub(super) multi: Option<MultiSelection>,
     /// Some option is a branch.
     pub(super) branched: bool,
     /// Where a pick or a closed branch puts the focus: the trigger's, or the field's.
@@ -90,6 +92,11 @@ pub(super) struct Opened {
 }
 
 impl Opened {
+    /// Where the list opens: the current option, or a multiselect's first pick.
+    pub(super) fn start(&self) -> Option<usize> {
+        self.chosen.or_else(|| self.multi.as_ref().and_then(MultiSelection::first))
+    }
+
     /// Option `at`: a pick, or with `branch` (and where its row was drawn) a row that opens its list beside it.
     pub(super) fn row(
         &self,
@@ -100,7 +107,10 @@ impl Opened {
         cx: &App,
     ) -> Stateful<Div> {
         let command = self.commands || at >= self.footer;
-        let toggled = self.checked.iter().rev().find(|(of, _)| *of == at).map(|&(_, on)| on);
+        let toggled = match &self.multi {
+            Some(picks) => Some(picks.contains(at)),
+            None => self.checked.iter().rev().find(|(of, _)| *of == at).map(|&(_, on)| on),
+        };
         let glyph = self.icons.iter().find(|(of, _)| *of == at).map(|&(_, path)| path);
         let item = Item { label: option, on: toggled, meta };
         let acts = self.acts.of.iter().any(|(of, acts)| *of == at && !acts.is_empty()).then_some(self.acts.lit == Some(at));
@@ -110,7 +120,12 @@ impl Opened {
         }
         // Another row under the pointer takes the open branch away.
         let held = self.held.clone();
-        let row = self.picks(row, MenuEvent::Pick(at)).when(self.branched, |row| {
+        // A multiselect's row is a switch: it keeps the focus and the list for the next pick.
+        let row = match self.multi {
+            Some(_) => self.switches(row, MenuEvent::Pick(at)),
+            None => self.picks(row, MenuEvent::Pick(at)),
+        };
+        let row = row.when(self.branched, |row| {
             row.on_hover(move |hovered, window, cx| {
                 if *hovered {
                     close_branch(&held, window, cx);

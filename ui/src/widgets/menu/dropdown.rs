@@ -1,5 +1,7 @@
+mod multi;
 mod options;
 
+pub use multi::MultiSelection;
 use options::{Details, Options};
 use std::{
     mem,
@@ -27,7 +29,7 @@ use rustc_hash::FxHashMap;
 #[derive(Clone, Copy, Debug)]
 pub enum MenuEvent {
     Open(bool),
-    /// The owner sets the option and closes the menu.
+    /// The owner sets the option and closes the menu; a multiselect's (`windowed_multi`) toggles it and keeps the menu open.
     Pick(usize),
     /// An item of a branch (`Dropdown::branch`): the branch's option, then the item. The owner closes the menu.
     PickIn(usize, usize),
@@ -64,6 +66,7 @@ pub struct Dropdown {
     icons: Vec<(usize, &'static str)>,
     metas: Vec<(usize, SharedString)>,
     checked: Vec<(usize, bool)>,
+    multi: Option<MultiSelection>,
     commands: bool,
     footer: usize,
     acts: Vec<(usize, Vec<Act>)>,
@@ -113,6 +116,7 @@ impl Dropdown {
             icons: Vec::new(),
             metas: Vec::new(),
             checked: Vec::new(),
+            multi: None,
             commands: false,
             footer: usize::MAX,
             acts: Vec::new(),
@@ -316,9 +320,15 @@ impl RenderOnce for Dropdown {
 impl Dropdown {
     fn face(self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let Self { root, name, options, current, open, disabled, width, align, at, anchor, editable, on_event, .. } = self;
-        let Self { list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, within, details, .. } = self;
-        let value = options.labels().get(current).filter(|_| current < footer).cloned().unwrap_or_default();
-        let mut trigger = ring(root, false, cx).aria_value(value);
+        let Self {
+            list: list_style, branches, heads, icons, metas, checked, commands, footer, acts, on_act, within, details, multi, ..
+        } = self;
+        let branches = if multi.is_some() { Vec::new() } else { branches };
+        let root = match &multi {
+            Some(picks) => root.role(Aria::Button).aria_description(picks.value().clone()),
+            None => root.aria_value(options.labels().get(current).filter(|_| current < footer).cloned().unwrap_or_default()),
+        };
+        let mut trigger = ring(root, false, cx);
         if disabled {
             // A tab stop or a press's focus the caller gave the trigger would still reach it.
             return trigger.tab_stop(false).unavailable().on_any_mouse_down(|_, window, _| window.prevent_default());
@@ -357,7 +367,8 @@ impl Dropdown {
             (held.trigger.clone(), was, enter, held.scroll.clone(), switched)
         });
         let toggle = on_event.clone();
-        let trigger = trigger.relative().aria_expanded(open);
+        let trigger =
+            trigger.relative().aria_expanded(open).when(multi.is_some(), |trigger| multi::actions(trigger, open, on_event.clone()));
         // Its tab stop is its handle's, or the field's.
         let (trigger, focus) = match editable.clone() {
             Some(field) => (trigger, field),
@@ -367,7 +378,9 @@ impl Dropdown {
             }
         };
         // A switch kept the focus; with the list gone, it goes back, as after any pick.
-        if switched.is_some_and(|row| row.is_focused(window)) {
+        if switched.is_some_and(|row| row.is_focused(window))
+            || (multi.is_some() && was_open && !open && focus.contains_focused(window, cx))
+        {
             let focus = focus.clone();
             window.defer(cx, move |window, cx| focus.focus(window, cx));
         }
@@ -411,6 +424,7 @@ impl Dropdown {
             icons,
             chosen,
             checked,
+            multi,
             branched: !branches.is_empty(),
             focus: focus.clone(),
             held: held.clone(),

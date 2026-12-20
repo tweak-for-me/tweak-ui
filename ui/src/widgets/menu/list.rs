@@ -69,7 +69,7 @@ impl ListBox {
             let keys = batch.iter().map(|(_, key)| key.clone());
             let handles = std::rc::Rc::new(roving::stops(id, keys, stop, window, cx));
             move |slot: usize, at, window: &mut Window, cx: &mut App| {
-                windowed_row(make(at, window, cx), handles.clone(), slot, Some(at) == current)
+                windowed_row(make(at, window, cx), handles.clone(), slot, Some(Some(at) == current))
             }
         });
         list.child(rows)
@@ -161,11 +161,13 @@ pub(super) fn windowed_row(
     row: Stateful<Div>,
     handles: std::rc::Rc<Vec<gpui_kit::FocusHandle>>,
     slot: usize,
-    selected: bool,
+    selected: Option<bool>,
 ) -> Stateful<Div> {
-    row.track_focus(&handles[slot]).aria_selected(selected).on_key_down(move |event, window, cx| {
-        move_focus(&handles, &event.keystroke.key, window, cx);
-    })
+    row.track_focus(&handles[slot]).when_some(selected, |row, selected| row.aria_selected(selected)).on_key_down(
+        move |event, window, cx| {
+            move_focus(&handles, &event.keystroke.key, window, cx);
+        },
+    )
 }
 
 fn move_focus(handles: &[gpui_kit::FocusHandle], key: &str, window: &mut Window, cx: &mut App) {

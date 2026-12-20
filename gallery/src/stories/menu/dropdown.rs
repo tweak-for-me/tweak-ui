@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Text, tokens,
-    widgets::{Dropdown, MenuEvent, Press, frame, hint, icon, icon_button, input, select},
+    widgets::{Dropdown, MenuEvent, MultiSelection, Press, frame, hint, icon, icon_button, input, select},
 };
 
 use crate::{
@@ -26,6 +26,7 @@ const RECENT: [(&str, &str); 3] = [("notes_v1.4.txt", "2 KB"), ("Draft (2).md", 
 /// Two groups of files, then the footer's commands.
 const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "Add file...", "All files"];
 const FILE_ACTIONS: [&str; 2] = ["Show", "Remove"];
+const LABELS: [&str; 6] = ["Design", "Research", "Backend", "Frontend", "Docs", "Release"];
 
 struct Selects {
     /// Each select's current option, and whether its list is open.
@@ -39,18 +40,25 @@ struct Selects {
     files: (usize, bool, Option<(usize, usize)>),
     /// The last pick of the select with a branch: the option, then the item of its branch.
     branch_picked: Option<(usize, Option<usize>)>,
+    /// The multiselects: a short one and one over the 2000 options, each with its picks and whether it is open.
+    labels: [(MultiSelection, bool); 2],
 }
 
 pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
+    let choices: std::rc::Rc<[gpui_kit::SharedString]> = (1..=2000).map(|i| format!("Option {i}").into()).collect();
     view(cx, |cx| Selects {
         state: [(0, false); SELECTS],
-        choices: (1..=2000).map(|i| format!("Option {i}").into()).collect(),
+        choices: choices.clone(),
         folder: cx.new(|cx| InputState::new(window, cx).default_value(FOLDERS[0])),
         folder_open: false,
         branch_open: false,
         grouped_open: false,
         files: (0, false, None),
         branch_picked: None,
+        labels: [
+            (MultiSelection::new(LABELS.map(Into::into).into(), [0, 2, 3], "No labels"), false),
+            (MultiSelection::new(choices, [1, 1500], "No options"), false),
+        ],
     })
 }
 
@@ -70,6 +78,18 @@ impl Selects {
                 .open(open);
         }
         Dropdown::new(face, "Surface", OPTIONS, current, on_event).open(open)
+    }
+
+    /// Picks that stay: a press, Enter or Space toggles a row and keeps the list, the focus and the scroll.
+    fn multiple(&self, which: usize, cx: &mut Context<Self>) -> Dropdown {
+        let on_event = setter(cx, move |this: &mut Self, event| match event {
+            MenuEvent::Pick(at) => this.labels[which].0.toggle(at),
+            MenuEvent::Open(open) => this.labels[which].1 = open,
+            MenuEvent::PickIn(..) => {}
+        });
+        let (picks, open) = self.labels[which].clone();
+        let name = if which == 0 { "Labels" } else { "Options" };
+        Dropdown::windowed_multi(("multi", which), name, picks, px(280.), on_event, cx).open(open)
     }
 
     /// An option that opens a list of its own beside it.
@@ -183,6 +203,14 @@ impl Render for Selects {
                 cx,
             )))
             .child(section("SELECT", cx).child(self.select(0, 240., cx)))
+            .child(
+                section("MULTISELECT", cx)
+                    .child(row(cx).child(self.multiple(0, cx)).child(self.multiple(1, cx)))
+                    .child(hint(
+                        "`Dropdown::windowed_multi`: checkbox rows keep the list open; the face shows two chips and +N. The second has 2000 options.",
+                        cx,
+                    )),
+            )
             .child(
                 section("DISABLED", cx)
                     .child(locked)

@@ -134,13 +134,17 @@ impl Content {
             return self.windowed(list, menu, &scroll, cx);
         }
         self.prepare(0..len, &mut menu, window, cx);
-        let mut list = ListBox::new(list, menu.name.clone(), menu.chosen);
+        let start = menu.start();
+        let mut list = ListBox::new(list, menu.name.clone(), start);
+        if menu.multi.is_some() {
+            list = list.menu();
+        }
         let mut children = 0;
         for (at, option) in self.options.labels().iter().enumerate() {
             let decorations = self.before(at, menu.footer, cx);
             children += decorations.len();
             list = list.children(decorations);
-            if Some(at) == menu.chosen && self.first {
+            if Some(at) == start && self.first {
                 scroll.scroll_to_top_of_item(children);
             }
             children += 1;
@@ -152,10 +156,12 @@ impl Content {
     }
 
     fn windowed(mut self, list: Stateful<Div>, mut menu: Opened, scroll: &ScrollHandle, cx: &App) -> Div {
-        let list = list.role(Role::ListBox).aria_label(menu.name.clone());
+        // A multiselect's rows are checkboxes of a menu: none of them is the one selected.
+        let multi = menu.multi.is_some();
+        let list = list.role(if multi { Role::Menu } else { Role::ListBox }).aria_label(menu.name.clone());
         let len = self.options.labels().len();
-        let (chosen, footer) = (menu.chosen, menu.footer);
-        let rest = chosen.unwrap_or(0);
+        let footer = menu.footer;
+        let (chosen, rest) = (menu.chosen, menu.start().unwrap_or(0));
         let rule_height = crate::widgets::surface::rule_height(cx);
         let heads: Vec<_> = self.heads.iter().map(|head| head.at).collect();
         let offset = move |at| {
@@ -186,7 +192,7 @@ impl Content {
                 move |slot: usize, at: usize, _: &mut Window, cx: &mut App| {
                     let option = self.options.labels()[at].clone();
                     let row = menu.row(at, option, None, self.meta(at), cx);
-                    let row = windowed_row(row, handles.clone(), slot, chosen == Some(at));
+                    let row = windowed_row(row, handles.clone(), slot, (!multi).then_some(chosen == Some(at)));
                     div()
                         .flex()
                         .flex_col()
