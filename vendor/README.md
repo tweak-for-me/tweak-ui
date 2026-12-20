@@ -36,7 +36,7 @@ Windows of another program:
 - `Window::mirror_frames`: each drawn frame copied into a shared texture.
 - `Window::mirror_cursor`, `Window::hold_active`.
 - `Window::paint_surface` draws NV12 on D3D11, `Window::d3d11_device` (multithread protection on only once handed out).
-- `keystroke_in`: a key typed into another thread's window, in its layout.
+- `keystroke_in`: a key typed into another thread's window, in its layout. Shortcut tests compare US bindings with local key events.
 
 Accessibility:
 - `InteractiveElement::aria_disabled`, `no_hover`.

@@ -334,7 +334,10 @@ const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
 
 #[cfg(test)]
 mod tests {
-    use crate::WindowsKeyboardMapper;
+    use super::{
+        MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_4, WindowsKeyboardMapper, current_layout,
+        get_keystroke_key,
+    };
     use gpui::{Keystroke, Modifiers, PlatformKeyboardMapper};
 
     #[test]
@@ -352,38 +355,31 @@ mod tests {
         assert_eq!(mapped.key(), "a");
         assert_eq!(*mapped.modifiers(), Modifiers::control());
 
-        // Shifted case, ctrl-$
-        let keystroke = Keystroke {
+        // Fork: US bindings must match the local key event. Shift+4 isn't always '$'.
+        let layout = current_layout();
+        let scan = unsafe { MapVirtualKeyW(VK_4.0 as u32, MAPVK_VK_TO_VSC) };
+        let key = get_keystroke_key(VK_4, scan, &mut Modifiers::control(), layout).unwrap();
+        let shifted =
+            get_keystroke_key(VK_4, scan, &mut Modifiers::control_shift(), layout).unwrap();
+        let expected = Keystroke {
             modifiers: Modifiers::control(),
-            key: "$".to_string(),
+            key: shifted,
             key_char: None,
         };
-        let mapped = mapper.map_key_equivalent(keystroke.clone(), true);
-        assert_eq!(*mapped.inner(), keystroke);
-        assert_eq!(mapped.key(), "4");
-        assert_eq!(*mapped.modifiers(), Modifiers::control_shift());
-
-        // Shifted case, but shift is true
-        let keystroke = Keystroke {
-            modifiers: Modifiers::control_shift(),
-            key: "$".to_string(),
-            key_char: None,
-        };
-        let mapped = mapper.map_key_equivalent(keystroke, true);
-        assert_eq!(mapped.inner().modifiers, Modifiers::control());
-        assert_eq!(mapped.key(), "4");
-        assert_eq!(*mapped.modifiers(), Modifiers::control_shift());
-
-        // Windows style
-        let keystroke = Keystroke {
-            modifiers: Modifiers::control_shift(),
-            key: "4".to_string(),
-            key_char: None,
-        };
-        let mapped = mapper.map_key_equivalent(keystroke, true);
-        assert_eq!(mapped.inner().modifiers, Modifiers::control());
-        assert_eq!(mapped.inner().key, "$");
-        assert_eq!(mapped.key(), "4");
-        assert_eq!(*mapped.modifiers(), Modifiers::control_shift());
+        for (binding, modifiers) in [
+            ("$", Modifiers::control()),
+            ("$", Modifiers::control_shift()),
+            ("4", Modifiers::control_shift()),
+        ] {
+            let keystroke = Keystroke {
+                modifiers,
+                key: binding.into(),
+                key_char: None,
+            };
+            let mapped = mapper.map_key_equivalent(keystroke, true);
+            assert_eq!(*mapped.inner(), expected);
+            assert_eq!(mapped.key(), key);
+            assert_eq!(*mapped.modifiers(), Modifiers::control_shift());
+        }
     }
 }
