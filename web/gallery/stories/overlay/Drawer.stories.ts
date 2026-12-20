@@ -28,6 +28,25 @@ export const Playground: Story = {
     }),
 }
 
+export const Edges: Story = {
+    render: () => ({
+        components: { TwDrawer, TwButton },
+        setup: () => ({ height: ref(160) }),
+        template: `
+            <div class="flex gap-u-2">
+                <TwDrawer title="Folders" side="left" modal="trap-focus">
+                    <template #trigger><TwButton label="Folders" /></template>
+                    <p class="type-body">Drafts</p>
+                </TwDrawer>
+                <TwDrawer title="Details" :modal="false" :snap-points="[160, 0.5, 1]" v-model:snap-point="height">
+                    <template #trigger><TwButton label="Details" /></template>
+                    <TwButton label="Expand" @click="height = 1" />
+                </TwDrawer>
+            </div>
+        `,
+    }),
+}
+
 /** A confirm at the thumb: its answers share the sheet's width. */
 export const Confirm: Story = {
     render: () => ({

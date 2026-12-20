@@ -28,10 +28,11 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 - `label` is a caption one sees, `title` a block's heading, `description` the line under either; a slot replaces the
   prop of its name. `icon` is a glyph (`TwIcon` alone takes `name`); `#leading` replaces the leading visual, `#actions`
   holds the buttons.
+- `TwButton` fills a pressed glyph by default. `:solid="false"` keeps the leading glyph outlined when its inner strokes matter.
 - A name for assistive tech only is the `aria-label` attribute, which reaches the element that takes the focus.
 - A part the kit draws is named by `<part>Label` (`closeLabel`, `offLabel`) or the app's `setWords`; an opt-in one takes
   `boolean | string` (`reveal`, `clear`, as `error`). With no word it is left out, but a toast's close.
-- `persistent`: what must be answered; no close is drawn on it.
+- `persistent`: what must be answered; no close is drawn on it. Reka tracks swipes and resolves snaps; the kit animates the offsets (`DESIGN.md`, TwDrawer). Reka's registered lengths do not inherit into pseudo-elements.
 
 ## Rules
 
@@ -64,6 +65,7 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
   The caller writes `w-48!`.
 - A density step off the scale (`--spacing-u-*` in `tokens.css`) draws nothing; a test lists every one the kit names.
 - Reka's portals draw only once mounted: no server render reaches a dialog, so `attrs.test.ts` mounts in jsdom.
+- Interrupting a modal drawer's exit can retain its layer through Reka's pointer guard. A host with an inert background can use `modal="trap-focus"`.
 - The icon plugin takes every literal `icon-[set--glyph]`, comments included.
 - The engine's exports carry `tw_`: a bare `free` replaces libc's in the native build clippy runs.
 - Reka sets `--reka-*` at runtime: the contract test exempts them.

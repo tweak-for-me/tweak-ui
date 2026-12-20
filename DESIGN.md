@@ -675,6 +675,12 @@ component, not all at once.
   under either; a slot replaces the prop of its name, `icon` is a glyph (`TwIcon` alone takes `name`), `#leading`
   replaces the leading visual and `#actions` holds the buttons. A way to be drawn is `variant` on a button and `look`
   elsewhere, as in the GPUI kit. `persistent` is what must be answered: no swipe, scrim, Escape or close takes it away.
+- **TwButton** fills a pressed toggle's glyphs. `solid` always fills the leading glyph; `:solid="false"` keeps its outline even when pressed.
+- **TwDrawer** defaults to a modal bottom sheet. `side` also accepts `left` and `right`. With `modal=false` the
+  background keeps focus and accepts input without dismissing the sheet. `modal="trap-focus"` keeps the scrim
+  and focus trap when the host already makes its background inert. Swipe and Escape still close it unless
+  `persistent`. Bottom `snapPoints` are positive heights in pixels or viewport fractions up to 1, controlled
+  with `v-model:snapPoint`. Close with `open`, not a zero-height snap.
 - **Attributes** reach what a caller means: `class` and `style` the visible root (a field's frame, a switch's row, a
   dialog's card, never a renderless reka root); the rest reka's root where there is one, so its options and events
   (`name`, `@value-commit`, `@open-auto-focus`) stay open, else the control; a name for assistive tech only is the

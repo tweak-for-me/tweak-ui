@@ -59,7 +59,11 @@ export const States: Story = {
 export const IconsAndToggles: Story = {
     render: () => ({
         components: { TwButton, TwEyebrow },
-        setup: () => ({ starred: ref(true), pinned: ref(false) }),
+        setup: () => ({
+            starred: ref(true),
+            pinned: ref(false),
+            grid: ref(true),
+        }),
         template: `
             <div class="flex max-w-md flex-col gap-u-3">
                 <TwEyebrow>Glyphs and toggles</TwEyebrow>
@@ -67,6 +71,7 @@ export const IconsAndToggles: Story = {
                     <TwButton variant="outline" size="sm" icon="icon-[lucide--plus]" label="Folder" />
                     <TwButton variant="outline" square aria-label="Star" icon="icon-[lucide--star]" :pressed="starred" @click="starred = !starred" />
                     <TwButton variant="ghost" square aria-label="Pin" icon="icon-[lucide--pin]" :pressed="pinned" @click="pinned = !pinned" />
+                    <TwButton variant="ghost" square aria-label="Grid" icon="icon-[lucide--grid-3x3]" :pressed="grid" :solid="false" @click="grid = !grid" />
                 </div>
             </div>
         `,

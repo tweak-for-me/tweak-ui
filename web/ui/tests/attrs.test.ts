@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vitest'
 import { type App, type Component, createApp, h } from 'vue'
 import {
     setWords,
+    TwButton,
     TwDrawer,
     TwEmpty,
     TwInput,
@@ -43,6 +44,54 @@ afterEach(() => {
     for (const app of apps.splice(0)) app.unmount()
     document.body.replaceChildren()
     setWords({})
+})
+
+test('a pressed button can keep only its leading glyph outlined', async () => {
+    const props = {
+        icon: 'icon-[lucide--grid-3x3]',
+        iconEnd: 'icon-[lucide--chevron-down]',
+        pressed: true,
+    }
+    const toggle = await mount(TwButton, props)
+    expect(toggle.querySelector('[data-tw-outline]')).toBeNull()
+    const outlined = await mount(TwButton, { ...props, solid: false })
+    expect(outlined.getAttribute('aria-pressed')).toBe('true')
+    expect(outlined.querySelectorAll('[data-tw-outline]')).toHaveLength(1)
+    expect(outlined.firstElementChild?.hasAttribute('data-tw-outline')).toBe(
+        true,
+    )
+})
+
+test('the focus-only sheet still accepts taps above the scroll lock', async () => {
+    await mount(TwDrawer, {
+        title: 'Folders',
+        open: true,
+        side: 'left',
+        modal: 'trap-focus',
+    })
+    expect(document.querySelector('.bg-scrim')).not.toBeNull()
+    expect(document.querySelector('.tw-drawer')?.classList).toContain(
+        'pointer-events-auto',
+    )
+})
+
+test('a nonmodal drawer keeps outside focus and follows its edge', async () => {
+    const outside = document.body.appendChild(document.createElement('button'))
+    outside.focus()
+    await mount(TwDrawer, {
+        title: 'Details',
+        open: true,
+        side: 'right',
+        modal: false,
+        class: 'details',
+    })
+    expect(
+        document
+            .querySelector('.details')
+            ?.getAttribute('data-swipe-direction'),
+    ).toBe('right')
+    expect(document.querySelector('.bg-scrim')).toBeNull()
+    expect(document.activeElement).toBe(outside)
 })
 
 test("a field's class and style dress its frame; the rest is the native input's", async () => {

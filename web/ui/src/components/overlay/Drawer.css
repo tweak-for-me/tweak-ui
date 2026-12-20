@@ -1,9 +1,33 @@
-/* The sheet follows the finger down only: pulled up it would show a cut edge. Enter and exit slide by `translate`, so
-   they compose with the swipe's `transform`. */
 @layer components {
     .tw-drawer {
-        transform: translateY(max(0px, var(--drawer-swipe-movement-y, 0px)));
+        --tw-sheet-exit: 0 calc(100% * var(--travel));
+        --tw-sheet-space: var(--drawer-snap-point-offset, 0px);
+        transform: translateY(
+            max(
+                0px,
+                var(--tw-sheet-space) +
+                var(--drawer-swipe-movement-y, 0px)
+            )
+        );
         transition: transform var(--dur-slide) var(--ease-slide);
+    }
+
+    /* Keep the scroll end and actions inside the visible part without changing Reka's measured height. */
+    .tw-drawer[data-snap]::after {
+        content: "";
+        flex: 0 0 var(--tw-sheet-space);
+    }
+
+    .tw-drawer[data-swipe-direction="left"] {
+        left: 0;
+        --tw-sheet-exit: calc(-100% * var(--travel)) 0;
+        transform: translateX(min(0px, var(--drawer-swipe-movement-x, 0px)));
+    }
+
+    .tw-drawer[data-swipe-direction="right"] {
+        right: 0;
+        --tw-sheet-exit: calc(100% * var(--travel)) 0;
+        transform: translateX(max(0px, var(--drawer-swipe-movement-x, 0px)));
     }
 
     .tw-drawer[data-swiping] {
@@ -20,13 +44,13 @@
 
     @keyframes tw-sheet-in {
         from {
-            translate: 0 100%;
+            translate: var(--tw-sheet-exit);
         }
     }
 
     @keyframes tw-sheet-out {
         to {
-            translate: 0 100%;
+            translate: var(--tw-sheet-exit);
         }
     }
 }

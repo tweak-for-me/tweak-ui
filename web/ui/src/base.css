@@ -157,11 +157,11 @@
         vertical-align: baseline;
     }
 
-    /* A filled glyph (a play, a stop; a pressed toggle's): a set's paths carry their own `fill="none"`. */
+    /* A set's paths can carry their own `fill="none"`. */
     .tw-icon[data-solid],
     .tw-icon[data-solid] *,
-    .tw-button[aria-pressed="true"] .tw-icon,
-    .tw-button[aria-pressed="true"] .tw-icon * {
+    .tw-button[aria-pressed="true"] .tw-icon:where(:not([data-tw-outline])),
+    .tw-button[aria-pressed="true"] .tw-icon:where(:not([data-tw-outline])) * {
         fill: currentColor;
     }
 

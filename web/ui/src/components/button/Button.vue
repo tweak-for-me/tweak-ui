@@ -19,7 +19,7 @@ const props = withDefaults(
         /** A glyph before the caption, and one after it (a chevron). */
         icon?: string
         iconEnd?: string
-        /** The leading glyph filled (a play, a stop). */
+        /** Fill the leading glyph. Omit to follow the toggle, or pass false to keep its outline. */
         solid?: boolean
         /** The caption's role, when the button is a heading too (a title that opens a list). */
         text?: ButtonText
@@ -43,6 +43,7 @@ const props = withDefaults(
         size: 'md',
         // Absent, a plain button: Vue would cast a missing boolean to `aria-pressed="false"`, a toggle.
         pressed: undefined,
+        solid: undefined,
         type: 'button',
         as: 'button',
     },
@@ -128,7 +129,7 @@ const shape = computed(() => {
         :aria-pressed="pressed ?? attrs['aria-pressed']"
         @click.capture="preventInactive">
         <TwSpinner v-if="loading" size="sm" />
-        <TwIcon v-else-if="icon" :name="icon" :solid class="shrink-0" />
+        <TwIcon v-else-if="icon" :name="icon" :solid :data-tw-outline="solid === false || undefined" class="shrink-0" />
         <span v-if="truncate" class="truncate">
             <slot>{{ label }}</slot>
         </span>

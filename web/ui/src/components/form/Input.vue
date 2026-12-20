@@ -89,6 +89,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
             :placeholder
             :disabled
             :autocomplete
+            :class="clearName && '[&::-webkit-search-cancel-button]:hidden'"
             class="type-field w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-3"
             @keydown.enter="onEnter" />
         <span v-if="$slots.trailing" class="flex shrink-0 items-center text-fg-3">
