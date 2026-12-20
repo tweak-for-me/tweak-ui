@@ -74,7 +74,7 @@ impl D3D11Session {
 
     /// Rebuilds one window's resources using the recovered session's devices.
     pub fn recover_renderer(&self, renderer: &mut D3D11Renderer) -> Result<()> {
-        renderer.handle_device_lost(&self.devices)
+        renderer.handle_device_lost(&self.devices, &self.invalidate_devices)
     }
 
     /// True for snapshots of the same session, including after device replacement.

@@ -103,6 +103,8 @@ pub(crate) struct WindowsPlatformState {
     graphics: RefCell<Option<GraphicsSession>>,
     /// Fork: the `VSyncProvider` thread, asleep while every window is hidden.
     vsync_thread: RefCell<Option<std::thread::Thread>>,
+    /// Fork: windowed, with the graphics session dropped until `restore_graphics`.
+    released: Cell<bool>,
     low_power_mode_enabled: Cell<bool>,
 }
 
@@ -135,6 +137,7 @@ impl WindowsPlatformState {
             draw_coordinator: Rc::new(DrawCoordinator::new()),
             graphics: RefCell::new(None),
             vsync_thread: RefCell::new(None),
+            released: Cell::new(false),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
         }
@@ -402,7 +405,7 @@ impl WindowsPlatform {
     }
 
     fn is_windowed(&self) -> bool {
-        self.inner.state.graphics.borrow().is_some()
+        self.inner.state.graphics.borrow().is_some() || self.inner.state.released.get()
     }
 
     /// Connects in the initial windowing mode, before the app finishes launching.
@@ -461,6 +464,7 @@ impl WindowsPlatform {
     fn detach_gpu(&self) {
         self.stop_vsync();
         self.inner.state.graphics.borrow_mut().take();
+        self.inner.state.released.set(false);
     }
 
     /// Not joined: the thread can be sending this thread a message. It exits after its next
@@ -697,6 +701,54 @@ impl Platform for WindowsPlatform {
         })
     }
 
+    // Fork: the session goes as in `detach_gpu`; each renderer drops what holds the device.
+    #[cfg(feature = "d3d11")]
+    fn release_graphics(&self) -> Result<()> {
+        let state = &self.inner.state;
+        if state.released.get() {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            state.graphics.borrow().is_some(),
+            "headless: no graphics to release"
+        );
+        anyhow::ensure!(!state.draw_coordinator.is_drawing(), "a window is drawing");
+        let windows: SmallVec<[HWND; 4]> = (self.raw_window_handles.read().iter())
+            .map(TrackedWindow::as_raw)
+            .collect();
+        anyhow::ensure!(
+            (windows.iter()).all(|&hwnd| window_presentation(hwnd) == WindowPresentation::Hidden),
+            "a window is shown"
+        );
+        self.stop_vsync();
+        state.graphics.take();
+        for window in windows.into_iter().filter_map(window_from_hwnd) {
+            window.state.renderer.borrow_mut().release();
+        }
+        state.released.set(true);
+        Ok(())
+    }
+
+    // Fork: each window rebuilds as after a lost device, so its next frame is drawn in full.
+    #[cfg(feature = "d3d11")]
+    fn restore_graphics(&self) -> Result<()> {
+        if !self.inner.state.released.get() {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            !self.inner.state.draw_coordinator.is_drawing(),
+            "a window is drawing"
+        );
+        self.attach_gpu()?;
+        self.inner.state.released.set(false);
+        let graphics = (self.inner.state.graphics.borrow().clone()).context("graphics missing")?;
+        self.inner.broadcast_recovery_message(
+            WM_GPUI_GPU_DEVICE_LOST,
+            LPARAM(std::ptr::from_ref(&graphics) as isize),
+        );
+        Ok(())
+    }
+
     fn graphical_environment(&self) -> Option<GraphicalEnvironment> {
         self.is_windowed().then(GraphicalEnvironment::detect)
     }
@@ -815,6 +867,8 @@ impl Platform for WindowsPlatform {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
+        // Fork: a window opened while graphics are released brings them back.
+        self.restore_graphics()?;
         let window = WindowsWindow::new(handle, options, self.generate_creation_info()?)?;
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
@@ -1387,6 +1441,10 @@ impl WindowsPlatformInner {
         if let Some(thread) = &*self.state.vsync_thread.borrow() {
             thread.unpark();
         }
+    }
+
+    pub(crate) fn graphics_released(&self) -> bool {
+        self.state.released.get()
     }
 
     #[inline]

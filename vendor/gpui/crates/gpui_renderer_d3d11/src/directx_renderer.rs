@@ -86,9 +86,11 @@ pub struct D3D11Renderer {
     atlas: Arc<DirectXAtlas>,
     devices: Option<DirectXRendererDevices>,
     resources: Option<DirectXResources>,
-    globals: DirectXGlobalElements,
-    pipelines: DirectXRenderPipelines,
+    globals: Live<DirectXGlobalElements>,
+    pipelines: Live<DirectXRenderPipelines>,
     direct_composition: Option<DirectComposition>,
+    /// Fork: kept apart from `direct_composition`, which is gone while released.
+    disable_direct_composition: bool,
     font_rendering_params: FontRenderingParams,
     invalidate_devices: Arc<AtomicBool>,
 
@@ -106,6 +108,23 @@ pub struct D3D11Renderer {
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
+}
+
+/// Fork: an object of the device, gone while graphics are released; never read then, as `draw` skips.
+struct Live<T>(Option<T>);
+
+impl<T> std::ops::Deref for Live<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("read while graphics are released")
+    }
+}
+
+impl<T> std::ops::DerefMut for Live<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.as_mut().expect("read while graphics are released")
+    }
 }
 
 /// Direct3D objects
@@ -323,9 +342,10 @@ impl D3D11Renderer {
             atlas,
             devices: Some(devices),
             resources: Some(resources),
-            globals,
-            pipelines,
+            globals: Live(Some(globals)),
+            pipelines: Live(Some(pipelines)),
             direct_composition,
+            disable_direct_composition,
             font_rendering_params,
             invalidate_devices,
             width: 1,
@@ -466,15 +486,42 @@ impl D3D11Renderer {
         result.ok().context("Presenting swap chain failed")
     }
 
-    pub(crate) fn handle_device_lost(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
+    /// Fork: `invalidate_devices` is the session's, a new one after graphics were released.
+    pub(crate) fn handle_device_lost(
+        &mut self,
+        directx_devices: &DirectXDevices,
+        invalidate_devices: &Arc<AtomicBool>,
+    ) -> Result<()> {
+        self.invalidate_devices = invalidate_devices.clone();
         try_to_recover_from_device_lost(|| {
             self.handle_device_lost_impl(directx_devices)
                 .context("D3D11Renderer handling device lost")
         })
     }
 
+    /// Fork: drops every object of the device, the atlas's textures too, so the device can go.
+    /// `handle_device_lost` with new devices draws again.
+    pub fn release(&mut self) {
+        if let Some(devices) = &self.devices {
+            unsafe {
+                devices.device_context.OMSetRenderTargets(None, None);
+                devices.device_context.ClearState();
+                devices.device_context.Flush();
+            }
+        }
+        self.direct_composition = None;
+        self.resources = None;
+        self.globals.0 = None;
+        self.pipelines.0 = None;
+        self.mirror = None;
+        self.mirrored = None;
+        self.devices = None;
+        self.atlas.release();
+        self.skip_draws = true;
+    }
+
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
-        let disable_direct_composition = self.direct_composition.is_none();
+        let disable_direct_composition = self.disable_direct_composition;
 
         unsafe {
             #[cfg(debug_assertions)]
@@ -534,8 +581,8 @@ impl D3D11Renderer {
         }
         self.devices = Some(devices);
         self.resources = Some(resources);
-        self.globals = globals;
-        self.pipelines = pipelines;
+        self.globals = Live(Some(globals));
+        self.pipelines = Live(Some(pipelines));
         self.direct_composition = direct_composition;
         // Fork: the old device's texture is gone; the next frame makes one with a new handle.
         self.mirror = None;
@@ -550,7 +597,8 @@ impl D3D11Renderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
-        if self.skip_draws {
+        // Fork: or graphics are released (no devices) until restored.
+        if self.skip_draws || self.devices.is_none() {
             // skip drawing this frame, we just recovered from a device lost event
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(());
@@ -799,8 +847,11 @@ impl D3D11Renderer {
         self.width = width;
         self.height = height;
 
+        // Fork: released, the size waits for the next devices.
+        let Some(devices) = self.devices.as_ref() else {
+            return Ok(());
+        };
         // Clear the render target before resizing
-        let devices = self.devices.as_ref().context("devices missing")?;
         unsafe { devices.device_context.OMSetRenderTargets(None, None) };
         let resources = self.resources.as_mut().context("resources missing")?;
         resources.render_target.take();

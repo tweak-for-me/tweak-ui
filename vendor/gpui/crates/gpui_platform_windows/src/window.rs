@@ -281,6 +281,13 @@ impl WindowsWindowInner {
         }
     }
 
+    /// Fork: see `App::release_graphics`.
+    pub(crate) fn graphics_released(&self) -> bool {
+        self.platform
+            .upgrade()
+            .is_some_and(|platform| platform.graphics_released())
+    }
+
     /// Whether the window is being presented: shown and not minimized. Windows
     /// has no notification for a window fully covered by other windows, so
     /// that case reports `Visible`.

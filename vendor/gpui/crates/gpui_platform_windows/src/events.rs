@@ -384,11 +384,13 @@ impl WindowsWindowInner {
 
     /// Fork: a shown window wakes vsync, asleep while every window is hidden. Sent once the window
     /// is visible, unlike `WM_SHOWWINDOW`, and for `SetWindowPos` too. `DefWindowProc` still runs.
-    fn handle_window_pos_changed_msg(&self, lparam: LPARAM) -> Option<isize> {
+    fn handle_window_pos_changed_msg(self: &Rc<Self>, lparam: LPARAM) -> Option<isize> {
         // SAFETY: for this message `lparam` points to the `WINDOWPOS` just applied.
         let pos = unsafe { &*(lparam.0 as *const WINDOWPOS) };
         if pos.flags.0 & SWP_SHOWWINDOW.0 != 0 {
             self.wake_vsync();
+            // Another thread's show may still read hidden at `WM_SHOWWINDOW`'s report.
+            self.report_visibility();
         }
         None
     }
@@ -1619,6 +1621,12 @@ impl WindowsWindowInner {
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
+        // Fork: released, a frame would only fail in the atlas; the demand waits for restore.
+        if self.graphics_released() {
+            self.state.frame_demand.request();
+            unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+            return Some(0);
+        }
         let Some(mut request_frame) = self.state.callbacks.request_frame.take() else {
             // Fork: no frame was drawn (callback not installed yet, or restored from minimized later), so keep the demand.
             self.state.frame_demand.request();

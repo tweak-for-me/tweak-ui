@@ -55,6 +55,10 @@ mod unavailable {
             match *self {}
         }
 
+        pub(crate) fn release(&mut self) {
+            match *self {}
+        }
+
         pub(crate) fn uses_direct_composition(&self) -> bool {
             match *self {}
         }

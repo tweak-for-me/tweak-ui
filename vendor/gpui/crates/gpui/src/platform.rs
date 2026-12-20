@@ -411,6 +411,14 @@ pub trait Platform: 'static {
             "this platform cannot switch between headless and windowed modes"
         )))
     }
+    /// Fork: see [`App::release_graphics`].
+    fn release_graphics(&self) -> anyhow::Result<()> {
+        Err(anyhow::anyhow!("this platform cannot release its graphics"))
+    }
+    /// Fork: see [`App::restore_graphics`].
+    fn restore_graphics(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn restart(&self, binary_path: Option<PathBuf>, arguments: Vec<OsString>);
     fn activate(&self, ignoring_other_apps: bool);
     /// Sets the initial or current activation policy. Has no effect outside macOS.

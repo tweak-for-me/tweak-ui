@@ -1482,6 +1482,18 @@ impl App {
         self.platform.request_windowing(request)
     }
 
+    /// Fork: frees the GPU's memory (devices, swap chains, atlases) while every window is hidden,
+    /// e.g. in a tray, keeping the windows. Refused while one shows. Call
+    /// [`Self::restore_graphics`] before showing one: until then it draws nothing.
+    pub fn release_graphics(&self) -> anyhow::Result<()> {
+        self.platform.release_graphics()
+    }
+
+    /// Fork: brings back what [`Self::release_graphics`] freed; the next frames redraw in full.
+    pub fn restore_graphics(&self) -> anyhow::Result<()> {
+        self.platform.restore_graphics()
+    }
+
     /// The environment of the display server the platform is connected to, or `None` while
     /// headless. Its activation token is always unset, since the connection has used it.
     ///
