@@ -101,6 +101,8 @@ pub(crate) struct WindowsPlatformState {
     /// thread; see [`DrawCoordinator`].
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     graphics: RefCell<Option<GraphicsSession>>,
+    /// Fork: the `VSyncProvider` thread, asleep while every window is hidden.
+    vsync_thread: RefCell<Option<std::thread::Thread>>,
     low_power_mode_enabled: Cell<bool>,
 }
 
@@ -132,6 +134,7 @@ impl WindowsPlatformState {
             cursor_visible: Arc::new(AtomicBool::new(true)),
             draw_coordinator: Rc::new(DrawCoordinator::new()),
             graphics: RefCell::new(None),
+            vsync_thread: RefCell::new(None),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
         }
@@ -456,12 +459,20 @@ impl WindowsPlatform {
 
     /// Stops vsync and releases the graphics session. No window may be open.
     fn detach_gpu(&self) {
+        self.stop_vsync();
+        self.inner.state.graphics.borrow_mut().take();
+    }
+
+    /// Not joined: the thread can be sending this thread a message. It exits after its next
+    /// vsync, and drops its reference to the devices then.
+    fn stop_vsync(&self) {
         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            // Not joined: the thread can be sending this thread a message. It exits after its
-            // next vsync, and drops its reference to the devices then.
             stop.store(true, Ordering::Release);
         }
-        self.inner.state.graphics.borrow_mut().take();
+        // Fork: asleep, it would not see the flag.
+        if let Some(thread) = self.inner.state.vsync_thread.take() {
+            thread.unpark();
+        }
     }
 
     fn begin_vsync_thread(&self, mut device_monitor: impl FnMut() -> Result<()> + Send + 'static) {
@@ -470,7 +481,7 @@ impl WindowsPlatform {
         let validation_number = self.inner.validation_number;
         let all_windows = Arc::downgrade(&self.raw_window_handles);
 
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
@@ -486,8 +497,10 @@ impl WindowsPlatform {
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
                     };
+                    let mut all_hidden = true;
                     for hwnd in all_windows.read().iter() {
                         let presentation = window_presentation(hwnd.as_raw());
+                        all_hidden &= presentation == WindowPresentation::Hidden;
                         let presentable = presentation == WindowPresentation::Visible;
                         if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
                             if presentable {
@@ -505,7 +518,10 @@ impl WindowsPlatform {
                             .log_err();
                         }
                         // Fork: an offscreen mirror needs frames without becoming visible.
-                        let drawable = presentation != WindowPresentation::Suspended;
+                        let drawable = !matches!(
+                            presentation,
+                            WindowPresentation::Suspended | WindowPresentation::Hidden
+                        );
                         if !hwnd.frame_demand.take_if_drawable(drawable) {
                             if !drawable {
                                 hwnd.frame_signal.take();
@@ -529,9 +545,15 @@ impl WindowsPlatform {
                             }
                         }
                     }
+                    // Fork: no window to draw until one shows, which wakes this thread.
+                    drop(all_windows);
+                    if all_hidden {
+                        std::thread::park();
+                    }
                 }
             })
             .unwrap();
+        *self.inner.state.vsync_thread.borrow_mut() = Some(thread.thread().clone());
     }
 }
 
@@ -801,6 +823,8 @@ impl Platform for WindowsPlatform {
             frame_demand: window.state.frame_demand.clone(),
             presentable: AtomicBool::new(false),
         });
+        // Fork: shown while being made, before it was listed, it woke no one.
+        self.inner.wake_vsync();
 
         Ok(Box::new(window))
     }
@@ -1358,6 +1382,13 @@ impl WindowsPlatformInner {
         }
     }
 
+    /// Fork: wakes the vsync thread, asleep while every window is hidden.
+    pub(crate) fn wake_vsync(&self) {
+        if let Some(thread) = &*self.state.vsync_thread.borrow() {
+            thread.unpark();
+        }
+    }
+
     #[inline]
     fn run_foreground_task(&self) -> Option<isize> {
         const MAIN_TASK_TIMEOUT: u128 = 10;
@@ -1561,9 +1592,7 @@ unsafe fn power_saving_status(lparam: LPARAM) -> Option<bool> {
 
 impl Drop for WindowsPlatform {
     fn drop(&mut self) {
-        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            stop.store(true, Ordering::Release);
-        }
+        self.stop_vsync();
         unsafe {
             if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {
                 // SAFETY: notification was returned by RegisterSuspendResumeNotification.

@@ -146,6 +146,7 @@ impl WindowsWindowInner {
             WM_SIZE => self.handle_size_msg(wparam, lparam),
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
             WM_WINDOWPOSCHANGING => self.handle_window_pos_changing_msg(handle, lparam),
+            WM_WINDOWPOSCHANGED => self.handle_window_pos_changed_msg(lparam),
             WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
             WM_TIMER => self.handle_timer_msg(handle, wparam),
@@ -379,6 +380,17 @@ impl WindowsWindowInner {
             pos.cy = min_height;
         }
         Some(0)
+    }
+
+    /// Fork: a shown window wakes vsync, asleep while every window is hidden. Sent once the window
+    /// is visible, unlike `WM_SHOWWINDOW`, and for `SetWindowPos` too. `DefWindowProc` still runs.
+    fn handle_window_pos_changed_msg(&self, lparam: LPARAM) -> Option<isize> {
+        // SAFETY: for this message `lparam` points to the `WINDOWPOS` just applied.
+        let pos = unsafe { &*(lparam.0 as *const WINDOWPOS) };
+        if pos.flags.0 & SWP_SHOWWINDOW.0 != 0 {
+            self.wake_vsync();
+        }
+        None
     }
 
     fn handle_size_msg(self: &Rc<Self>, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {

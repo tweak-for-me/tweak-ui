@@ -274,6 +274,13 @@ impl WindowsWindowInner {
         }
     }
 
+    /// Fork: see `WindowsPlatformInner::wake_vsync`.
+    pub(crate) fn wake_vsync(&self) {
+        if let Some(platform) = self.platform.upgrade() {
+            platform.wake_vsync();
+        }
+    }
+
     /// Whether the window is being presented: shown and not minimized. Windows
     /// has no notification for a window fully covered by other windows, so
     /// that case reports `Visible`.
@@ -1825,11 +1832,17 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 pub(crate) enum WindowPresentation {
     Visible,
     Offscreen,
+    /// Minimized or cloaked by the shell: nothing says when that ends.
     Suspended,
+    /// Fork: not shown; showing it sends `WM_WINDOWPOSCHANGED`, so vsync may sleep.
+    Hidden,
 }
 
 pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
-    if unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() } {
+    if unsafe { !IsWindowVisible(hwnd).as_bool() } {
+        return WindowPresentation::Hidden;
+    }
+    if unsafe { IsIconic(hwnd).as_bool() } {
         return WindowPresentation::Suspended;
     }
     let mut cloaked = 0u32;
