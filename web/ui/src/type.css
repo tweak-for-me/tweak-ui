@@ -111,6 +111,15 @@
     text-transform: var(--type-title-transform);
 }
 
+@utility type-dialog {
+    font-family: var(--type-dialog-family);
+    font-size: var(--type-dialog-size);
+    font-weight: var(--type-dialog-weight);
+    line-height: var(--type-dialog-leading);
+    letter-spacing: var(--type-dialog-tracking);
+    text-transform: var(--type-dialog-transform);
+}
+
 @utility type-headline {
     font-family: var(--type-headline-family);
     font-size: var(--type-headline-size);

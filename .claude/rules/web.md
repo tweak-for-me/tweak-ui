@@ -15,7 +15,7 @@ paths:
 - `@tweak/ui`: the `Tw*` components, `useToast`, `applyTheme`, `setWords`, `setGlyphs` and `glyphs`, `dismissTop` (a
   host's back gesture closes the top layer as Escape would), `TONES` and `SIZES`, their types; `styles.css`, imported after the app's `@import "tailwindcss"`; `@tweak/ui/vite` (`tweakUi()`:
   the kit as source, never pre-bundled, and its icons).
-- Its CSS for an app: the faces (`tw-panel`, `tw-pop`, `tw-bar`, `tw-field`), `type-*`, the theme's colors (`text-fg-1`,
+- Its CSS for an app: the faces (`tw-panel`, `tw-pop`, `tw-bar`, `tw-field`), `type-*` (`type-dialog` for modal and drawer titles), the theme's colors (`text-fg-1`,
   `bg-tone-soft` under a `data-tone`), the density scale on any spacing utility (`p-u-4`, `-mt-u-1`), `layer-*`,
   `safe-*`, `touch-target`, `touch-row`, the `touch:` and `motion-full:` variants.
 - `@tweak/theme`: `loadTheme(wasm?)`, a theme file's text to `[name, value][]`.

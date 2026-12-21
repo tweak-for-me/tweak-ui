@@ -90,7 +90,7 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
                 <div :class="snaps ? 'tw-scroll flex-1' : 'contents'" @keydown.tab="!modal && $event.stopPropagation()">
                     <header :class="bare ? 'sr-only' : 'flex items-start gap-u-3 px-u-6 pt-u-4'">
                         <div class="min-w-0 flex-1">
-                            <DrawerTitle class="type-lead text-fg-1">{{ title }}</DrawerTitle>
+                            <DrawerTitle class="type-dialog text-fg-1">{{ title }}</DrawerTitle>
                             <DrawerDescription v-if="description" class="type-hint mt-u-1 text-fg-3">
                                 {{ description }}
                             </DrawerDescription>

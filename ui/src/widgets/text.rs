@@ -133,9 +133,14 @@ fn mark(side: f32, cx: &App) -> Div {
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the
 /// accent, code in the `Code` role over a `well`; the mouse selects it. Links are the caller's: `.on_link_click(..)`.
 pub fn markdown(id: impl Into<ElementId>, source: impl Into<SharedString>, cx: &App) -> TextView {
+    markdown_as(id, source, Text::Body, cx)
+}
+
+/// Selectable Markdown with a themed paragraph and minor heading size.
+pub fn markdown_as(id: impl Into<ElementId>, source: impl Into<SharedString>, role: Text, cx: &App) -> TextView {
     let t = tokens(cx);
     let size = |role: Text| t.text(t.character.of_text(role).size);
-    let (headline, title, lead, body) = (size(Text::Headline), size(Text::Title), size(Text::Lead), size(Text::Body));
+    let (headline, title, lead, body) = (size(Text::Headline), size(Text::Title), size(Text::Lead), size(role));
     let heading = move |level: u8, _: Pixels| match level {
         1 => headline,
         2 => title,
@@ -145,7 +150,7 @@ pub fn markdown(id: impl Into<ElementId>, source: impl Into<SharedString>, cx: &
     let code = HighlightStyle { background_color: Some(t.color.sunken), ..Default::default() };
     let style = TextViewStyle::default().paragraph_gap(rems(t.u(3.) / px(16.))).heading_font_size(heading).inline_code(code);
     let view = TextView::markdown(id, source).style(style).selectable(true).on_link_click(|_, _, _, _| {});
-    styled(view, Text::Body, t).text_color(t.color.text_2)
+    styled(view, role, t).text_color(t.color.text_2)
 }
 
 #[cfg(test)]

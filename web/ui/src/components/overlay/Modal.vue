@@ -79,7 +79,7 @@ function onOutside(event: Event) {
                     @interact-outside="onOutside">
                     <header class="flex items-start gap-u-2 px-u-5 pt-u-4 pb-u-2">
                         <div class="flex min-w-0 flex-1 flex-col gap-u-1 pt-u-1">
-                            <DialogTitle class="type-lead text-fg-1">{{ title }}</DialogTitle>
+                            <DialogTitle class="type-dialog text-fg-1">{{ title }}</DialogTitle>
                             <DialogDescription v-if="description" class="type-hint text-fg-3">
                                 {{ description }}
                             </DialogDescription>

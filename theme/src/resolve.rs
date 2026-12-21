@@ -200,7 +200,7 @@ mod tests {
     use super::*;
     use crate::{
         accent::Accent,
-        knobs::{Density, Style},
+        knobs::{Caps, Density, Style},
         theme::Radius,
     };
 
@@ -288,8 +288,9 @@ mod tests {
 
     #[test]
     fn sizes_follow_their_knobs() {
-        let metrics = of(Knobs { density: Density::Spacious, radius: 20., text: 18., ..Knobs::default() }).metrics;
-        assert_eq!((metrics.u(4.), metrics.radius(Radius::Base), metrics.text(15.)), (20., 10., 18.));
+        let theme = of(Knobs { density: Density::Spacious, radius: 20., text: 18., ..Knobs::default() });
+        let metrics = theme.metrics;
+        assert_eq!((metrics.u(4.), metrics.radius(Radius::Base), metrics.text(theme.character.body)), (20., 10., 18.));
     }
 
     #[test]
@@ -316,7 +317,23 @@ mod tests {
     #[test]
     fn a_style_names_its_text_steps_at_its_own_body() {
         assert_eq!(of(Knobs { style: Style::Hud, text: 14., ..Knobs::default() }).metrics.text(10.5), 10.5);
-        assert_eq!(of(Knobs::default()).metrics.text(15.), 15.);
+        let web = of(Knobs::default());
+        let roles = web.character.types;
+        assert_eq!(web.metrics.text(roles.body.size), 14.);
+        assert_eq!(roles.name, roles.body);
+        assert_eq!(roles.group.size, roles.name.size);
+        assert!(roles.group.weight > roles.name.weight);
+        assert!(roles.meta.size < roles.hint.size && roles.hint.size < roles.body.size);
+    }
+
+    #[test]
+    fn compact_notes_keep_the_prose_font_and_dialog_bars_stay_below_titles() {
+        for (style, caps) in [(Style::Soft, Caps::All), (Style::Hud, Caps::All), (Style::Hud, Caps::Captions)] {
+            let c = Character::of(style, caps);
+            let note = c.of_text(c.note);
+            assert!(!note.mono && note.size <= c.body);
+            assert!(c.of_text(c.dialog_bar).size < c.of_text(c.dialog_title).size);
+        }
     }
 
     #[test]

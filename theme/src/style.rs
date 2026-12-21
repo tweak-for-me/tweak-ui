@@ -82,6 +82,13 @@ pub struct Character {
     /// px of the body every text step is named at.
     pub body: f32,
     pub types: Types,
+    /// A standalone dialog title and the tighter title in a bar.
+    pub dialog_title: Text,
+    pub dialog_bar: Text,
+    /// Prose in a compact notice, not a field hint in mono.
+    pub note: Text,
+    /// A name in a narrow sidebar or multi-column list.
+    pub compact_name: Text,
     /// By `Size`: small, medium, large.
     pub controls: [Control; 3],
     /// px of a segmented control and of an off-on pair.
@@ -105,28 +112,37 @@ const fn control(height: f32, text: f32) -> Control {
     Control { height, text }
 }
 
-/// The web's, at a 15 px body: prose at the web's line, a row's and a title's tighter.
+// Segoe UI maps 500 to Semibold and 650 to Bold in DirectWrite.
+const BODY: Type = face(14., 400., false, false, 0., 20. / 14.);
+const HEADING: Type = Type { weight: 600., ..BODY };
+const CAPTION: Type = face(12., 400., false, false, 0., 16. / 12.);
+const COMPACT: Type = face(13., 400., false, false, 0., 18. / 13.);
+
 const SOFT: Character = Character {
-    body: 15.,
+    body: BODY.size,
+    dialog_title: Text::Title,
+    dialog_bar: Text::Lead,
+    note: Text::Hint,
+    compact_name: Text::Hint,
     types: Types {
-        eyebrow: face(11., 600., false, true, 0.14, 1.3),
-        meta: face(12.5, 400., false, false, 0., 1.4),
-        tag: face(12., 500., false, false, 0., 1.3),
-        field: face(14., 400., false, false, 0., 1.4),
-        hint: face(12.5, 400., false, false, 0., 1.45),
-        body: face(15., 400., false, false, 0., 1.5),
-        name: face(13.5, 500., false, false, 0., 1.3),
-        group: face(15., 600., false, false, -0.01, 1.3),
-        label: face(13., 500., false, false, 0., 1.3),
-        heading: face(15., 600., false, false, -0.01, 1.3),
-        lead: face(17., 600., false, false, -0.01, 1.25),
-        title: face(20., 650., false, false, -0.01, 1.2),
-        headline: face(26., 650., false, false, -0.01, 1.15),
-        display: face(40., 700., false, false, -0.02, 1.1),
-        figure: face(28., 650., false, false, -0.01, 1.1),
-        code: face(12.5, 400., true, false, 0., 1.45),
+        eyebrow: Type { weight: 600., caps: true, tracking: 0.08, ..CAPTION },
+        meta: CAPTION,
+        tag: Type { weight: 600., ..CAPTION },
+        field: BODY,
+        hint: COMPACT,
+        body: BODY,
+        name: BODY,
+        group: HEADING,
+        label: Type { weight: 600., ..COMPACT },
+        heading: HEADING,
+        lead: face(16., 600., false, false, -0.01, 22. / 16.),
+        title: face(20., 600., false, false, -0.01, 26. / 20.),
+        headline: face(24., 600., false, false, -0.01, 30. / 24.),
+        display: face(36., 700., false, false, -0.02, 42. / 36.),
+        figure: face(28., 600., false, false, -0.01, 32. / 28.),
+        code: Type { mono: true, ..CAPTION },
     },
-    controls: [control(32., 13.), control(34., 13.), control(36., 13.5)],
+    controls: [control(32., COMPACT.size), control(34., COMPACT.size), control(36., COMPACT.size)],
     compact: 34.,
     solid_pick: false,
     pills: true,
@@ -138,6 +154,10 @@ const SOFT: Character = Character {
 /// The `hud` preset's, at a 14 px body: names in capitals, metadata in mono.
 const HUD: Character = Character {
     body: 14.,
+    dialog_title: Text::Lead,
+    dialog_bar: Text::Heading,
+    note: Text::Body,
+    compact_name: Text::Name,
     types: Types {
         eyebrow: face(10.5, 500., true, true, 0., 1.3),
         meta: face(11., 500., true, true, 0., 1.4),

@@ -87,6 +87,7 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
         ("heading", t.heading),
         ("lead", t.lead),
         ("title", t.title),
+        ("dialog", c.of_text(c.dialog_title)),
         ("headline", t.headline),
         ("display", t.display),
         ("figure", t.figure),

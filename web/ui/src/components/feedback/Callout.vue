@@ -15,7 +15,7 @@ withDefaults(defineProps<{ tone?: Tone; icon?: string; title?: string; descripti
             <TwIcon v-if="icon" :name="icon" class="mt-0.5 size-4 shrink-0 text-tone-ink" />
         </slot>
         <div class="flex min-w-0 flex-1 flex-col gap-u-1">
-            <p v-if="title" class="type-name text-tone-ink">{{ title }}</p>
+            <p v-if="title" class="type-heading text-tone-ink">{{ title }}</p>
             <div v-if="description || $slots.default" class="type-hint text-fg-2">
                 <slot>{{ description }}</slot>
             </div>

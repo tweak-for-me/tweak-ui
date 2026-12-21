@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
-    Text, tokens,
-    widgets::{hint, markdown, text},
+    Role, Text, tokens,
+    widgets::{callout, hint, markdown, panel, text},
 };
 
 use super::{page, section, view};
@@ -41,6 +41,22 @@ impl Render for Roles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
         page(cx)
+            .child(
+                section("IN CONTEXT", cx)
+                    .w(px(420.))
+                    .child(text(t.character.dialog_title, "Preferences", cx))
+                    .child(callout(Role::Info, "Changes saved").description("Your other devices will update when they reconnect."))
+                    .child(
+                        panel(cx)
+                            .flex()
+                            .flex_col()
+                            .gap(t.u(2.))
+                            .p(t.u(4.))
+                            .child(text(Text::Group, "Notifications", cx))
+                            .child(text(Text::Name, "Daily summary", cx))
+                            .child(hint("Sent at 9:00 in your time zone.", cx)),
+                    ),
+            )
             .child(section("ROLES", cx).children(ROLES.iter().map(|&role| {
                 div()
                     .flex()

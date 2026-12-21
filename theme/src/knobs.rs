@@ -66,6 +66,7 @@ pub struct Knobs {
 
 impl Default for Knobs {
     fn default() -> Self {
+        let (style, caps) = (Style::Soft, Caps::All);
         Self {
             accent: Accent::default(),
             mode: Mode::Dark,
@@ -82,12 +83,12 @@ impl Default for Knobs {
             pop_lift: 1.,
             density: Density::Comfortable,
             radius: 16.,
-            text: 15.,
+            text: crate::Character::of(style, caps).body,
             font: SYSTEM_FONT.into(),
             mono: "JetBrains Mono".into(),
             fallbacks: Vec::new(),
-            style: Style::Soft,
-            caps: Caps::All,
+            style,
+            caps,
             stage: Stage::Clean,
             media: None,
             blur: 24.,

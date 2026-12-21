@@ -110,9 +110,8 @@ impl RenderOnce for DialogCard {
             icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), side, cx)
                 .on_press(move |_, window, cx| handle.close(window, cx))
         });
-        let title = title.map(|title| {
-            text(if headed { Text::Heading } else { Text::Lead }, title, cx).flex_1().min_w_0().truncate().text_color(t.color.text_1)
-        });
+        let role = if headed { t.character.dialog_bar } else { t.character.dialog_title };
+        let title = title.map(|title| text(role, title, cx).flex_1().min_w_0().truncate().text_color(t.color.text_1));
         let mark = mark.filter(|_| !headed).map(|(glyph, role)| {
             let ink = t.color.tone(role).ink;
             tile(role, TILE, cx).child(icon(glyph, TILE_GLYPH, ink))
