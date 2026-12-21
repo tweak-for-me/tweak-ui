@@ -1594,10 +1594,12 @@ cbuffer BufferSpriteParams: register(b2) {
     uint bs_columns;
     float bs_opacity;
     uint bs_first;
-    uint bs_pad;
+    uint bs_filtered;
 };
 
 StructuredBuffer<BufferSprite> buffer_sprites: register(t1);
+// One bit per instance of the whole buffer, set when visible; indexed by absolute instance.
+StructuredBuffer<uint> buffer_visible: register(t2);
 
 struct BufferSpriteFragmentInput {
     float4 position: SV_Position;
@@ -1612,7 +1614,12 @@ float2 round_away(float2 v) {
 
 BufferSpriteFragmentInput sprite_buffer_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
-    BufferSprite sprite = buffer_sprites[bs_first + instance_id];
+    uint index = bs_first + instance_id;
+    BufferSprite sprite = buffer_sprites[index];
+    bool visible = true;
+    [branch] if (bs_filtered != 0u) {
+        visible = (buffer_visible[index >> 5u] & (1u << (index & 31u))) != 0u;
+    }
 
     float2 p = sprite.position - bs_center;
     float2 turned = float2(p.x * bs_axis.x - p.y * bs_axis.y, p.x * bs_axis.y + p.y * bs_axis.x);
@@ -1626,7 +1633,7 @@ BufferSpriteFragmentInput sprite_buffer_vertex(uint vertex_id: SV_VertexID, uint
 
     BufferSpriteFragmentInput output;
     output.position = to_device_position_impl(vertex.position);
-    if (sprite.id == bs_hidden.x || sprite.id == bs_hidden.y) {
+    if (!visible || sprite.id == bs_hidden.x || sprite.id == bs_hidden.y) {
         output.position = CULLED_POSITION;
     }
     output.texel_position = vertex.unit_vertex * cell;

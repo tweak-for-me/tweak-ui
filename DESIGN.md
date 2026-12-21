@@ -613,7 +613,9 @@ keeps the remaining distance while measured rows settle.
 atlas texture share a layer. On frequent texture switches, the scene can still merge disjoint draws.
 For fixed points, a view keeps a `SpriteBuffer` and fills equal-size image slots as needed. `Window::paint_sprite_buffer`
 projects it with a `SpriteCamera` on D3D11, keeping images upright. A false return leaves the scene untouched:
-use `paint_ordered_sprites` instead. Dropping the buffer and its last painted frame releases the GPU copy.
+use `paint_ordered_sprites` instead. `SpriteBuffer::set_visible` stages one instance's visibility by its index in the
+full stream. Invalidate the view to upload the packed mask without replacing the points. Replay uses the last upload.
+Dropping the buffer and its last painted frame releases the GPU copy.
 D3D11 enables multithread protection only when an app asks for `d3d11_device`.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.

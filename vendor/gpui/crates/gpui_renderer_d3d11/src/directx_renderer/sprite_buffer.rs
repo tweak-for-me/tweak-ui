@@ -10,6 +10,8 @@ struct Resident {
     device: ID3D11Device,
     instances: Option<ID3D11ShaderResourceView>,
     count: u32,
+    // Cached draws share the mask even if the first hide comes after their recording.
+    mask: std::sync::OnceLock<(ID3D11Buffer, Option<ID3D11ShaderResourceView>)>,
     sheet: ID3D11Texture2D,
     view: Option<ID3D11ShaderResourceView>,
     cell: [u32; 2],
@@ -35,13 +37,13 @@ struct Camera {
     columns: u32,
     opacity: f32,
     first: u32,
-    pad: u32,
+    filtered: u32,
 }
 
 const _: () = assert!(size_of::<Camera>() == 80 && size_of::<SpriteInstance>() == 16);
 
 impl D3D11Renderer {
-    /// Rebuild on a replacement device; otherwise only newly staged cells need a copy.
+    /// Rebuild on a replacement device; otherwise copy only staged cells and visibility changes.
     pub fn prepare_sprite_buffer(
         &mut self,
         buffer: &SpriteBuffer,
@@ -56,6 +58,9 @@ impl D3D11Renderer {
         {
             for slot in buffer.dirty_slots() {
                 resident.upload(&devices.device_context, slot, buffer)?;
+            }
+            if buffer.visibility_dirty() {
+                resident.upload_mask(&devices.device_context, buffer.visibility_words())?;
             }
             return Ok(Some(previous.clone()));
         }
@@ -151,20 +156,37 @@ impl D3D11Renderer {
             self.pipelines.sprite_program = Arc::downgrade(&program);
             program
         };
-        Ok(Some(Arc::new(Resident {
+        let resident = Resident {
             device: device.clone(),
             instances,
             count: buffer.instances().len() as u32,
+            mask: Default::default(),
             sheet,
             view,
             cell: [w, h],
             columns,
             program,
-        })))
+        };
+        if !buffer.visibility_words().is_empty() {
+            resident.upload_mask(&devices.device_context, buffer.visibility_words())?;
+        }
+        Ok(Some(Arc::new(resident)))
     }
 }
 
 impl Resident {
+    fn upload_mask(&self, context: &ID3D11DeviceContext, words: &[u32]) -> Result<()> {
+        if let Some((mask, _)) = self.mask.get() {
+            return update_buffer(context, mask, words);
+        }
+        let mask = create_buffer(&self.device, size_of::<u32>(), words.len())?;
+        let view = create_buffer_view(&self.device, &mask)?;
+        anyhow::ensure!(view.is_some(), "missing sprite mask");
+        update_buffer(context, &mask, words)?;
+        self.mask.get_or_init(|| (mask, view));
+        Ok(())
+    }
+
     fn upload(
         &self,
         context: &ID3D11DeviceContext,
@@ -227,7 +249,7 @@ impl D3D11Renderer {
             columns: gpu.columns,
             opacity: batch.opacity,
             first: batch.range.start,
-            pad: 0,
+            filtered: u32::from(gpu.mask.get().is_some()),
         };
         update_buffer(
             ctx,
@@ -248,11 +270,14 @@ impl D3D11Renderer {
         unsafe {
             ctx.VSSetConstantBuffers(2, Some(slice::from_ref(&program.camera)));
             ctx.PSSetConstantBuffers(2, Some(slice::from_ref(&program.camera)));
+            if let Some((_, view)) = gpu.mask.get() {
+                ctx.VSSetShaderResources(2, Some(slice::from_ref(view)));
+            }
             ctx.PSSetShaderResources(0, Some(slice::from_ref(&gpu.view)));
             ctx.DrawInstanced(4, batch.range.end - batch.range.start, 0, 0);
             ctx.VSSetConstantBuffers(2, Some(&[None]));
             ctx.PSSetConstantBuffers(2, Some(&[None]));
-            ctx.VSSetShaderResources(1, Some(&[None]));
+            ctx.VSSetShaderResources(1, Some(&[None, None]));
             ctx.PSSetShaderResources(0, Some(&[None, None]));
         }
         Ok(())

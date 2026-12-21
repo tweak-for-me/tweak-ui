@@ -39,6 +39,9 @@ pub struct SpriteBuffer {
     size: Size<DevicePixels>,
     images: Vec<Option<Arc<RenderImage>>>,
     dirty: FxHashSet<u32>,
+    /// Empty until the first hide, then one bit per instance, set when visible.
+    visible: Vec<u32>,
+    visible_dirty: bool,
     resident: Option<ResidentSprites>,
 }
 
@@ -63,12 +66,46 @@ impl SpriteBuffer {
             return None;
         }
         Some(Self {
+            visible: Vec::new(),
+            visible_dirty: false,
             points,
             size,
             images: vec![None; slots],
             dirty: FxHashSet::default(),
             resident: None,
         })
+    }
+
+    /// Stages visibility of one instance for the next paint; all start visible. Returns false
+    /// for an out-of-range index. Invalidate cached views to paint the change; replay alone
+    /// uses the last uploaded mask.
+    pub fn set_visible(&mut self, index: usize, visible: bool) -> bool {
+        if index >= self.points.len() {
+            return false;
+        }
+        if self.visible.is_empty() {
+            if visible {
+                return true;
+            }
+            self.visible
+                .resize(self.points.len().div_ceil(32), u32::MAX);
+        }
+        let word = &mut self.visible[index / 32];
+        let old = *word;
+        let bit = 1u32 << (index % 32);
+        if visible {
+            *word |= bit;
+        } else {
+            *word &= !bit;
+        }
+        self.visible_dirty |= *word != old;
+        true
+    }
+
+    /// Out-of-range indices are not visible.
+    pub fn is_visible(&self, index: usize) -> bool {
+        index < self.points.len()
+            && (self.visible.is_empty() || self.visible[index / 32] & (1 << (index % 32)) != 0)
     }
 
     /// Stages a slot for the next paint. Invalidate cached views to paint the change;
@@ -112,6 +149,16 @@ impl SpriteBuffer {
     }
 
     #[doc(hidden)]
+    pub fn visibility_words(&self) -> &[u32] {
+        &self.visible
+    }
+
+    #[doc(hidden)]
+    pub fn visibility_dirty(&self) -> bool {
+        self.visible_dirty
+    }
+
+    #[doc(hidden)]
     pub fn resident(&self) -> Option<&ResidentSprites> {
         self.resident.as_ref()
     }
@@ -123,6 +170,7 @@ impl SpriteBuffer {
         let resident = upload(self)?;
         self.resident = Some(resident.clone());
         self.dirty.clear();
+        self.visible_dirty = false;
         Some(resident)
     }
 }
@@ -248,6 +296,43 @@ mod tests {
         assert!(weak.upgrade().is_some());
         drop(buffer);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn visibility_defaults_on_and_rejects_out_of_range() {
+        let mut buffer = buffer();
+        assert!((0..5000).all(|i| buffer.is_visible(i)));
+        assert!(!buffer.is_visible(5000) && !buffer.is_visible(usize::MAX));
+        assert!(!buffer.set_visible(5000, false) && !buffer.set_visible(usize::MAX, false));
+        assert!(!buffer.visibility_dirty());
+        for i in [0, 31, 32, 63, 64, 4999] {
+            assert!(buffer.set_visible(i, false));
+            assert!(!buffer.is_visible(i));
+        }
+        assert_eq!(buffer.visibility_words().len(), 157);
+        assert_eq!(buffer.visibility_words()[0], !(1 | 1 << 31));
+        assert_eq!(buffer.visibility_words()[1], !(1 | 1 << 31));
+        assert_eq!(buffer.visibility_words()[2], !1);
+        assert!(buffer.is_visible(1) && buffer.is_visible(30) && buffer.is_visible(4998));
+        assert!(buffer.set_visible(31, true));
+        assert!(buffer.is_visible(31) && !buffer.is_visible(32));
+    }
+
+    #[test]
+    fn identical_visibility_is_not_dirty_and_declined_upload_keeps_it() {
+        let upload = |b: &SpriteBuffer| Some(b.resident().cloned().unwrap_or_else(|| Arc::new(())));
+        let mut buffer = buffer();
+        assert!(buffer.set_visible(7, true));
+        assert!(buffer.visibility_words().is_empty());
+        assert!(!buffer.visibility_dirty());
+        assert!(buffer.set_visible(7, false));
+        assert!(buffer.visibility_dirty() && buffer.dirty_slots().len() == 0);
+        assert!(buffer.prepare(|_| None).is_none());
+        assert!(buffer.visibility_dirty());
+        assert!(buffer.prepare(upload).is_some());
+        assert!(!buffer.visibility_dirty() && !buffer.is_visible(7));
+        assert!(buffer.set_visible(7, false));
+        assert!(!buffer.visibility_dirty());
     }
 
     struct Moving(Rc<RefCell<SpriteBuffer>>);
