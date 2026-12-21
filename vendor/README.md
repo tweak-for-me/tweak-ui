@@ -49,6 +49,7 @@ Accessibility:
 Smaller ones:
 - `PathPromptOptions::filter` (`FileFilter`): a file prompt with types; it picks a path without opening it.
 - `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
+- An image takes its own ratio only for an auto side: Taffy would grow a fitted image in a wide box past its bottom.
 - A file drag counts as pointer input.
 
 Windows:

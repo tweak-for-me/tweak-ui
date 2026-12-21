@@ -358,7 +358,11 @@ impl Element for Img {
 
                             let image_size = data.render_size(frame_index);
 
-                            if style.aspect_ratio.is_none() {
+                            // Fork: only an auto side takes the image's ratio. Taffy grows a leaf to its width
+                            // over its ratio, so a wide box would push a fitted image past its bottom.
+                            let auto = matches!(style.size.width, Length::Auto)
+                                || matches!(style.size.height, Length::Auto);
+                            if style.aspect_ratio.is_none() && auto {
                                 style.aspect_ratio = Some(image_size.width / image_size.height);
                             }
 
@@ -933,6 +937,40 @@ mod tests {
                 rendered_tile_bounds.size.height.0,
             ),
             (50, 0, 100, 100),
+        );
+    }
+
+    #[gpui::test]
+    fn a_wide_box_keeps_its_height_for_a_covered_image(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        window.draw(point(px(0.), px(0.)), size(px(300.), px(100.)), |_, _| {
+            div()
+                .w(px(300.))
+                .h(px(100.))
+                .child(
+                    img(ImageSource::Render(test_image_with_size(100, 100)))
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .into_any_element()
+        });
+
+        let (rendered_bounds, scale_factor) = window.update(|window, _| {
+            let sprite = window
+                .rendered_frame
+                .scene
+                .polychrome_sprites
+                .last()
+                .expect("covered image should paint a sprite");
+            (sprite.bounds, window.scale_factor())
+        });
+
+        assert_eq!(
+            rendered_bounds,
+            Bounds {
+                origin: point(px(0.).scale(scale_factor), px(0.).scale(scale_factor)),
+                size: size(px(300.).scale(scale_factor), px(100.).scale(scale_factor)),
+            }
         );
     }
 
