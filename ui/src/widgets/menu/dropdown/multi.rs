@@ -7,7 +7,7 @@ use gpui_kit::{AccessibleAction, App, Div, ElementId, Pixels, SharedString, Stat
 
 use super::{Dropdown, MenuEvent, options::Options};
 use crate::{
-    Radius, Role, Text, tokens,
+    Radius, Role, Text, Tokens, tokens,
     widgets::{badge, clipped, select},
 };
 
@@ -161,28 +161,32 @@ pub(super) fn actions(trigger: Stateful<Div>, open: bool, on_event: super::Handl
 pub(super) fn face(id: ElementId, selection: &MultiSelection, width: Pixels, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
     let row = div().flex().items_center().gap(t.u(1.)).min_w_0();
-    let row = match selection.is_empty() {
-        true => row.child(clipped("empty", Text::Field, selection.empty.clone()).text_color(t.color.text_3)),
-        false => {
-            let (shown, more) = selection.chips();
-            let slots = if width < t.u(25.) {
-                0
-            } else if width < t.u(42.) {
-                1
-            } else {
-                CHIPS
-            };
-            let more = more + shown.len().saturating_sub(slots);
-            let shown = &shown[..shown.len().min(slots)];
-            let wash = t.color.tone(Role::Neutral).soft;
-            let chip = |(n, label): (usize, &SharedString)| {
-                let chip = clipped(("chip", n), Text::Tag, label.clone()).min_w_0().px(t.u(2.)).py(px(1.));
-                chip.rounded(t.radius(Radius::Full)).bg(wash).text_color(t.color.text_2)
-            };
-            row.children(shown.iter().enumerate().map(chip)).when(more > 0, |row| row.child(badge(format!("+{more}"), Role::Neutral)))
-        }
+    if selection.is_empty() {
+        let row = row.child(clipped("empty", Text::Field, selection.empty.clone()).text_color(t.color.text_3));
+        return select(id, row, cx).w(width);
+    }
+    let (shown, more) = selection.chips();
+    let slots = chip_slots(width, t);
+    let more = more + shown.len().saturating_sub(slots);
+    let shown = &shown[..shown.len().min(slots)];
+    let wash = t.color.tone(Role::Neutral).soft;
+    let chip = |(n, label): (usize, &SharedString)| {
+        let chip = clipped(("chip", n), Text::Tag, label.clone()).min_w_0().px(t.u(2.)).py(px(1.));
+        chip.rounded(t.radius(Radius::Full)).bg(wash).text_color(t.color.text_2)
     };
+    let row = row.children(shown.iter().enumerate().map(chip)).when(more > 0, |row| row.child(badge(format!("+{more}"), Role::Neutral)));
     select(id, row, cx).w(width)
+}
+
+/// How many chips a face `width` wide shows before `+N`: none when narrow, one when middling.
+fn chip_slots(width: Pixels, t: &Tokens) -> usize {
+    if width < t.u(25.) {
+        0
+    } else if width < t.u(42.) {
+        1
+    } else {
+        CHIPS
+    }
 }
 
 #[cfg(test)]

@@ -79,7 +79,7 @@ impl Stage {
     /// accent stay until the new one shows or fails: clearing first flashes the base and the default accent.
     pub fn set_artwork(&mut self, artwork: Option<Artwork>, window: &mut Window, cx: &mut Context<Self>) {
         self.artwork = artwork;
-        if let Some(media) = self.media.clone().filter(|m| m.source == MediaSource::Artwork) {
+        if let Some(media) = self.artwork_media() {
             self.opening = true;
             self.load(media, window, cx);
         }
@@ -90,10 +90,15 @@ impl Stage {
         if !self.opening
             && self.source.is_none()
             && self.artwork.is_some()
-            && let Some(media) = self.media.clone().filter(|m| m.source == MediaSource::Artwork)
+            && let Some(media) = self.artwork_media()
         {
             self.load(media, window, cx);
         }
+    }
+
+    /// The theme's media while it names the artwork stage.
+    fn artwork_media(&self) -> Option<Media<Hsla>> {
+        self.media.clone().filter(|media| media.source == MediaSource::Artwork)
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
