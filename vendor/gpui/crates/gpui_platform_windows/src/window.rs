@@ -1156,6 +1156,17 @@ impl PlatformWindow for WindowsWindow {
             .render_to_image(scene, self.state.background_appearance.get())
     }
 
+    // Fork: prepare the retained stream outside the image atlas lock.
+    fn prepare_sprite_buffer(
+        &self,
+        buffer: &gpui::SpriteBuffer,
+    ) -> anyhow::Result<Option<gpui::ResidentSprites>> {
+        self.state
+            .renderer
+            .borrow_mut()
+            .prepare_sprite_buffer(buffer)
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.state.renderer.borrow().sprite_atlas()
     }

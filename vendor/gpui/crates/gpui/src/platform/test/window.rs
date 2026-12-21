@@ -719,6 +719,20 @@ impl PlatformWindow for TestWindow {
         }
     }
 
+    // Fork: scene tests retain identity without a hardware renderer.
+    #[cfg(test)]
+    fn prepare_sprite_buffer(
+        &self,
+        buffer: &crate::SpriteBuffer,
+    ) -> anyhow::Result<Option<crate::ResidentSprites>> {
+        Ok(Some(
+            buffer
+                .resident()
+                .cloned()
+                .unwrap_or_else(|| sync::Arc::new(())),
+        ))
+    }
+
     fn sprite_atlas(&self) -> sync::Arc<dyn crate::PlatformAtlas> {
         self.0.lock().sprite_atlas.clone()
     }

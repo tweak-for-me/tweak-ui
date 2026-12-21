@@ -1431,6 +1431,14 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    // Fork: decline before paint if the renderer doesn't support retained sprites.
+    #[doc(hidden)]
+    fn prepare_sprite_buffer(
+        &self,
+        _buffer: &crate::SpriteBuffer,
+    ) -> Result<Option<crate::ResidentSprites>> {
+        Ok(None)
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
 

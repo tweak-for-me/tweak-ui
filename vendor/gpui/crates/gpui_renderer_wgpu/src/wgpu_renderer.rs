@@ -1562,6 +1562,8 @@ impl WgpuRendererCore {
                     // Surfaces are macOS-only for video playback and are not
                     // implemented by the WGPU renderer.
                     PrimitiveBatch::Surfaces(_surfaces) => {}
+                    // Fork: the window declines retained buffers before insertion.
+                    PrimitiveBatch::SpriteBuffer(_) => {}
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                     // Fork: no backdrop pass here; they paint nothing.

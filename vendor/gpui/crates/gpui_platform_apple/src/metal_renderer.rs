@@ -806,6 +806,8 @@ impl MetalRenderer {
                         instance_bindings,
                         &command_encoder,
                     ),
+                // Fork: the window declines retained buffers before insertion.
+                PrimitiveBatch::SpriteBuffer(_) => {}
                 PrimitiveBatch::Surfaces(range) => {
                     if let Err(error) = self.draw_surfaces(
                         &scene.surfaces[range.clone()],

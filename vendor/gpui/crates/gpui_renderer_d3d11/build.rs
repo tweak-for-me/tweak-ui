@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [&str; 12] = [
+const SHADER_MODULES: [&str; 13] = [
     "quad",
     "opaque_quad",
     "shadow",
@@ -18,6 +18,7 @@ const SHADER_MODULES: [&str; 12] = [
     "backdrop_downsample", // Fork: backdrop-filter passes
     "backdrop_blur",
     "backdrop_composite",
+    "sprite_buffer", // Fork: buffer-placed sprites
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).

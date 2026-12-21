@@ -608,6 +608,11 @@ priorities from the outermost layer in. Prepaint follows paint order so hitboxes
 `App::set_smooth_wheel` opts into a bounded cubic glide for wheel lines in scroll containers and lists. The duration
 sets its initial speed; zero, reduced motion and precise touchpad deltas scroll immediately. `ScrollHandle::adjust_for_reflow`
 keeps the remaining distance while measured rows settle.
+`Window::paint_ordered_sprites` paints overlapping images back to front at native resolution. Long runs on one
+atlas texture share a layer. On frequent texture switches, the scene can still merge disjoint draws.
+For fixed points, a view keeps a `SpriteBuffer` and fills equal-size image slots as needed. `Window::paint_sprite_buffer`
+projects it with a `SpriteCamera` on D3D11, keeping images upright. A false return leaves the scene untouched:
+use `paint_ordered_sprites` instead. Dropping the buffer and its last painted frame releases the GPU copy.
 D3D11 enables multithread protection only when an app asks for `d3d11_device`.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.

@@ -62,6 +62,8 @@ pub struct Scene {
     pub monochrome_sprites: Vec<MonochromeSprite>,
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
+    // Fork: a retained batch has its own place between adjacent sprite draws.
+    pub sprite_buffers: Vec<crate::PaintSpriteBuffer>,
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     pub backdrops: Vec<Backdrop>,
@@ -82,6 +84,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.subpixel_sprites.clear();
         self.polychrome_sprites.clear();
+        self.sprite_buffers.clear();
         self.surfaces.clear();
         self.native_views.clear();
         self.backdrops.clear();
@@ -150,6 +153,11 @@ impl Scene {
         }
     }
 
+    // Fork: a nested sprite batch must stay above the enclosing layer.
+    pub(crate) fn in_layer(&self) -> bool {
+        !self.layer_stack.is_empty()
+    }
+
     pub fn push_layer(&mut self) {
         self.layer_stack.push(self.layers.len());
         self.layers.push_back(Layer {
@@ -205,11 +213,7 @@ impl Scene {
                 continue;
             };
             let primitive = primitive.clone();
-            // Fork: a backdrop splits its layer, as it reads what was painted before it.
-            if matches!(
-                primitive.kind(),
-                PrimitiveKind::NativeView | PrimitiveKind::Backdrop
-            ) {
+            if primitive.kind().splits_layer() {
                 self.insert_layer_part(std::mem::take(&mut part));
                 self.insert_layer_part(vec![primitive]);
             } else {
@@ -258,8 +262,7 @@ impl Scene {
             layer.bounds = layer.bounds.join(&clipped_bounds);
             layer.max_kind = layer.max_kind.max(kind);
             layer.max_shared_kind = layer.max_shared_kind.min(kind.max_shared_kind());
-            layer.has_barrier |=
-                matches!(kind, PrimitiveKind::NativeView | PrimitiveKind::Backdrop);
+            layer.has_barrier |= kind.splits_layer();
             let index = self.paint_operations.len();
             match layer.primitives.last_mut() {
                 Some(range) if range.end == index => range.end += 1,
@@ -296,6 +299,10 @@ impl Scene {
             Primitive::PolychromeSprite(sprite) => self
                 .polychrome_sprites
                 .push(PolychromeSprite { order, ..sprite }),
+            Primitive::SpriteBuffer(mut buffer) => {
+                buffer.order = order;
+                self.sprite_buffers.push(buffer);
+            }
             Primitive::Surface(mut surface) => {
                 surface.order = order;
                 self.surfaces.push(surface);
@@ -347,6 +354,7 @@ impl Scene {
         sort_in_place(&mut self.polychrome_sprites, keys, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
         });
+        self.sprite_buffers.sort_by_key(|buffer| buffer.order);
         self.surfaces.sort_by_key(|surface| surface.order);
         self.native_views
             .sort_by_key(|native_view| native_view.order);
@@ -414,6 +422,7 @@ impl Scene {
             subpixel_sprites_iter: self.subpixel_sprites.iter().peekable(),
             polychrome_sprites_start: 0,
             polychrome_sprites_iter: self.polychrome_sprites.iter().peekable(),
+            sprite_buffers: self.sprite_buffers.iter().enumerate().peekable(),
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
             native_views_start: 0,
@@ -495,6 +504,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     SubpixelSprite,
     PolychromeSprite,
+    SpriteBuffer,
     Surface,
     /// Fork: drawn after the kinds it reads, and so after what shares its order.
     Backdrop,
@@ -502,6 +512,11 @@ pub(crate) enum PrimitiveKind {
 }
 
 impl PrimitiveKind {
+    // Fork: retained sprites must stay between earlier and later ordinary images.
+    fn splits_layer(self) -> bool {
+        matches!(self, Self::NativeView | Self::Backdrop | Self::SpriteBuffer)
+    }
+
     /// We guarantee that overlapping primitives are drawn in paint order.
     /// But, to improve GPU draw batching, the renderer sorts primitives that
     /// share a draw order by kind, then by atlas texture, and only then in
@@ -536,6 +551,7 @@ pub enum Primitive {
     MonochromeSprite(MonochromeSprite),
     SubpixelSprite(SubpixelSprite),
     PolychromeSprite(PolychromeSprite),
+    SpriteBuffer(crate::PaintSpriteBuffer),
     Surface(PaintSurface),
     NativeView(PaintNativeView),
     Backdrop(Backdrop),
@@ -552,6 +568,7 @@ impl Primitive {
             Primitive::MonochromeSprite(_) => PrimitiveKind::MonochromeSprite,
             Primitive::SubpixelSprite(_) => PrimitiveKind::SubpixelSprite,
             Primitive::PolychromeSprite(_) => PrimitiveKind::PolychromeSprite,
+            Primitive::SpriteBuffer(_) => PrimitiveKind::SpriteBuffer,
             Primitive::Surface(_) => PrimitiveKind::Surface,
             Primitive::NativeView(_) => PrimitiveKind::NativeView,
             Primitive::Backdrop(_) => PrimitiveKind::Backdrop,
@@ -567,6 +584,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::SubpixelSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
+            Primitive::SpriteBuffer(batch) => &batch.content_mask.bounds,
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::NativeView(native_view) => &native_view.bounds,
             Primitive::Backdrop(backdrop) => &backdrop.reach,
@@ -603,6 +621,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::SubpixelSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
+            Primitive::SpriteBuffer(batch) => &batch.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::NativeView(native_view) => &native_view.content_mask,
             Primitive::Backdrop(backdrop) => &backdrop.content_mask,
@@ -632,6 +651,7 @@ struct BatchIterator<'a> {
     subpixel_sprites_iter: Peekable<slice::Iter<'a, SubpixelSprite>>,
     polychrome_sprites_start: usize,
     polychrome_sprites_iter: Peekable<slice::Iter<'a, PolychromeSprite>>,
+    sprite_buffers: Peekable<std::iter::Enumerate<slice::Iter<'a, crate::PaintSpriteBuffer>>>,
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
     native_views_start: usize,
@@ -669,6 +689,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.polychrome_sprites_iter.peek().map(|s| s.order),
                 PrimitiveKind::PolychromeSprite,
+            ),
+            (
+                self.sprite_buffers.peek().map(|(_, b)| b.order),
+                PrimitiveKind::SpriteBuffer,
             ),
             (
                 self.surfaces_iter.peek().map(|s| s.order),
@@ -815,6 +839,10 @@ impl<'a> Iterator for BatchIterator<'a> {
                     range: sprites_start..sprites_end,
                 })
             }
+            PrimitiveKind::SpriteBuffer => self
+                .sprite_buffers
+                .next()
+                .map(|(index, _)| PrimitiveBatch::SpriteBuffer(index)),
             PrimitiveKind::Surface => {
                 let surfaces_start = self.surfaces_start;
                 let mut surfaces_end = surfaces_start + 1;
@@ -890,6 +918,7 @@ pub enum PrimitiveBatch {
         texture_id: AtlasTextureId,
         range: Range<usize>,
     },
+    SpriteBuffer(usize),
     Surfaces(Range<usize>),
     NativeViews(Range<usize>),
     /// Fork: drawn by a renderer with a backdrop pass; another one skips them.
@@ -925,6 +954,7 @@ impl PrimitiveBatch {
                     texture_id.index
                 )
             }
+            Self::SpriteBuffer(_) => "sprite buffer".into(),
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
             Self::NativeViews(range) => format!("native views ({})", range.len()),
             Self::Backdrops(range) => format!("backdrops ({})", range.len()),

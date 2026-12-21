@@ -74,6 +74,11 @@ use uuid::Uuid;
 pub(crate) mod a11y;
 mod native_view;
 mod prompts;
+mod sprite_buffer;
+mod sprites;
+
+// Fork: retained native sprites.
+pub use sprite_buffer::*;
 
 pub use a11y::A11ySubtreeBuilder;
 use native_view::NativeViewState;
@@ -1547,6 +1552,8 @@ pub struct Window {
     is_minimizable: bool,
     sprite_atlas: Arc<dyn PlatformAtlas>,
     image_atlas_cache: WindowImageAtlasCache,
+    // Fork: only the allocation survives an ordered sprite batch.
+    sprite_tiles: FxHashMap<ImageId, Option<AtlasTile>>,
     last_atlas_scale_factor: f32,
     text_system: Rc<WindowTextSystem>,
     glyph_cache: WindowGlyphCache,
@@ -2778,6 +2785,7 @@ impl Window {
             is_minimizable,
             sprite_atlas,
             image_atlas_cache: WindowImageAtlasCache::new(MAX_INACTIVE_IMAGE_ATLAS_BYTES),
+            sprite_tiles: FxHashMap::default(),
             last_atlas_scale_factor: scale_factor,
             text_system,
             glyph_cache: WindowGlyphCache::new(),
@@ -6130,17 +6138,10 @@ impl Window {
             let content_mask = self.snapped_content_mask();
             let opacity = self.element_opacity();
 
-            self.next_frame.scene.insert_primitive(PolychromeSprite {
-                order: 0,
-                pad: 0,
-                grayscale: false.into(),
-                bounds,
-                corner_radii: Default::default(),
-                content_mask,
-                tile,
-                opacity,
-                transformation: TransformationMatrix::unit(),
-            });
+            // Fork: emoji and native image runs use the same plain sprites.
+            self.next_frame
+                .scene
+                .insert_primitive(PolychromeSprite::plain(bounds, tile, content_mask, opacity));
         }
         Ok(())
     }
@@ -6282,6 +6283,44 @@ impl Window {
         )
     }
 
+    // Fork: an ordered batch accounts for each distinct image once, including on replay.
+    fn image_tile(&mut self, data: &Arc<RenderImage>, frame_index: usize) -> Result<AtlasTile> {
+        let params = RenderImageParams {
+            image_id: data.id,
+            frame_index,
+        };
+        let frame_size = data.size(frame_index);
+        let tile_bytes = (frame_size.width.0.max(0) as usize)
+            .saturating_mul(frame_size.height.0.max(0) as usize)
+            .saturating_mul(4);
+
+        let tile = self
+            .sprite_atlas
+            .get_or_insert_with(AtlasKey::from(params), &mut || {
+                Ok(Some((
+                    frame_size,
+                    Cow::Borrowed(
+                        data.as_bytes(frame_index)
+                            .expect("It's the caller's job to pass a valid frame index"),
+                    ),
+                )))
+            })?
+            .context("image missing from atlas")?;
+
+        let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
+            self.sprite_atlas
+                .texture_bytes(tile.texture_id)
+                .max(tile_bytes)
+        } else {
+            tile_bytes
+        };
+
+        self.next_frame.painted_images.push(params);
+        self.image_atlas_cache
+            .record_painted(data, frame_index, tile.texture_id, frame_bytes);
+        Ok(tile)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn insert_image(
         &mut self,
@@ -6303,40 +6342,7 @@ impl Window {
             return Ok(());
         }
 
-        let params = RenderImageParams {
-            image_id: data.id,
-            frame_index,
-        };
-        let frame_size = data.size(frame_index);
-        let tile_bytes = (frame_size.width.0.max(0) as usize)
-            .saturating_mul(frame_size.height.0.max(0) as usize)
-            .saturating_mul(4);
-
-        let tile = self
-            .sprite_atlas
-            .get_or_insert_with(AtlasKey::from(params), &mut || {
-                Ok(Some((
-                    frame_size,
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
-            })?
-            .expect("Callback above only returns Some");
-
-        let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
-            self.sprite_atlas
-                .texture_bytes(tile.texture_id)
-                .max(tile_bytes)
-        } else {
-            tile_bytes
-        };
-
-        self.next_frame.painted_images.push(params);
-        self.image_atlas_cache
-            .record_painted(&data, frame_index, tile.texture_id, frame_bytes);
-
+        let tile = self.image_tile(&data, frame_index)?;
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 
         let sub_tile = if visible_bounds == image_bounds {
@@ -12719,6 +12725,21 @@ mod tests {
         assert!(atlas.contains(&AtlasKey::from(params_b)));
     }
 
+    // Fork: force atlas page transitions independently of the headless allocator.
+    pub(super) fn sprite_atlas(
+        images: &[(&Arc<RenderImage>, u32)],
+    ) -> Arc<dyn crate::PlatformAtlas> {
+        let atlas = FixedTextureBytesAtlas::new(4096);
+        for (image, page) in images {
+            let params = crate::RenderImageParams {
+                image_id: image.id,
+                frame_index: 0,
+            };
+            atlas.insert_image_on_texture(params, *page).unwrap();
+        }
+        Arc::new(atlas)
+    }
+
     struct FixedTextureBytesAtlas {
         texture_bytes: usize,
         keys: parking_lot::Mutex<super::FxHashMap<AtlasKey, crate::AtlasTile>>,
@@ -12742,7 +12763,7 @@ mod tests {
                     index: texture_index,
                     kind: crate::AtlasTextureKind::Polychrome,
                 },
-                tile_id: crate::TileId(texture_index + 1),
+                tile_id: crate::TileId(params.image_id.0 as u32),
                 padding: 0,
                 bounds: Bounds {
                     origin: Point::default(),

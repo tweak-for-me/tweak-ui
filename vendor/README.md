@@ -25,6 +25,8 @@ Shapes and effects:
 - Drop shadows outside their box, as CSS: `Shadow::outside`, `Window::paint_outer_shadows`, `paint_nosed_inset_shadows`, `paint_nosed_quad`.
 - `Styled::backdrop_filter(BackdropFilter)`, `Window::paint_backdrop`: blur with a liquid glass edge. `Scene::opaque_prefix_quad_count`: the opaque prepass stops at the first backdrop.
 - `Window::paint_image_transformed`: an image turned by a matrix.
+- `Window::paint_ordered_sprites`: native-size images in paint order, batching long runs on the same atlas texture.
+- `Window::paint_sprite_buffer`: D3D11 retains ordered points and equal-size images per `SpriteBuffer`. Other renderers decline before scene insertion.
 - A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
 
 Drawing order and caching:

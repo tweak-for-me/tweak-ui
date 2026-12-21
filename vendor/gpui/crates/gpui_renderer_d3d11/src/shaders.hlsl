@@ -1576,6 +1576,71 @@ float4 surface_fragment(SurfaceFragmentInput input): SV_Target {
     return float4(saturate(rgb), 1.);
 }
 
+// Fork: sprites placed one by one from a buffer, each a cell of a packed grid in `t_sprite`.
+struct BufferSprite {
+    float2 position;
+    uint slot;
+    uint id;
+};
+
+cbuffer BufferSpriteParams: register(b2) {
+    float2 bs_center;
+    float2 bs_axis; // pixels per unit times cos, sin
+    float2 bs_origin; // already snapped
+    float2 bs_offset; // device pixels
+    Bounds bs_mask;
+    uint2 bs_hidden;
+    uint2 bs_cell_size;
+    uint bs_columns;
+    float bs_opacity;
+    uint bs_first;
+    uint bs_pad;
+};
+
+StructuredBuffer<BufferSprite> buffer_sprites: register(t1);
+
+struct BufferSpriteFragmentInput {
+    float4 position: SV_Position;
+    float2 texel_position: TEXCOORD0;
+    nointerpolation uint2 cell_origin: TEXCOORD1;
+};
+
+// Rounds halves away from zero, as Rust's `f32::round` does.
+float2 round_away(float2 v) {
+    return sign(v) * floor(abs(v) + 0.5);
+}
+
+BufferSpriteFragmentInput sprite_buffer_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    BufferSprite sprite = buffer_sprites[bs_first + instance_id];
+
+    float2 p = sprite.position - bs_center;
+    float2 turned = float2(p.x * bs_axis.x - p.y * bs_axis.y, p.x * bs_axis.y + p.y * bs_axis.x);
+    float2 origin = round_away(turned + bs_offset) + bs_origin;
+
+    float2 cell = float2(bs_cell_size);
+    Bounds bounds;
+    bounds.origin = origin;
+    bounds.size = cell;
+    ClippedVertex vertex = clip_to_mask(unit_vertex, bounds, bs_mask);
+
+    BufferSpriteFragmentInput output;
+    output.position = to_device_position_impl(vertex.position);
+    if (sprite.id == bs_hidden.x || sprite.id == bs_hidden.y) {
+        output.position = CULLED_POSITION;
+    }
+    output.texel_position = vertex.unit_vertex * cell;
+    output.cell_origin = uint2(sprite.slot % bs_columns, sprite.slot / bs_columns) * bs_cell_size;
+    return output;
+}
+
+float4 sprite_buffer_fragment(BufferSpriteFragmentInput input): SV_Target {
+    uint2 texel = min(uint2(max(input.texel_position, 0.0)), bs_cell_size - 1u);
+    float4 color = t_sprite.Load(int3(int2(input.cell_origin + texel), 0));
+    color.a *= bs_opacity;
+    return color;
+}
+
 /*
 **
 **              Backdrops
