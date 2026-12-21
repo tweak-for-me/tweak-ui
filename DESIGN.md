@@ -184,7 +184,8 @@ sends commands back, nothing else.
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
    a pointer and a stronger border under it); `capped_with(face, cap, variant, role, size, cx)` ends a control with such a cap (`capped` is it with a look-only one), and a press on the cap is its alone, never the face's: a `toggle` takes one the same way (`toggle_look(on)` gives the variant and role it draws); `grid(step, color)` fills a `relative` box with the stage's grid.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left). `.icons(paths)`
-   leads each label with its glyph; a badge at the end gives the tab its accessible description. `.compact()` uses the
+   leads each label with its glyph; a badge at the end gives the tab its accessible description. Each `.live(index)`
+   adds a dot to that tab independently of the selection. `.compact()` uses the
    tag's face. A rail tight on height closes up to the control height, then scrolls. A strip along the top wider than
    its box scrolls (except `fill`), revealing the picked tab when it first shows and when the pick changes.
 3. Components: `#[derive(IntoElement)]` structs with `RenderOnce` once a control keeps state between frames under its

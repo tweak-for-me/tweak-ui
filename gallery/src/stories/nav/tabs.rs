@@ -62,7 +62,7 @@ impl Render for Pages {
                 let pick = setter(cx, |this: &mut Self, at| this.engine = at);
                 let count = |n: &'static str| text(Text::Meta, n, cx).text_color(tokens(cx).color.text_3);
                 section("BOXED", cx)
-                    .child(tabs("engines", "Engine", ENGINES, self.engine, pick).boxed().badge(0, "9 mods", count("9")).badge(1, "41 mods", count("41")))
+                    .child(tabs("engines", "Engine", ENGINES, self.engine, pick).boxed().live(0).live(1).badge(0, "9 mods", count("9")).badge(1, "41 mods", count("41")))
                     .child(
                         tabs("engines-live", "Engine", ENGINES, 1, |_, _, _| {})
                             .boxed()

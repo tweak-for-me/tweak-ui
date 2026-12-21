@@ -26,7 +26,8 @@ const UNDERLINE: f32 = 2.;
 /// down the side as a rail (`vertical`); a tab may carry a badge. Along the top, `fill` shares the strip's width, and a
 /// strip wider than its box scrolls (wheel or touch), brought to the picked tab when it first shows and when the pick
 /// changes, and left where it was dragged otherwise. `compact` is the dense strip of a dialog; `boxed`, a few tabs in a
-/// frame. A tab may lead with a live dot, or be locked: its glyph, the faintest ink, its reason as a tip, no pick.
+/// frame. Any tabs may lead with a live dot, and a tab may be locked: its glyph, the faintest ink, its reason as a tip,
+/// no pick.
 #[derive(IntoElement)]
 pub struct Tabs {
     id: ElementId,
@@ -40,7 +41,7 @@ pub struct Tabs {
     media: bool,
     icons: Vec<&'static str>,
     badges: Vec<(usize, SharedString, AnyElement)>,
-    live: Option<usize>,
+    live: Vec<usize>,
     locked: Vec<(usize, &'static str, SharedString)>,
     root: Stateful<Div>,
 }
@@ -67,7 +68,7 @@ pub fn tabs(
         media: false,
         icons: Vec::new(),
         badges: Vec::new(),
-        live: None,
+        live: Vec::new(),
         locked: Vec::new(),
     }
 }
@@ -113,9 +114,11 @@ impl Tabs {
         self
     }
 
-    /// An accent dot before tab `at`'s label: what is running.
+    /// An accent dot before tab `at`'s label: what is running. Each call marks one more tab.
     pub fn live(mut self, at: usize) -> Self {
-        self.live = Some(at);
+        if !self.live.contains(&at) {
+            self.live.push(at);
+        }
         self
     }
 
@@ -235,7 +238,7 @@ impl RenderOnce for Tabs {
                     (false, false, true) => tab.flex_1().min_w_0().justify_center().border_b_2(),
                     (false, false, false) => tab.border_b_2(),
                 })
-                .when(live == Some(index), |tab| tab.child(dot(c.accent.base, f32::from(t.u(1.5)), cx)))
+                .when(live.contains(&index), |tab| tab.child(dot(c.accent.base, f32::from(t.u(1.5)), cx)))
                 .when_some(leading, |tab, glyph| tab.child(icon(glyph, if rail { 16. } else { GLYPH }, ink)));
             let tab = match (rail, lock) {
                 (false, _) => tab.child(label.clone()),
@@ -309,4 +312,16 @@ fn scroll_to(id: &ElementId, current: usize, window: &mut Window, cx: &mut App) 
         }
         handle.clone()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tabs;
+
+    #[test]
+    fn each_live_call_marks_one_more_tab_once() {
+        let strip = tabs("engines", "Engines", ["A", "B", "C"], 0, |_, _, _| {}).live(2).live(0).live(2);
+        assert_eq!(strip.live.len(), 2);
+        assert!(strip.live.contains(&0) && strip.live.contains(&2));
+    }
 }
