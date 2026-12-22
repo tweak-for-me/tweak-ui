@@ -50,7 +50,13 @@ pub(super) fn hide(handle: &Handle, window: &mut Window, cx: &mut App) {
     handle.state.borrow_mut().active = None;
     let overlay = handle.overlay.clone();
     // Not in a draw: a notify there would not repaint.
-    window.defer(cx, move |_, cx| drop(overlay.update(cx, |overlay, cx| overlay.hide(cx))));
+    window.defer(cx, move |window, cx| {
+        _ = overlay.update(cx, |overlay, cx| {
+            // One that only waits to show goes here: `hide` would draw the window for it.
+            overlay.request_hide(window, cx);
+            overlay.hide(cx);
+        });
+    });
 }
 
 /// A window's tooltips, made once and mounted once at its root, over the page: `Tip`s on the window's elements show
