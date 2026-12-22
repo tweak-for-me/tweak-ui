@@ -8,12 +8,14 @@ use gpui_kit::{
     prelude::*, px,
 };
 use tweak_ui::{
-    Part, Role, Stage, Text, hold_snow, look, part, tokens,
+    Part, Role, Stage, Text, effects, look, part, tokens,
     tour::Tours,
     widgets::{Dialogs, Press, Size, TipLayer, Toasts, Variant, button, hint, navigable, root_context, styled, title},
 };
 
 actions!(gallery, [ToggleTweaks, StartTour]);
+
+const HEADING: f32 = 52.;
 
 pub fn bind_keys(cx: &mut App) {
     tweak_ui::widgets::bind_keys(cx);
@@ -103,7 +105,7 @@ impl Gallery {
             .flex_none()
             .items_center()
             .justify_between()
-            .h(px(52.))
+            .h(px(HEADING))
             .px(t.u(6.))
             .child(div().flex().items_baseline().gap(t.u(2.5)).child(title(story.name, cx)).child(hint(story.group, cx)))
             .child(
@@ -121,14 +123,26 @@ impl Gallery {
             .h_full()
             .flex()
             .flex_col()
+            .relative()
             .child(self.heading(cx))
-            .child(div().id("canvas").flex_1().min_h_0().overflow_y_scroll().px(t.u(6.)).pb(t.u(8.)).child(view))
+            .child(
+                div()
+                    .id("canvas")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(t.u(6.))
+                    .pb(t.u(8.))
+                    .when(t.decor != tweak_theme::Decor::None, |canvas| canvas.mt(px(20.)))
+                    .child(view),
+            )
+            .children(effects::foreground(px(HEADING), px(0.), false, cx))
     }
 }
 
 impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        hold_snow(false, window, cx);
+        effects::hold(false, window, cx);
         let t = tokens(cx);
         let dock = StyleRefinement::default().w(px(tweaks::WIDTH)).h_full().flex_none();
         navigable(styled(div(), Text::Body, t))

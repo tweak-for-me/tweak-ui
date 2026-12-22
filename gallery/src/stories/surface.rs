@@ -1,6 +1,8 @@
 use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
 use tweak_ui::{
-    Text, garland, snowfall, tokens,
+    Text,
+    effects::{garland, snowfall},
+    tokens,
     widgets::{
         Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop, rounded_grid,
         rows, text, well,

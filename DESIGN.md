@@ -68,6 +68,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 | `pop_veil`, `pop_frost` | the same for what opens over the page: menus, popovers, dialogs | done |
 | `pop_lift` | `lift` of what opens over the page: 1 the web's step, 0.4 `hud`'s | new |
 | `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`, `artwork`, `snow`; `animated` for blobs that drift | done, no `animated` |
+| `decor` | `none`, `new-year`: decorations over the page on any stage | done |
 | `media`, `blur`, `dim`, `fps` | an image or video stage's file, px of blur (an image's), the page's color over it, frames a second at most (a video's); one file for both stages, kept across the others, dropped by `set_stage` between `image` and `video` | done |
 | `density` | `compact`, `comfortable`, `spacious`: paddings and gaps | done |
 | `scale` | the whole UI's zoom, controls included | new |
@@ -327,8 +328,13 @@ The browser shares the ground painter and its in-memory textures. File media is 
 - `snow`: a night sky with a faint aurora and falling flakes, drawn by the fork's effect shader in one pass, with no
   texture. While it is on, panels, callouts, dialog cards and solid buttons carry snow on their top edge
   (`Styled::snow`), its shape kept by the element's id. It moves at up to 75 fps with no view drawn again, only in the active
-  window at full motion; `hold_snow` stops it. The theme is dark under it, whatever `mode` says. The `winter`
-  preset wears it with gold and no blur. A renderer with no effects shows the page's color.
+  window at full motion; `effects::hold` stops every procedural layer. `Stage::fixed_mode` keeps it dark without
+  overwriting `mode`. A renderer with no effects shows the page's color.
+- `effects/` paints each effect behind the page, on faces by surface role, and over the page. The host places
+  `effects::foreground` last, giving it both bar heights and whether to keep the reading area clear.
+- `decor` is independent of the stage: `none` by default, `new-year` for a garland above the page. The host can dress
+  its own title from the same token. The `winter` preset combines both with gold and no blur. Hosts decide when to
+  offer presets; `look::switch` displays a stored patch without reporting an edit.
 - `animated`: blobs drift, paced at 30 fps; still when motion is off.
 
 GPUI lays out and paints the whole window each frame. A moving stage is a view of its own, a sibling of the cached

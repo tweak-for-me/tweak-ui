@@ -41,7 +41,7 @@ pub fn base() -> Patch {
 }
 
 /// Before `version` a file was knobs over the web's defaults, `tint` on or off, a number `font` the body's size.
-fn upgrade(mut patch: Patch) -> Patch {
+pub fn upgrade(mut patch: Patch) -> Patch {
     if patch.contains_key("version") {
         return patch;
     }
@@ -147,7 +147,7 @@ pub fn edit(current: &mut Knobs, next: &Knobs) -> Patch {
     }
     check!(
         accent, mode, contrast, ground, lift, tint, surface, veil, frost, lens, pop_veil, pop_frost, pop_lift, density, radius, text, font,
-        mono, fallbacks, style, caps, stage, media, blur, dim, art_blur, art_dim, fps, nose, motion,
+        mono, fallbacks, style, caps, stage, decor, media, blur, dim, art_blur, art_dim, fps, nose, motion,
     );
     delta
 }
@@ -242,11 +242,27 @@ mod tests {
     fn the_winter_preset_keeps_the_defaults_type_and_blurs_nothing_over_its_moving_stage() {
         let (winter, hud) = (read(&[&extending("winter")]).0, read(&[&extending("hud")]).0);
         assert_eq!(winter.stage, Stage::Snow);
+        assert_eq!(winter.decor, crate::Decor::NewYear);
         assert_eq!((winter.frost, winter.pop_frost, winter.pop_veil), (0., 0., 1.));
         let layout =
             |knobs: &Knobs| (knobs.style, knobs.caps, knobs.density, knobs.radius, knobs.text, knobs.font.clone(), knobs.mono.clone());
         assert_eq!(layout(&winter), layout(&hud));
         assert_eq!(winter.fallbacks, hud.fallbacks);
+    }
+
+    #[test]
+    fn a_stage_and_page_decor_can_be_selected_and_cleared_independently() {
+        use crate::{Decor, Effect, resolve};
+
+        let drawn = |knobs: &Knobs| resolve(knobs, &Overrides::default(), None);
+        let mut own = knobs(r#"{"stage":"snow"}"#);
+        assert_eq!((drawn(&own).stage.effect, drawn(&own).decor), (Some(Effect::Snow), Decor::None));
+        let festive = knobs(r#"{"extends":"winter","stage":"plain","mode":"light"}"#);
+        let theme = drawn(&festive);
+        assert_eq!((theme.stage.effect, theme.decor, theme.dark), (None, Decor::NewYear, false));
+        let change = edit(&mut own, &festive);
+        assert_eq!(change["decor"], "new-year");
+        assert_eq!(knobs(r#"{"extends":"winter","decor":"none"}"#).decor, Decor::None);
     }
 
     #[test]

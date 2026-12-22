@@ -11,8 +11,7 @@ use crate::{
 
 /// `picked`: what the stage's media suggested for `accent: auto`.
 pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) -> Theme {
-    // Snow falls at night.
-    let dark = knobs.mode == Mode::Dark || knobs.stage == Stage::Snow;
+    let dark = knobs.stage.fixed_mode().unwrap_or(knobs.mode) == Mode::Dark;
     // Opaque: a fill and the ink on it are picked as a pair.
     let accent = Oklch { a: 1., ..knobs.accent_color(picked) };
     let opaque = |color: Oklch| Oklch { a: 1., ..color };
@@ -149,6 +148,7 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         material,
         thumb_shadow: shadow(0., 1., 2., 0., 0.2),
         stage: stage(knobs, accent, text_1, bg_base, dark, k),
+        decor: knobs.decor,
         nose: knobs.nose,
         motion: knobs.motion,
     }
@@ -178,15 +178,16 @@ fn shadow(x: f32, y: f32, blur: f32, spread: f32, alpha: f32) -> Shadow {
 fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, contrast: f32) -> StageLook {
     let blob = |at, radii, strength: f32| Blob { at, radii, color: accent.alpha(strength).into() };
     let dots = Pattern::Dots { step: 22., color: wash(text_1, 0.08, contrast) };
-    let (pattern, blobs) = match knobs.stage {
-        Stage::Plain | Stage::Image | Stage::Video | Stage::Artwork => (None, vec![]),
-        Stage::Clean => (Some(dots), vec![blob((0.5, 0.), (0.8, 0.6), 0.1)]),
+    let (pattern, blobs, effect) = match knobs.stage {
+        Stage::Plain | Stage::Image | Stage::Video | Stage::Artwork => (None, vec![], None),
+        Stage::Clean => (Some(dots), vec![blob((0.5, 0.), (0.8, 0.6), 0.1)], None),
         Stage::Noisy => (
             Some(dots),
             vec![blob((0.2, 0.1), (0.6, 0.5), 0.28), blob((0.85, 0.8), (0.55, 0.45), 0.22), blob((0.6, 0.5), (0.4, 0.4), 0.12)],
+            None,
         ),
-        Stage::Snow => (Some(Pattern::Snow), vec![]),
-        Stage::Grid => (Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }), vec![]),
+        Stage::Snow => (None, vec![], Some(crate::Effect::Snow)),
+        Stage::Grid => (Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }), vec![], None),
     };
     let media = knobs.stage_media().map(|source| Media {
         source,
@@ -194,7 +195,7 @@ fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, c
         fps: knobs.fps.clamp(FPS.0, FPS.1).round() as u32,
         dim: base.alpha(knobs.stage_dim().clamp(0., 1.)).into(),
     });
-    StageLook { base: base.into(), pattern, blobs, media }
+    StageLook { base: base.into(), pattern, effect, blobs, media }
 }
 
 #[cfg(test)]

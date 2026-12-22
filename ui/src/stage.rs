@@ -7,7 +7,6 @@ mod picture;
 mod video;
 #[cfg(target_family = "wasm")]
 mod web;
-pub(crate) mod winter;
 
 pub(crate) use ground::paint_grid;
 #[cfg(not(target_family = "wasm"))]

@@ -102,7 +102,7 @@ pub fn pick(cx: &mut App, preset: &str) {
 
 /// A pasted theme file replaces this one, as opening it would; anything but a JSON object changes nothing.
 pub fn paste(cx: &mut App, json: &str) {
-    if let Some(file) = stored(json) {
+    if let Some(file) = parse(json) {
         replace(cx, file);
     }
 }
@@ -124,11 +124,16 @@ fn suggest(cx: &mut App, picked: Picked) {
 
 /// The user's own file, the session's keys dropped.
 fn replace(cx: &mut App, file: Patch) {
+    switch(cx, file);
+    save(cx);
+}
+
+/// Switches to another stored patch. Selecting a file is not an edit to it.
+pub fn switch(cx: &mut App, file: Patch) {
     let look = cx.global_mut::<Look>();
     look.session.clear();
-    look.file = file;
+    look.file = tweak_theme::upgrade(file);
     publish(cx);
-    save(cx);
 }
 
 fn publish(cx: &mut App) {
@@ -171,6 +176,40 @@ mod tests {
             open(cx, file, session, move |json, _| sink.borrow_mut().push(json));
         });
         (cx, saved)
+    }
+
+    #[test]
+    fn switching_to_a_legacy_file_matches_opening_it() {
+        let legacy = r#"{"font":18,"tint":false}"#;
+        let (cx, saved) = app_with_look(Some(legacy), None);
+        cx.update(|cx| {
+            let opened = knobs(cx).clone();
+            switch(cx, base());
+            switch(cx, parse(legacy).unwrap());
+            assert_eq!(knobs(cx), &opened);
+            assert!(saved.borrow().is_empty());
+        });
+    }
+
+    #[test]
+    fn switching_patches_only_saves_subsequent_edits() {
+        use tweak_theme::{Decor, Effect};
+
+        let (cx, saved) = app_with_look(None, Some(r#"{"decor":"none"}"#));
+        cx.update(|cx| {
+            switch(cx, extending("winter"));
+            assert!(saved.borrow().is_empty());
+            let stage = tokens(cx).stage.clone();
+            assert_eq!(tokens(cx).decor, Decor::NewYear);
+            tweak(cx, |knobs| knobs.decor = Decor::None);
+            assert_eq!(tokens(cx).decor, Decor::None);
+            assert_eq!(tokens(cx).stage.effect, Some(Effect::Snow));
+            assert!(std::sync::Arc::ptr_eq(&stage, &tokens(cx).stage));
+            assert_eq!(saved.borrow().len(), 1);
+            let file = parse(&saved.borrow()[0]).unwrap();
+            assert_eq!(file["extends"], "winter");
+            assert_eq!(file["decor"], "none");
+        });
     }
 
     #[test]

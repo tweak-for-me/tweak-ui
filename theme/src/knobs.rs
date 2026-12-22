@@ -48,6 +48,7 @@ pub struct Knobs {
     /// What a HUD sets in capitals: all its text, or only its captions (buttons, tabs, tags, eyebrows) and not the names.
     pub caps: Caps,
     pub stage: Stage,
+    pub decor: Decor,
     /// The file an `image` or `video` stage shows.
     pub media: Option<Arc<str>>,
     /// px of blur over an image stage.
@@ -90,6 +91,7 @@ impl Default for Knobs {
             style,
             caps,
             stage: Stage::Clean,
+            decor: Decor::None,
             media: None,
             blur: 24.,
             dim: 0.5,
@@ -157,6 +159,24 @@ choices!(Style { Soft => "Soft", Hud => "HUD" });
 choices!(Caps { All => "All", Captions => "Captions" });
 choices!(Motion { None => "None", Reduced => "Reduced", Full => "Full" });
 choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video", Artwork => "Artwork", Snow => "Snow" });
+
+/// Page decorations, independent of the background and of how the look was selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Decor {
+    None,
+    NewYear,
+}
+
+impl Stage {
+    /// A stage with its own lighting overrides the mode without changing the user's choice.
+    pub fn fixed_mode(self) -> Option<Mode> {
+        match self {
+            Self::Snow => Some(Mode::Dark),
+            _ => None,
+        }
+    }
+}
 
 impl Knobs {
     pub fn stage_media(&self) -> Option<crate::MediaSource> {

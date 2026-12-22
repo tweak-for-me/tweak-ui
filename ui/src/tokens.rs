@@ -34,6 +34,7 @@ pub struct Tokens {
     pub thumb_shadow: BoxShadow,
     /// Shared: the stage's paint closure holds it without a copy per frame.
     pub stage: Arc<StageLook<Hsla>>,
+    pub decor: theme::Decor,
     metrics: Metrics,
     font: SharedString,
     mono: SharedString,
@@ -52,6 +53,7 @@ impl Tokens {
             material: Material { panel: face(&m.panel), pop: face(&m.pop), bar: face(&m.bar) },
             thumb_shadow: shadow(&theme.thumb_shadow),
             stage: Arc::new(theme.stage.map(hsla)),
+            decor: theme.decor,
             metrics: theme.metrics,
             font: family(&theme.font),
             mono: family(&theme.mono),

@@ -163,15 +163,13 @@ pub struct Blob<C = Rgba> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pattern<C = Rgba> {
-    Dots {
-        step: f32,
-        color: C,
-    },
-    Grid {
-        step: f32,
-        color: C,
-    },
-    /// A night of falling snow, drawn by the kit.
+    Dots { step: f32, color: C },
+    Grid { step: f32, color: C },
+}
+
+/// A procedural backdrop, including its foreground and treatment of controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
     Snow,
 }
 
@@ -190,6 +188,7 @@ pub struct Media<C = Rgba> {
 pub struct StageLook<C = Rgba> {
     pub base: C,
     pub pattern: Option<Pattern<C>>,
+    pub effect: Option<Effect>,
     pub blobs: Vec<Blob<C>>,
     pub media: Option<Media<C>>,
 }
@@ -201,8 +200,8 @@ impl<C: Copy> StageLook<C> {
             pattern: self.pattern.map(|pattern| match pattern {
                 Pattern::Dots { step, color } => Pattern::Dots { step, color: f(color) },
                 Pattern::Grid { step, color } => Pattern::Grid { step, color: f(color) },
-                Pattern::Snow => Pattern::Snow,
             }),
+            effect: self.effect,
             blobs: self.blobs.iter().map(|blob| Blob { at: blob.at, radii: blob.radii, color: f(blob.color) }).collect(),
             media: self.media.as_ref().map(|media| Media {
                 source: media.source.clone(),
@@ -271,6 +270,7 @@ pub struct Theme {
     /// Under a switch's or slider's knob; a face's shadows are in its `Face`.
     pub thumb_shadow: Shadow,
     pub stage: StageLook,
+    pub decor: crate::Decor,
     /// A pop points at its target with a nose.
     pub nose: bool,
     /// How much of what moves moves: none snaps, reduced fades only, full also slides.

@@ -10,7 +10,8 @@ use gpui_kit::{
 
 use crate::{
     Face, Radius,
-    stage::{paint_grid, winter::Snowed},
+    effects::{Decorate, Surface},
+    stage::paint_grid,
     tokens,
     widgets::forward::{bare, dress, element},
 };
@@ -33,10 +34,10 @@ const DIVIDER: Pixels = px(1.);
 /// A card or panel on the stage.
 pub fn panel(cx: &App) -> Div {
     let t = tokens(cx);
-    face(&t.material.panel).rounded(t.radius(PANEL)).snowed(11., cx)
+    face(&t.material.panel).rounded(t.radius(PANEL)).decorate(Surface::Panel, cx)
 }
 
-/// A `panel` over other content, not on the stage: opaque unless the theme blurs what is behind it, and with no snow.
+/// A `panel` over other content, not on the stage: opaque unless the theme blurs what is behind it, and undecorated.
 pub fn plate(cx: &App) -> Div {
     let t = tokens(cx);
     let material = &t.material.panel;

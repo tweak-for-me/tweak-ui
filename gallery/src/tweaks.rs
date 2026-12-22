@@ -76,7 +76,9 @@ impl Gallery {
                 .child(range("Lightness", accent.l, (0.3, 0.95), 2, move |k, v| k.accent = Accent::Set(accent.with_l(v)), cx))
                 .child(range("Chroma", accent.c, (0., 0.37), 3, move |k, v| k.accent = Accent::Set(accent.with_c(v)), cx))
                 .child(range("Hue", accent.h, (0., 360.), 0, move |k, v| k.accent = Accent::Set(Oklch { h: v, ..accent }), cx)),
-            group("MODE", cx).child(pick("mode", knobs.mode, |k, v| k.mode = v)),
+            group("MODE", cx)
+                .when(knobs.stage.fixed_mode().is_some(), |group| group.hidden())
+                .child(pick("mode", knobs.mode, |k, v| k.mode = v)),
             range("Contrast", knobs.contrast, CONTRAST, 2, |k, v| k.contrast = v, cx),
             range("Ground: the page's lightness", knobs.ground, GROUND, 3, |k, v| k.ground = v, cx),
             range("Lift: panels off the page", knobs.lift, LIFT, 2, |k, v| k.lift = v, cx),

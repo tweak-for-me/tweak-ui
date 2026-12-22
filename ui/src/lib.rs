@@ -3,6 +3,7 @@
 // GPUI's own derives (through `prelude::*`) name `::gpui`: the kit is it.
 extern crate gpui_kit as gpui;
 
+pub mod effects;
 pub mod look;
 pub mod motion;
 mod part;
@@ -25,7 +26,6 @@ pub use part::{Part, part};
 #[cfg(not(target_family = "wasm"))]
 pub use stage::Artwork;
 pub use stage::Stage;
-pub use stage::winter::{garland, hold_snow, snowfall, snowy};
 pub use tokens::{Face, Tokens, hsla};
 pub use tweak_theme::{Blob, Media, Motion, Pattern, Picked, Radius, Role, StageLook, Text};
 pub use words::{Words, set_words};
