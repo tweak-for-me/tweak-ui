@@ -129,6 +129,7 @@ impl WindowsWindowState {
         min_size: Option<Size<Pixels>>,
         appearance: WindowAppearance,
         draw_coordinator: Rc<DrawCoordinator>,
+        vsync: Arc<VsyncWorker>,
     ) -> Result<Self> {
         let scale_factor = {
             let monitor_dpi = unsafe { GetDpiForWindow(hwnd) } as f32;
@@ -163,7 +164,7 @@ impl WindowsWindowState {
         let fullscreen = None;
         let initial_placement = None;
 
-        let frame_demand = Arc::new(FrameDemand::new());
+        let frame_demand = Arc::new(FrameDemand::new(vsync));
         // Fork: Wine stubs Direct Manipulation; the window then only lacks touchpad gestures.
         let direct_manipulation =
             DirectManipulationHandler::new(hwnd, scale_factor, Arc::clone(&frame_demand))
@@ -283,9 +284,9 @@ impl WindowsWindowInner {
 
     /// Whether the window is being presented: shown and not minimized. Windows
     /// has no notification for a window fully covered by other windows, so
-    /// that case reports `Visible`.
+    /// that case reports `Visible`. Fork: except under its cover.
     pub(crate) fn visibility(&self) -> WindowVisibility {
-        if window_presentation(self.hwnd) == WindowPresentation::Visible {
+        if self.state.frame_demand.presentation(self.hwnd) == WindowPresentation::Visible {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -303,6 +304,7 @@ impl WindowsWindowInner {
             context.min_size,
             context.appearance,
             context.draw_coordinator.clone(),
+            context.vsync.clone(),
         )?;
 
         Ok(Rc::new(Self {
@@ -459,6 +461,7 @@ struct WindowCreateContext {
     windows_build_number: u32,
     graphics: GraphicsSession,
     draw_coordinator: Rc<DrawCoordinator>,
+    vsync: Arc<VsyncWorker>,
     parent_hwnd: Option<HWND>,
 }
 
@@ -487,6 +490,7 @@ impl WindowsWindow {
             windows_build_number,
             graphics,
             draw_coordinator,
+            vsync,
         } = creation_info;
         register_window_class(icon);
         let parent_hwnd = if params.kind == WindowKind::Dialog {
@@ -573,6 +577,7 @@ impl WindowsWindow {
             windows_build_number,
             graphics,
             draw_coordinator,
+            vsync,
             parent_hwnd,
         };
         let creation_result = unsafe {
@@ -1040,6 +1045,10 @@ impl PlatformWindow for WindowsWindow {
         self.state.frame_demand.request();
     }
 
+    fn limit_frames(&self, until: Option<gpui_scheduler::Instant>) {
+        self.state.frame_demand.limit(until);
+    }
+
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
     }
@@ -1140,7 +1149,12 @@ impl PlatformWindow for WindowsWindow {
         }
     }
 
+    fn set_cover(&self, window: Option<isize>) {
+        self.state.frame_demand.set_cover(window);
+    }
+
     fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {
+        self.state.frame_demand.set_mirrored(on_frame.is_some());
         self.state
             .renderer
             .borrow_mut()
@@ -1847,10 +1861,26 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 pub(crate) enum WindowPresentation {
     Visible,
     Offscreen,
-    /// Minimized or cloaked by the shell: nothing says when that ends.
+    /// Cloaked by the shell: nothing says when that ends.
     Suspended,
+    /// Fork: restoring it sends `WM_SIZE`, so vsync may sleep.
+    Minimized,
     /// Fork: not shown; showing it sends `WM_WINDOWPOSCHANGED`, so vsync may sleep.
     Hidden,
+    /// Fork: all of it under its cover. Its owner tells when that ends, and an idle look finds a cover that moved.
+    Covered,
+}
+
+impl WindowPresentation {
+    /// Fork: an offscreen mirror needs frames without becoming visible.
+    pub(crate) fn is_drawable(&self) -> bool {
+        matches!(self, Self::Visible | Self::Offscreen)
+    }
+
+    /// Fork: whether only a look each vsync tells when a cloak ends. A mirrored window's lasts.
+    pub(crate) fn needs_watch(&self, mirrored: bool) -> bool {
+        matches!(self, Self::Suspended) || matches!(self, Self::Offscreen) && !mirrored
+    }
 }
 
 pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
@@ -1858,7 +1888,7 @@ pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
         return WindowPresentation::Hidden;
     }
     if unsafe { IsIconic(hwnd).as_bool() } {
-        return WindowPresentation::Suspended;
+        return WindowPresentation::Minimized;
     }
     let mut cloaked = 0u32;
     unsafe {
@@ -1874,6 +1904,33 @@ pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
     })
 }
 
+/// Fork: whether `cover`, in front, leaves nothing of `hwnd` in sight.
+pub(crate) fn covers(cover: HWND, hwnd: HWND) -> bool {
+    // SAFETY: only asks, and a window that is gone has no style.
+    let style = |hwnd| WINDOW_EX_STYLE(unsafe { get_window_long(hwnd, GWL_EXSTYLE) } as u32);
+    // What the frame of a window shows, without the borders Windows keeps invisible.
+    let bounds = |hwnd| {
+        let mut bounds = RECT::default();
+        let size = std::mem::size_of::<RECT>() as u32;
+        let to = (&raw mut bounds).cast();
+        // SAFETY: `to` is valid for writes of the size passed.
+        unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, to, size) }
+            .ok()
+            .map(|()| bounds)
+    };
+    // A layered one may be seen through.
+    !style(cover).contains(WS_EX_LAYERED)
+        && !style(hwnd).contains(WS_EX_TOPMOST)
+        && (bounds(cover).zip(bounds(hwnd))).is_some_and(|(cover, window)| encloses(cover, window))
+}
+
+fn encloses(outer: RECT, inner: RECT) -> bool {
+    outer.left <= inner.left
+        && outer.top <= inner.top
+        && outer.right >= inner.right
+        && outer.bottom >= inner.bottom
+}
+
 fn presentation_for_cloak(flags: u32) -> WindowPresentation {
     match flags {
         0 => WindowPresentation::Visible,
@@ -1884,7 +1941,7 @@ fn presentation_for_cloak(flags: u32) -> WindowPresentation {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickState, WindowPresentation::*, presentation_for_cloak};
+    use super::{ClickState, RECT, WindowPresentation::*, encloses, presentation_for_cloak};
     use gpui::{DevicePixels, MouseButton, point};
     use std::time::Duration;
     use windows::Win32::Graphics::Dwm::{
@@ -1899,6 +1956,36 @@ mod tests {
             assert_eq!(presentation_for_cloak(flag), Suspended);
             assert_eq!(presentation_for_cloak(flag | DWM_CLOAKED_APP), Suspended);
         }
+    }
+
+    #[test]
+    fn vsync_watches_only_a_cloak_no_message_ends() {
+        assert!(Suspended.needs_watch(false) && Suspended.needs_watch(true));
+        assert!(Offscreen.needs_watch(false) && !Offscreen.needs_watch(true));
+        for state in [Visible, Minimized, Hidden, Covered] {
+            assert!(!state.needs_watch(false));
+        }
+    }
+
+    #[test]
+    fn a_cover_hides_only_a_window_wholly_under_it() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let game = rect(0, 0, 1920, 1080);
+        assert!(encloses(game, game) && encloses(game, rect(320, 140, 1600, 940)));
+        for part in [
+            rect(-1, 0, 100, 100),
+            rect(0, -1, 100, 100),
+            rect(1800, 0, 1921, 100),
+            rect(0, 1000, 100, 1081),
+        ] {
+            assert!(!encloses(game, part));
+        }
+        assert!(!Covered.is_drawable());
     }
 
     #[test]

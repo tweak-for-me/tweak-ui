@@ -1712,6 +1712,11 @@ impl FramePacer {
         }
         false
     }
+
+    /// Fork: when `should_defer` stops deferring.
+    fn due(&self, minimum_interval: Option<Duration>) -> Option<Instant> {
+        Some(self.last_frame? + minimum_interval?.saturating_sub(FRAME_INTERVAL_TOLERANCE))
+    }
 }
 
 fn minimum_frame_interval(
@@ -2294,15 +2299,12 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
-                let power_state = handle
-                    .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
-                    .with_context(|| {
-                        format!(
-                            "reading power state for frame request for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                // Fork: read, not updated. An update's flush asks a frame for every window still
+                // dirty, so each frame drawn for this one was followed by an empty one.
+                let power_state = cx.app.upgrade().map(|app| {
+                    let app = app.borrow();
+                    (app.thermal_state(), app.power_mode())
+                });
 
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
@@ -2334,6 +2336,8 @@ impl Window {
                 let animation_frame_interval = scene_animation_interval
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
+                // Fork: an animation's own limit binds no other demand, so the platform is told the rest.
+                let rate_limit = min_frame_interval;
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
 
                 let now = Instant::now();
@@ -2386,6 +2390,13 @@ impl Window {
                         },
                     );
                     return;
+                }
+
+                // Fork: what is asked for from here on waits for the limit's end. Not an update, as above.
+                if let Some(app) = cx.app.upgrade()
+                    && let Some(Some(window)) = app.borrow().windows.get(handle.window_id())
+                {
+                    (window.platform_window).limit_frames(frame_pacer.due(rate_limit));
                 }
 
                 let pending_next_frame_callbacks = next_frame_callbacks.take();
@@ -2589,6 +2600,8 @@ impl Window {
 
                         window.bounds_changed(cx);
                         window.refresh();
+                        // Fork: the limit was an inactive window's, and a frame may be waiting for it.
+                        window.platform_window.limit_frames(None);
 
                         SystemWindowTabController::update_last_active(cx, window.handle.id);
                     })
@@ -6466,6 +6479,13 @@ impl Window {
         self.platform_window.d3d11_device()
     }
 
+    /// Fork: the handle of a window that may cover this one: while it is in front and over all of it, this one is `Hidden`
+    /// and draws nothing. `None` stops.
+    #[cfg(target_os = "windows")]
+    pub fn set_cover(&self, window: Option<isize>) {
+        self.platform_window.set_cover(window)
+    }
+
     /// Fork: copies each drawn frame into a texture another process opens, and calls `on_frame` after the copy;
     /// `None` stops. Only a shown window draws: to keep it out of view, cloak it rather than hide it.
     #[cfg(target_os = "windows")]
@@ -7249,7 +7269,12 @@ impl Window {
 
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
-            self.input_rate_tracker.borrow_mut().record_input();
+            let mut input_rate = self.input_rate_tracker.borrow_mut();
+            input_rate.record_input();
+            // Fork: lifts an inactive window's limit, which a frame may be waiting for.
+            if !self.active.get() && input_rate.is_high_rate() {
+                self.platform_window.limit_frames(None);
+            }
         }
         #[cfg(feature = "profiler")]
         self.window_profiler.end_input(caused_invalidation);
@@ -10809,11 +10834,9 @@ mod tests {
 
         assert!(test_window.simulate_scheduled_frame());
         assert!(
-            test_window.frame_scheduled(),
-            "presenting the frame must await one compositor callback"
+            !test_window.frame_scheduled(),
+            "Fork: the callback drew nothing, so no empty frame may follow it"
         );
-        assert!(test_window.simulate_scheduled_frame());
-        assert!(!test_window.frame_scheduled());
     }
 
     #[gpui::test]

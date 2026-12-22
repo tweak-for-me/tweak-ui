@@ -1,11 +1,17 @@
 use std::{
     sync::{
-        LazyLock,
-        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock,
+        atomic::{AtomicBool, AtomicIsize, Ordering},
     },
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
+
+use crate::{
+    VsyncWorker,
+    window::{WindowPresentation, covers, window_presentation},
+};
 use anyhow::{Context, Result};
 use gpui::FrameRequestSource;
 use gpui_util::ResultExt;
@@ -13,6 +19,7 @@ use windows::Win32::{
     Foundation::HWND,
     Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo},
     System::Performance::QueryPerformanceFrequency,
+    UI::WindowsAndMessaging::GetForegroundWindow,
 };
 
 static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
@@ -27,21 +34,85 @@ const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
 const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
 
 /// Fork: whether a window asked for a frame. Producers on the UI thread set it and
-/// the vsync thread takes it, so only a window that asked is invalidated per vblank.
-pub(crate) struct FrameDemand(AtomicBool);
+/// the vsync worker takes it, so only a window that asked is invalidated per vblank
+/// and the worker sleeps while none does.
+pub(crate) struct FrameDemand {
+    /// When the frame asked for may draw, and the end of the window's rate limit.
+    asked: Mutex<(
+        Option<gpui_scheduler::Instant>,
+        Option<gpui_scheduler::Instant>,
+    )>,
+    mirrored: AtomicBool,
+    /// The window that may cover this one, 0 for none.
+    cover: AtomicIsize,
+    worker: Arc<VsyncWorker>,
+}
 
 impl FrameDemand {
-    pub(crate) fn new() -> Self {
-        Self(AtomicBool::new(false))
+    pub(crate) fn new(worker: Arc<VsyncWorker>) -> Self {
+        Self {
+            asked: Mutex::default(),
+            mirrored: AtomicBool::new(false),
+            cover: AtomicIsize::new(0),
+            worker,
+        }
     }
 
     pub(crate) fn request(&self) {
-        self.0.store(true, Ordering::Release);
+        let (asked, limit) = &mut *self.asked.lock();
+        if asked.is_none() {
+            let now = gpui_scheduler::Instant::now();
+            *asked = Some(limit.map_or(now, |limit| limit.max(now)));
+            self.worker.wake();
+        }
     }
 
-    /// Fork: keep demand while drawing is suspended.
-    pub(crate) fn take_if_drawable(&self, drawable: bool) -> bool {
-        drawable && self.0.swap(false, Ordering::AcqRel)
+    /// No frame draws before `until`; lifted, one that waits comes at once.
+    pub(crate) fn limit(&self, until: Option<gpui_scheduler::Instant>) {
+        let (asked, limit) = &mut *self.asked.lock();
+        *limit = until;
+        if let (Some(asked), None) = (asked, until) {
+            *asked = gpui_scheduler::Instant::now();
+            self.worker.wake();
+        }
+    }
+
+    /// How long the frame asked for still waits, zero once it may draw; `None` when none is asked for.
+    pub(crate) fn wait(&self, now: gpui_scheduler::Instant) -> Option<Duration> {
+        Some((self.asked.lock().0?).saturating_duration_since(now))
+    }
+
+    pub(crate) fn take(&self) {
+        self.asked.lock().0 = None;
+    }
+
+    /// Fork: a mirrored window stays cloaked for as long as its frames are shown elsewhere. The worker
+    /// looks again: with the mirror gone, no message tells when the cloak ends.
+    pub(crate) fn set_mirrored(&self, mirrored: bool) {
+        self.mirrored.store(mirrored, Ordering::Release);
+        self.worker.wake();
+    }
+
+    pub(crate) fn is_mirrored(&self) -> bool {
+        self.mirrored.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_cover(&self, cover: Option<isize>) {
+        self.cover.store(cover.unwrap_or(0), Ordering::Release);
+        self.worker.wake();
+    }
+
+    /// How `hwnd`, this window, is presented, its cover counted.
+    pub(crate) fn presentation(&self, hwnd: HWND) -> WindowPresentation {
+        let cover = HWND(self.cover.load(Ordering::Acquire) as _);
+        let covered = || {
+            // SAFETY: takes nothing, and the handle is only compared.
+            !cover.is_invalid() && unsafe { GetForegroundWindow() } == cover && covers(cover, hwnd)
+        };
+        match window_presentation(hwnd) {
+            WindowPresentation::Visible if covered() => WindowPresentation::Covered,
+            presentation => presentation,
+        }
     }
 }
 
@@ -111,29 +182,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frame_demand_is_consumed_once() {
-        let demand = FrameDemand::new();
-        assert!(!demand.take_if_drawable(true));
-        demand.request();
-        assert!(demand.take_if_drawable(true));
-        assert!(!demand.take_if_drawable(true));
+    fn only_a_new_demand_wakes_the_worker() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
+        assert!(worker.woken_by(|| demand.request()));
+        assert!(!worker.woken_by(|| demand.request()));
+        demand.take();
+        assert!(worker.woken_by(|| demand.request()));
     }
 
     #[test]
-    fn frame_demand_is_kept_while_not_drawable() {
-        let demand = FrameDemand::new();
+    fn a_frame_waits_for_the_limits_end_until_it_is_lifted() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
+        let now = gpui_scheduler::Instant::now;
+        let end = now() + Duration::from_secs(60);
+        assert_eq!(demand.wait(now()), None);
+        demand.limit(Some(end));
+        assert!(worker.woken_by(|| demand.request()));
+        assert!(demand.wait(now()).unwrap() > Duration::ZERO);
+        assert_eq!(demand.wait(end), Some(Duration::ZERO));
+        assert!(worker.woken_by(|| demand.limit(None)));
+        assert_eq!(demand.wait(now()), Some(Duration::ZERO));
+        demand.take();
+        assert!(!worker.woken_by(|| demand.limit(None)));
+        // A limit that has ended holds nothing back.
+        demand.limit(Some(now()));
         demand.request();
-        assert!(!demand.take_if_drawable(false));
-        assert!(demand.take_if_drawable(true));
+        assert_eq!(demand.wait(now()), Some(Duration::ZERO));
     }
 
     #[test]
-    fn frame_demand_requested_after_take_is_kept() {
-        let demand = FrameDemand::new();
+    fn a_cover_set_or_gone_wakes_the_worker() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
         demand.request();
-        assert!(demand.take_if_drawable(true));
-        demand.request();
-        assert!(demand.take_if_drawable(true));
+        for cover in [Some(1), None] {
+            assert!(worker.woken_by(|| demand.set_cover(cover)));
+        }
     }
 
     #[test]

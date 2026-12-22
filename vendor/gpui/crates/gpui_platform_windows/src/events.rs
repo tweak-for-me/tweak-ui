@@ -382,7 +382,7 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    /// Fork: a shown window wakes vsync, asleep while every window is hidden. Sent once the window
+    /// Fork: a shown window wakes vsync, asleep while no window needs a frame. Sent once the window
     /// is visible, unlike `WM_SHOWWINDOW`, and for `SetWindowPos` too. `DefWindowProc` still runs.
     fn handle_window_pos_changed_msg(&self, lparam: LPARAM) -> Option<isize> {
         // SAFETY: for this message `lparam` points to the `WINDOWPOS` just applied.
@@ -423,6 +423,8 @@ impl WindowsWindowInner {
         }
 
         self.handle_size_change(new_size, scale_factor, should_resize_renderer);
+        // Fork: a restored window wakes vsync, asleep while it was minimized.
+        self.wake_vsync();
         Some(0)
     }
 

@@ -100,7 +100,7 @@ pub use keystroke::*;
 /// * Windows: `WS_VISIBLE` and the minimized state. Windows keeps compositing
 ///   covered windows for thumbnails and Alt-Tab and offers no occlusion
 ///   notification, so a fully covered window stays `Visible`. Display sleep is
-///   not reported either.
+///   not reported either. Fork: under its cover (`Window::set_cover`) it is `Hidden`.
 /// * Wayland: the `xdg_toplevel` `suspended` state (xdg-shell v6). Compositors
 ///   that don't support it never report `Hidden`.
 /// * X11: mapped state plus `VisibilityNotify`. Compositing window managers
@@ -1431,6 +1431,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    /// Fork: a frame asked for before `until`, the end of a rate limit, waits for it, and the window is
+    /// not woken to put it off. `None` lifts the limit. Ignored where the platform can't wait.
+    fn limit_frames(&self, _until: Option<gpui_scheduler::Instant>) {}
     // Fork: decline before paint if the renderer doesn't support retained sprites.
     #[doc(hidden)]
     fn prepare_sprite_buffer(
@@ -1496,6 +1499,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn d3d11_device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
         None
     }
+
+    /// Fork: see `Window::set_cover`.
+    #[cfg(target_os = "windows")]
+    fn set_cover(&self, _window: Option<isize>) {}
 
     /// Fork: copies each drawn frame into a shared texture and calls `on_frame` after the copy; `None` stops.
     #[cfg(target_os = "windows")]
