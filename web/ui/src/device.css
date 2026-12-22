@@ -25,8 +25,8 @@
 }
 
 /* Touch: a coarse pointer, or a page that asks for it (`data-touch` on the root). A finger's size, not a theme's, so
-   `--touch` (44px under it, 0 elsewhere) does not follow density. A small control alone gets an unseen hit area that
-   big; a row grows to it; controls side by side grow themselves (`max(.., var(--touch))`). */
+   `--finger` (44px) and `--touch` (the same under it, 0 elsewhere) do not follow density. A small control alone gets an
+   unseen hit area that big; a row grows to it; controls side by side grow themselves (`max(.., var(--touch))`). */
 @custom-variant touch {
     @media (pointer: coarse) {
         @slot;
@@ -38,10 +38,11 @@
 }
 
 :root {
+    --finger: 2.75rem;
     --touch: 0px;
 
     @variant touch {
-        --touch: 2.75rem;
+        --touch: var(--finger);
     }
 }
 

@@ -726,9 +726,10 @@ components only). Components follow the GPUI kit's look and behavior as web apps
   `data-motion` (`none`, `reduced`, `full`) follows `--motion-policy` and the OS preference. `applyTheme` also sets
   `data-mode` and `data-pick`; a page on a static `theme.css` sets them itself.
 - **Touch** is the kit's, not the theme's: a finger's size does not follow density. The `touch` variant is a coarse
-  pointer or `data-touch` on the root (a page that knows it is on a phone); `--touch` is 44 px under it, 0 elsewhere. A
-  control alone gets an unseen hit area (`touch-target`), a row grows (`touch-row`), controls side by side grow
-  themselves (`max(.., var(--touch))`). A mouse sees no change.
+  pointer or `data-touch` on the root (a page that knows it is on a phone); `--finger` is 44 px, `--touch` the same under
+  it, 0 elsewhere. A control alone gets an unseen hit area (`touch-target`), a row grows (`touch-row`), controls side by side grow
+  themselves (`max(.., var(--touch))`). A mouse sees no change. A button over a map or a picture is `touch`: 44 px on any
+  pointer.
 - **Taking it.** By path from a sibling checkout: `file:` to `web/ui` (a copy the consumer's lockfile owns, so one Vue
   whatever the kit's own install did; an edit to the kit needs a reinstall there). Not a workspace entry: both installs
   would write the kit's `node_modules`. By git: `github:tweak-for-me/tweak-ui#<commit>&path:/web/ui`. The kit names no

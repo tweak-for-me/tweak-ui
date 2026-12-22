@@ -31,6 +31,8 @@ const props = withDefaults(
         /** Icon only: a square, the glyph half its height; name it with `aria-label`. */
         square?: boolean
         round?: boolean
+        /** At least a finger's 44px whatever the pointer: a control over a map or a picture. */
+        touch?: boolean
         block?: boolean
         loading?: boolean
         disabled?: boolean
@@ -117,6 +119,7 @@ const shape = computed(() => {
         :class="[
             shape,
             block && 'w-full',
+            touch && (square ? 'min-h-(--finger) min-w-(--finger)' : 'min-h-(--finger)'),
             wrap ? 'min-w-0 break-words text-start' : 'whitespace-nowrap',
             // Blocks in a row share it, each no narrower than its caption.
             truncate || wrap ? 'min-w-0 max-w-full' : !block && 'shrink-0',

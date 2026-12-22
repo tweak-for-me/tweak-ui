@@ -50,6 +50,7 @@ export const States: Story = {
                 <TwButton loading tone="accent" label="Starting" />
                 <TwButton disabled label="Disabled" />
                 <TwButton variant="ghost" square aria-label="Close" icon="icon-[lucide--x]" />
+                <TwButton variant="outline" square touch aria-label="Zoom in" icon="icon-[lucide--plus]" />
                 <TwButton variant="soft" tone="accent" round square aria-label="Play" icon="icon-[lucide--play]" solid />
             </div>
         `,
