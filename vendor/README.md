@@ -33,6 +33,7 @@ Shapes and effects:
 Drawing order and caching:
 - Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
+- A replayed view's layers go into the new scene without a copy of each one (upstream's #310).
 - `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
 Windows of another program:
