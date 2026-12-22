@@ -12304,6 +12304,57 @@ mod tests {
             .unwrap();
     }
 
+    struct CachedControl;
+
+    impl Render for CachedControl {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .bg(crate::rgb(0xff0000))
+                .window_control_area(crate::WindowControlArea::Close)
+        }
+    }
+
+    #[gpui::test]
+    fn cached_view_replay_after_prepaint_retry(cx: &mut TestAppContext) {
+        struct RetryRoot(Entity<CachedControl>);
+
+        impl Render for RetryRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let child = self.0.clone();
+                canvas(
+                    move |bounds, window, cx| {
+                        let mut prepaint = |window: &mut Window| {
+                            let mut element = child
+                                .clone()
+                                .cached(crate::StyleRefinement::default().size(px(100.)))
+                                .into_any_element();
+                            element.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                            element
+                        };
+                        let _ = window.transact(|window| {
+                            prepaint(window);
+                            Err::<(), _>(())
+                        });
+                        prepaint(window)
+                    },
+                    |_, mut element, window, cx| element.paint(window, cx),
+                )
+                .size_full()
+            }
+        }
+
+        let window = cx.add_window(|_, cx| RetryRoot(cx.new(|_| CachedControl)));
+        cx.update_window(window.into(), |_, window, cx| {
+            for _ in 0..2 {
+                window.draw(cx).clear(cx);
+                assert_eq!(window.rendered_frame.scene.quads.len(), 1);
+                assert_eq!(window.rendered_frame.window_control_hitboxes.len(), 1);
+            }
+        })
+        .unwrap();
+    }
+
     #[gpui::test]
     fn cached_view_follows_inherited_opacity(cx: &mut TestAppContext) {
         struct Child {

@@ -346,6 +346,7 @@ impl DirectWriteState {
         }
         unsafe {
             let builder = factory.CreateFontFallbackBuilder()?;
+            let mut mapped = false;
             let mut unicode_ranges = Vec::new();
             for family_name in fallback_list {
                 let family_name = HSTRING::from(family_name);
@@ -379,10 +380,15 @@ impl DirectWriteState {
                     None,
                     1.0,
                 )?;
+                mapped = true;
             }
             let system_fallbacks = factory.GetSystemFontFallback()?;
             // Fork: Wine stubs `AddMappings` (E_NOTIMPL); without it only the listed families fall back.
-            builder.AddMappings(&system_fallbacks).log_err();
+            mapped |= builder.AddMappings(&system_fallbacks).log_err().is_some();
+            // Fork: Wine crashes on a fallback without a mapping; none of ours keeps the system's.
+            if !mapped {
+                return Ok(None);
+            }
             Ok(Some(builder.CreateFontFallback()?))
         }
     }
@@ -1953,7 +1959,8 @@ mod tests {
     use crate::direct_write::{StringIndexConverter, glyph_utf16_start_indices};
     use anyhow::Result;
     use gpui::{
-        Font, FontRun, FontWeight, PlatformTextSystem, TextRun, TextSystem, WindowTextSystem, px,
+        Font, FontFallbacks, FontRun, FontWeight, PlatformTextSystem, TextRun, TextSystem,
+        WindowTextSystem, px,
     };
     use std::sync::Arc;
     use windows::Win32::Graphics::DirectWrite::{DWRITE_FONT_STRETCH_NORMAL, DWRITE_TEXT_METRICS};
@@ -1996,6 +2003,24 @@ mod tests {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    // Fork: Wine crashed on the fallback made of families that are not there.
+    #[test]
+    fn a_missing_fallback_family_leaves_the_system_fallback() -> Result<()> {
+        let fonts = DirectWriteTextSystem::new()?;
+        for fallback in ["No Such Family", "Tahoma"] {
+            let font_id = fonts.font_id(&Font {
+                family: "Tahoma".into(),
+                fallbacks: Some(FontFallbacks::from_fonts(vec![fallback.into()])),
+                ..Default::default()
+            })?;
+            let text = "a\u{22EF}\u{10FFFD}";
+            let len = text.len();
+            let line = fonts.layout_line(text, px(12.0), &[FontRun { font_id, len }]);
+            assert_eq!(line.len, len);
         }
         Ok(())
     }

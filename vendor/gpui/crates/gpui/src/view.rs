@@ -319,8 +319,9 @@ struct ViewElementState {
     /// The entities the view accessed while it was last drawn, in any phase,
     /// restored when its prepaint is reused so the window stays subscribed.
     accessed_entities: FxHashSet<EntityId>,
-    /// Fork: the frame its ranges index; one replayed inside a reused ancestor keeps an older one.
-    frame: u64,
+    /// Fork: the frame its ranges index, once painted; one replayed inside a reused ancestor
+    /// keeps an older one.
+    frame: Option<u64>,
 }
 
 struct ViewElementCacheKey {
@@ -553,7 +554,7 @@ fn prepaint_view(
                     && element_state.cache_key.deferred_priority == window.deferred_priority
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
-                    && element_state.frame + 1 == window.frame_number
+                    && element_state.frame.is_some_and(|frame| frame + 1 == window.frame_number)
                     // Fork: assistive tech's nodes come from prepaint, which a reuse skips.
                     && !window.is_a11y_active()
                     && !window.uncached
@@ -564,6 +565,8 @@ fn prepaint_view(
                         .extend_accessed(element_state.accessed_entities.iter().copied());
                     let prepaint_end = window.prepaint_index();
                     element_state.prepaint_range = prepaint_start..prepaint_end;
+                    // Fork: of the frame being built, so a retried prepaint cannot replay it.
+                    element_state.frame = None;
 
                     return (None, element_state);
                 }
@@ -584,7 +587,7 @@ fn prepaint_view(
                     Some(element),
                     ViewElementState {
                         accessed_entities,
-                        frame: 0,
+                        frame: None,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
                         cache_key: ViewElementCacheKey {
@@ -655,7 +658,7 @@ fn paint_view(
 
                     let paint_end = window.paint_index();
                     element_state.paint_range = paint_start..paint_end;
-                    element_state.frame = window.frame_number;
+                    element_state.frame = Some(window.frame_number);
                     window
                         .next_frame
                         .record_reads(entity_id, &element_state.accessed_entities);

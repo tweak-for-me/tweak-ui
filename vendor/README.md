@@ -34,6 +34,7 @@ Shapes and effects:
 Drawing order and caching:
 - Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
+- A cached view whose prepaint is retried is drawn again (upstream's #559).
 - `Scene::trim`: a window's scenes give back the buffers a far larger frame grew.
 - A replayed view's layers go into the new scene without a copy of each one (upstream's #310).
 - The layout engine keeps where a node landed in one cache, not two (upstream's #333).
@@ -55,6 +56,7 @@ Smaller ones:
 - `PathPromptOptions::filter` (`FileFilter`): a file prompt with types; it picks a path without opening it.
 - `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
 - An image takes its own ratio only for an auto side: Taffy would grow a fitted image in a wide box past its bottom.
+- A notify of a released entity leaves no entry behind (upstream's #799).
 - A clickable listens to mouse moves only for its hover style or its drag (upstream's #803).
 - A file drag counts as pointer input.
 - Pictures decode from BMP, GIF, ICO, JPEG, PNG and WebP only: the other decoders only add size.
@@ -65,7 +67,7 @@ Windows:
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
 - `Window::set_cover`: under the window named, in front and over all of it, a window is `Hidden` and draws nothing. The vsync thread's look twice a second finds a cover that moved.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
-- Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
+- Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.
 - A nested message loop (COM, Wine) defers GPUI tasks and callbacks until the draw ends. D3D11 recovery keeps an owned snapshot.
 
