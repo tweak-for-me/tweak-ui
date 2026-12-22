@@ -97,6 +97,29 @@ impl Scene {
         self.animations.clear();
     }
 
+    /// Fork: `self` was just drawn and `next` is empty for the frame after it. Both give back what
+    /// this frame shows they no longer need: one large view would else hold its megabytes for as
+    /// long as the window lives.
+    pub(crate) fn trim(&mut self, next: &mut Scene) {
+        fn trim<T>(drawn: &mut Vec<T>, next: &mut Vec<T>) {
+            const KEPT: usize = 1024;
+            let enough = (drawn.len() * 2).max(KEPT);
+            for buffer in [drawn, next] {
+                if buffer.capacity() > enough * 2 {
+                    buffer.shrink_to(enough);
+                }
+            }
+        }
+        trim(&mut self.paint_operations, &mut next.paint_operations);
+        trim(&mut self.paths, &mut next.paths);
+        trim(&mut self.shadows, &mut next.shadows);
+        trim(&mut self.quads, &mut next.quads);
+        trim(&mut self.underlines, &mut next.underlines);
+        trim(&mut self.monochrome_sprites, &mut next.monochrome_sprites);
+        trim(&mut self.subpixel_sprites, &mut next.subpixel_sprites);
+        trim(&mut self.polychrome_sprites, &mut next.polychrome_sprites);
+    }
+
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
     /// sprite's color is taken as its color before the animation's alpha.
     pub(crate) fn insert_animated_sprite(
@@ -1972,6 +1995,29 @@ mod tests {
         scene.insert_primitive(quad(40.));
         scene.finish();
         assert_eq!(scene.opaque_prefix_quad_count(), 2);
+    }
+
+    #[test]
+    fn one_frame_after_a_large_one_both_scenes_give_its_buffers_back() {
+        let (mut drawn, mut next) = (Scene::default(), Scene::default());
+        let mut frame = |quads: usize| {
+            for _ in 0..quads {
+                next.insert_primitive(quad(0.));
+            }
+            std::mem::swap(&mut drawn, &mut next);
+            next.clear();
+            drawn.trim(&mut next);
+            let held = |scene: &Scene| (scene.quads.capacity(), scene.paint_operations.capacity());
+            (held(&drawn), held(&next))
+        };
+        frame(20_000);
+        let large = frame(20_000);
+        assert!(large.0.0 >= 20_000 && large.1.1 >= 20_000);
+        // Frames of a like size keep theirs, in whichever scene they are drawn.
+        assert_eq!(frame(10_000), (large.1, large.0));
+        assert_eq!(frame(20_000), large);
+        assert_eq!(frame(100), ((1024, 1024), (1024, 1024)));
+        assert_eq!(frame(100), ((1024, 1024), (1024, 1024)));
     }
 
     #[test]
