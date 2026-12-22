@@ -61,7 +61,7 @@ Windows:
 - A frame request reads the power state without an update, whose flush asked for one more, empty frame after each drawn one.
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
-- Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
+- Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.
 - A nested message loop (COM, Wine) defers GPUI tasks and callbacks until the draw ends. D3D11 recovery keeps an owned snapshot.
 
