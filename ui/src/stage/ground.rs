@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{Bounds, Corners, Edges, ElementId, Hsla, Pixels, RenderImage, Rgba, Size, Window, fill, point, px, size};
+use gpui_kit::{
+    Bounds, Corners, Edges, ElementId, Hsla, Pixels, Point, RenderImage, Rgba, Size, SpriteBuffer, SpriteCamera, SpriteInstance, Window,
+    fill, point, px, size,
+};
 use image::{Frame, RgbaImage};
 
 use crate::{self as kit, Pattern, StageLook};
@@ -16,23 +19,78 @@ pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<P
         release(id, window);
         return crate::effects::paint(effect, look.base, bounds, window);
     }
-    paint_ground(id, look, bounds, window);
+    paint_ground(id.clone(), look, bounds, window);
     // One layer orders the whole pattern at once; a pattern quad over the window would shade every pixel.
     window.paint_layer(|window| match look.pattern {
         Some(Pattern::Dots { step, color }) => {
-            let mut y = bounds.top() + px(step / 2. - 1.);
-            while y < bounds.bottom() {
-                let mut x = bounds.left() + px(step / 2. - 1.);
-                while x < bounds.right() {
-                    window.paint_quad(fill(Bounds::new(point(x, y), size(px(2.), px(2.))), color).corner_radii(px(1.)));
-                    x += px(step);
+            if !paint_dots(id, (step, color), bounds, window) {
+                for at in dots(step, bounds.size) {
+                    window.paint_quad(fill(Bounds::new(bounds.origin + at, size(DOT, DOT)), color).corner_radii(DOT / 2.));
                 }
-                y += px(step);
             }
         }
         Some(Pattern::Grid { step, color }) => paint_grid(window, bounds, step, color, Corners::default()),
         None => {}
     });
+}
+
+const DOT: Pixels = px(2.);
+
+/// The top left of each dot in `area`, one in the middle of every `step` px.
+fn dots(step: f32, area: Size<Pixels>) -> impl Iterator<Item = Point<Pixels>> {
+    let along = move |side: Pixels| (0..).map(move |i| px(step * (i as f32 + 0.5)) - DOT / 2.).take_while(move |at| *at < side);
+    along(area.height).flat_map(move |y| along(area.width).map(move |x| point(x, y)))
+}
+
+/// The dots the renderer keeps for a look, a size and a scale.
+struct Dots {
+    of: (f32, Hsla, Size<Pixels>, f32),
+    buffer: SpriteBuffer,
+    count: usize,
+}
+
+/// The pattern as one draw: a quad for each of its thousands of dots is copied and sorted every frame. False where the
+/// renderer keeps no sprites.
+fn paint_dots(id: ElementId, (step, color): (f32, Hsla), bounds: Bounds<Pixels>, window: &mut Window) -> bool {
+    let of = (step, color, bounds.size, window.scale_factor());
+    window.with_global_id(id, |id, window| {
+        window.with_element_state(id, |kept: Option<Option<Dots>>, window| {
+            let mut kept = kept.flatten().filter(|kept| kept.of == of).or_else(|| Dots::new(of, window));
+            let middle = bounds.size.center();
+            let anchor = [middle.x.as_f32(), middle.y.as_f32()];
+            let camera = SpriteCamera { center: [0.; 2], axis: [1., 0.], anchor, hidden: [None; 2] };
+            let drawn = kept.as_mut().is_none_or(|kept| window.paint_sprite_buffer(bounds, camera, &mut kept.buffer, 0..kept.count));
+            (drawn, kept)
+        })
+    })
+}
+
+impl Dots {
+    /// `None`: an area too small for one.
+    fn new(of: (f32, Hsla, Size<Pixels>, f32), window: &Window) -> Option<Self> {
+        let (step, color, area, scale) = of;
+        let snapped = |v| window.pixel_snap(v).as_f32();
+        let points: Vec<_> =
+            dots(step, area).zip(0..).map(|(at, id)| SpriteInstance { position: [snapped(at.x), snapped(at.y)], slot: 0, id }).collect();
+        let (image, count) = (dot(color, scale), points.len());
+        let mut buffer = SpriteBuffer::new(points, image.size(0), 1)?;
+        buffer.set_image(0, image);
+        Some(Self { of, buffer, count })
+    }
+}
+
+/// A dot with the edge the quad shader gives a round one, as BGRA like GPUI's images.
+fn dot(color: Hsla, scale: f32) -> Arc<RenderImage> {
+    let across = DOT.as_f32() * scale;
+    let side = across.ceil();
+    let Rgba { r, g, b, a } = color.into();
+    let byte = |v: f32| (v * 255.).round() as u8;
+    let texels = RgbaImage::from_fn(side as u32, side as u32, |x, y| {
+        let from = |at: u32| at as f32 + 0.5 - side / 2.;
+        let coverage = (0.5 + across / 2. - from(x).hypot(from(y))).clamp(0., 1.);
+        image::Rgba([byte(b), byte(g), byte(r), byte(a * coverage)])
+    });
+    Arc::new(RenderImage::new([Frame::new(texels)]))
 }
 
 /// A 1 px line every `step` px over `bounds`: GPUI has no repeating backgrounds.
@@ -235,6 +293,16 @@ mod tests {
         grid_lines(bounds, 20.375, Corners::default(), |line| lines.push(line));
         assert_eq!(lines[1].right(), bounds.right());
         assert_eq!(lines[1].bottom(), bounds.bottom());
+    }
+
+    #[test]
+    fn a_dot_sits_in_the_middle_of_every_step() {
+        let at: Vec<_> = dots(22., size(px(56.), px(30.))).map(|at| (at.x.as_f32(), at.y.as_f32())).collect();
+        assert_eq!(at, [(10., 10.), (32., 10.), (54., 10.)]);
+        assert_eq!(dots(22., size(px(10.), px(30.))).count(), 0);
+        let alphas = |scale| dot(gpui_kit::white(), scale).as_bytes(0).unwrap().iter().skip(3).step_by(4).copied().collect::<Vec<_>>();
+        assert_eq!(alphas(1.), [202; 4], "as the quad shader draws a circle of 2 px");
+        assert_eq!(alphas(1.25), [86, 191, 86, 191, 255, 191, 86, 191, 86]);
     }
 
     #[derive(Clone, Default)]
