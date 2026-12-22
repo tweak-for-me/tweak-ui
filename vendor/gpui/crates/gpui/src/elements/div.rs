@@ -3119,29 +3119,23 @@ impl Interactivity {
             })
         }
 
+        // Fork: only an element with hover state to change listens to moves (upstream's #803).
         if self.hover_style.is_some()
-            || self.base_style.mouse_cursor.is_some()
-            || cx.active_drag.is_some() && !self.drag_over_styles.is_empty()
+            && let Some(hover_state) = element_state
+                .as_ref()
+                .and_then(|state| state.hover_state.clone())
         {
-            let hitbox = hitbox.clone();
-            let hover_state = self.hover_style.as_ref().and_then(|_| {
-                element_state
-                    .as_ref()
-                    .and_then(|state| state.hover_state.as_ref())
-                    .cloned()
-            });
+            let hitbox_id = hitbox.id;
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                let hovered = hitbox.is_hovered(window);
-                let was_hovered = hover_state
-                    .as_ref()
-                    .is_some_and(|state| state.borrow().element);
-                if phase == DispatchPhase::Capture && hovered != was_hovered {
-                    if let Some(hover_state) = &hover_state {
-                        hover_state.borrow_mut().element = hovered;
-                        cx.notify(current_view);
-                    }
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let hovered = hitbox_id.is_hovered(window);
+                if hovered != hover_state.borrow().element {
+                    hover_state.borrow_mut().element = hovered;
+                    cx.notify(current_view);
                 }
             });
         }
@@ -3168,8 +3162,6 @@ impl Interactivity {
                 });
             }
         }
-
-        let drag_cursor_style = self.base_style.as_ref().mouse_cursor;
 
         let mut drag_listener = mem::take(&mut self.drag_listener);
         let drop_listeners = mem::take(&mut self.drop_listeners);
@@ -3225,11 +3217,6 @@ impl Interactivity {
                     .get_or_insert_with(Default::default)
                     .clone();
 
-                let clicked_state = element_state
-                    .clicked_state
-                    .get_or_insert_with(Default::default)
-                    .clone();
-
                 window.on_mouse_event({
                     let pending_mouse_down = pending_mouse_down.clone();
                     let hitbox = hitbox.clone();
@@ -3245,10 +3232,15 @@ impl Interactivity {
                     }
                 });
 
-                window.on_mouse_event({
+                if drag_listener.is_some() {
+                    let clicked_state = element_state
+                        .clicked_state
+                        .get_or_insert_with(Default::default)
+                        .clone();
+                    let drag_cursor_style = self.base_style.mouse_cursor;
                     let pending_mouse_down = pending_mouse_down.clone();
-                    let hitbox = hitbox.clone();
-                    move |event: &MouseMoveEvent, phase, window, cx| {
+                    let origin = hitbox.origin;
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture {
                             return;
                         }
@@ -3261,7 +3253,7 @@ impl Interactivity {
                             && mouse_down.button == MouseButton::Left
                         {
                             *clicked_state.borrow_mut() = ElementClickedState::default();
-                            let cursor_offset = event.position - hitbox.origin;
+                            let cursor_offset = event.position - origin;
                             let drag = (listener.render)(
                                 listener.value.as_ref(),
                                 cursor_offset,
@@ -3287,8 +3279,8 @@ impl Interactivity {
                             window.refresh();
                             cx.stop_propagation();
                         }
-                    }
-                });
+                    });
+                }
 
                 if is_focused {
                     // Record the focus generation at which an enter/space key
@@ -3668,7 +3660,19 @@ impl Interactivity {
                             return;
                         }
                     } else {
-                        *scroll_offset.borrow_mut() += delta;
+                        // Fork: held within the limits, so past an edge nothing is drawn (upstream's
+                        // #384). A still axis may have an offset set for the next layout.
+                        let mut offset = scroll_offset.borrow_mut();
+                        let before = *offset;
+                        if !delta.x.is_zero() {
+                            offset.x = (offset.x + delta.x).clamp(-input.max.x, px(0.));
+                        }
+                        if !delta.y.is_zero() {
+                            offset.y = (offset.y + delta.y).clamp(-input.max.y, px(0.));
+                        }
+                        if *offset == before {
+                            return;
+                        }
                     }
                     cx.notify(current_view);
                 }
@@ -6379,6 +6383,70 @@ mod tests {
         frame(cx);
         // The 20px row ends at 1020px in a 100px port.
         assert_eq!(scroll_handle.offset().y, px(-920.));
+    }
+
+    #[gpui::test]
+    fn a_clickable_with_a_cursor_listens_to_no_moves(cx: &mut TestAppContext) {
+        struct Button(Rc<Cell<usize>>);
+
+        impl Render for Button {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let clicks = self.0.clone();
+                div()
+                    .id("button")
+                    .size(px(50.))
+                    .cursor_pointer()
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+            }
+        }
+
+        let clicks = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| Button(clicks.clone()));
+        let listeners = cx.update(|window, _| window.rendered_frame.mouse_listeners.len());
+        assert!(
+            listeners <= 4,
+            "down and up for the click and the active state, not {listeners}"
+        );
+        cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
+        assert_eq!(clicks.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_precise_scroll_past_an_edge_draws_nothing(cx: &mut TestAppContext) {
+        struct Strip(ScrollHandle, Rc<Cell<usize>>);
+
+        impl Render for Strip {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.1.set(self.1.get() + 1);
+                div()
+                    .id("strip")
+                    .size(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .child(div().h(px(200.)))
+            }
+        }
+
+        let (handle, renders) = (ScrollHandle::new(), Rc::new(Cell::new(0)));
+        let (_, cx) = cx.add_window_view(|_, _| Strip(handle.clone(), renders.clone()));
+        for (delta, offset, drawn) in [
+            (40., 0., 0),
+            (-500., -100., 1),
+            (-40., -100., 0),
+            (70., -30., 1),
+        ] {
+            let before = renders.get();
+            cx.simulate_event(ScrollEvent {
+                position: point(px(50.), px(50.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                ..Default::default()
+            });
+            assert_eq!(
+                (handle.offset().y, renders.get() - before),
+                (px(offset), drawn),
+                "by {delta}"
+            );
+        }
     }
 
     #[crate::test]

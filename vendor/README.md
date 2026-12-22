@@ -16,6 +16,7 @@ Text and focus:
 
 Scroll:
 - `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
+- Precise pixels stop at the edges as they arrive, so a touchpad's glide past one draws nothing (upstream's #384).
 - `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
 - `Window::on_axis_drag` reserves one touch axis for a mounted control. Taps and along-axis releases reach that mount only. Perpendicular swipes scroll, even when the first movement is on release.
 - Web: two touches emit `PinchEvent` with the live centroid, hit-tested at the initial centroid so a release outside still reaches the canvas. `delta` is the scale ratio minus one, `rotation` the clockwise step in radians. One remaining finger pans without a tap or fling. Capture loss cancels the gesture. The browser uses `DispatchEventResult::touch_tap` for keyboard eligibility. Both new fields are wasm32-only.
@@ -33,6 +34,9 @@ Shapes and effects:
 Drawing order and caching:
 - Deferred draws are stacking contexts: a nested one stays between its layer and the next. They prepaint in paint's order.
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
+- `Scene::trim`: a window's scenes give back the buffers a far larger frame grew.
+- A replayed view's layers go into the new scene without a copy of each one (upstream's #310).
+- The layout engine keeps where a node landed in one cache, not two (upstream's #333).
 - `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
 Windows of another program:
@@ -51,6 +55,7 @@ Smaller ones:
 - `PathPromptOptions::filter` (`FileFilter`): a file prompt with types; it picks a path without opening it.
 - `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
 - An image takes its own ratio only for an auto side: Taffy would grow a fitted image in a wide box past its bottom.
+- A clickable listens to mouse moves only for its hover style or its drag (upstream's #803).
 - A file drag counts as pointer input.
 - Pictures decode from BMP, GIF, ICO, JPEG, PNG and WebP only: the other decoders only add size.
 

@@ -4426,6 +4426,7 @@ impl Window {
         self.scene_animation_interval
             .set(sprites.into_iter().chain(effects).min());
         self.next_frame.clear();
+        self.rendered_frame.scene.trim(&mut self.next_frame.scene);
         self.image_atlas_cache.finish_frame(
             self.sprite_atlas.as_ref(),
             &self.rendered_frame.painted_images,
