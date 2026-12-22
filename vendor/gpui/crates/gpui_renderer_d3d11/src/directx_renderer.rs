@@ -1,4 +1,6 @@
 mod backdrop;
+// Fork: procedural layers.
+mod effect;
 // Fork: retained sprite buffers belong to their view, not to the renderer.
 mod sprite_buffer;
 
@@ -189,6 +191,7 @@ struct DirectXRenderPipelines {
     poly_sprites: PipelineState<PolychromeSprite>,
     surfaces: PipelineState<SurfaceSprite>, // Fork: video surfaces
     sprite_program: std::sync::Weak<sprite_buffer::Program>,
+    effects: std::cell::OnceCell<Option<effect::Program>>, // Fork: made on the first one drawn
     backdrops: backdrop::Backdrops, // Fork: backdrop-filter passes
 }
 
@@ -651,6 +654,9 @@ impl D3D11Renderer {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
                 }
                 PrimitiveBatch::SpriteBuffer(index) => self.draw_sprite_buffer(&scene.sprite_buffers[index]),
+                PrimitiveBatch::Effect(index) => {
+                    self.draw_effect(&scene.effects[index], scene.effect_clock)
+                }
                 PrimitiveBatch::Surfaces(range) => {
                     self.draw_surfaces(range.start, &scene.surfaces[range])
                 }
@@ -1298,6 +1304,7 @@ impl DirectXRenderPipelines {
             poly_sprites,
             surfaces,
             sprite_program: Default::default(),
+            effects: Default::default(),
             backdrops: backdrop::Backdrops::new(device)?,
         })
     }
@@ -2077,6 +2084,7 @@ pub(crate) mod shader_resources {
         SubpixelSprite,
         PolychromeSprite,
         SpriteBuffer,
+        Effect,
         Surface,
         BackdropDownsample,
         BackdropBlur,
@@ -2131,6 +2139,8 @@ pub(crate) mod shader_resources {
             (ShaderModule::SpriteBuffer, ShaderStage::Fragment) => {
                 compiled_shader!("sprite_buffer_ps")
             }
+            (ShaderModule::Effect, ShaderStage::Vertex) => compiled_shader!("effect_vs"),
+            (ShaderModule::Effect, ShaderStage::Fragment) => compiled_shader!("effect_ps"),
             (ShaderModule::Surface, ShaderStage::Vertex) => compiled_shader!("surface_vs"),
             (ShaderModule::Surface, ShaderStage::Fragment) => compiled_shader!("surface_ps"),
             (ShaderModule::BackdropDownsample, ShaderStage::Vertex) => {

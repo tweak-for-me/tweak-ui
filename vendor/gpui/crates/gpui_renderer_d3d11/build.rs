@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [&str; 13] = [
+const SHADER_MODULES: [&str; 14] = [
     "quad",
     "opaque_quad",
     "shadow",
@@ -19,6 +19,7 @@ const SHADER_MODULES: [&str; 13] = [
     "backdrop_blur",
     "backdrop_composite",
     "sprite_buffer", // Fork: buffer-placed sprites
+    "effect",        // Fork: procedural layers
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).
@@ -37,6 +38,7 @@ fn shader_object_name(module: &str, file_suffix: &str) -> String {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
+    println!("cargo:rerun-if-changed=src/effects.hlsl");
     println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
     println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
 
@@ -103,8 +105,7 @@ mod shader_compilation {
     };
 
     pub fn compile_shaders(out_dir: &Path, debug_assertions: bool) {
-        let shader_path =
-            PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/shaders.hlsl");
+        let sources = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src");
         let fxc_path = find_fxc_compiler();
 
         let optimization_flags: &[&str] = if debug_assertions {
@@ -114,6 +115,12 @@ mod shader_compilation {
         };
 
         for module in super::SHADER_MODULES {
+            // Fork: the procedural layers have a file of their own.
+            let shader_path = sources.join(if module == "effect" {
+                "effects.hlsl"
+            } else {
+                "shaders.hlsl"
+            });
             for (entry_point_suffix, file_suffix) in super::SHADER_STAGES {
                 let entry_point = format!("{module}_{entry_point_suffix}");
                 let profile = format!("{file_suffix}_4_1");

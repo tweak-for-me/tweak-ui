@@ -297,6 +297,9 @@ pub struct Style {
     /// Fork: a nose standing out of the element toward a target.
     pub nose: Option<Nose>,
 
+    /// Fork: snow lying on the element's top edge, over its content and border, this deep.
+    pub snow: Option<Pixels>,
+
     /// The text style of this element
     #[refineable]
     pub text: TextStyleRefinement,
@@ -943,6 +946,11 @@ impl Style {
             );
         }
 
+        if let Some(depth) = self.snow {
+            let radius = corner_radii.top_left;
+            window.paint_effect(bounds, crate::EffectLayer::Cap { depth, radius });
+        }
+
         #[cfg(debug_assertions)]
         if self.debug_below {
             cx.remove_global::<DebugBelow>();
@@ -996,6 +1004,7 @@ impl Default for Style {
             box_shadow: Default::default(),
             backdrop_filter: None,
             nose: None,
+            snow: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

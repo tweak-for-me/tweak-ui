@@ -1167,6 +1167,10 @@ impl PlatformWindow for WindowsWindow {
             .prepare_sprite_buffer(buffer)
     }
 
+    fn supports_effects(&self) -> bool {
+        self.state.renderer.borrow().supports_effects()
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.state.renderer.borrow().sprite_atlas()
     }

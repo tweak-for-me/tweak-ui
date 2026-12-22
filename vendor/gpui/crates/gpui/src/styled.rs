@@ -772,6 +772,12 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Fork: lays snow up to `depth` deep on the element's top edge.
+    fn snow(mut self, depth: impl Into<crate::Pixels>) -> Self {
+        self.style().snow = Some(depth.into());
+        self
+    }
+
     /// Sets the grid columns of this element.
     fn grid_cols(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(GridTemplate {

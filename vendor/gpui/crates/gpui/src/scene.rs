@@ -67,6 +67,9 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     pub backdrops: Vec<Backdrop>,
+    // Fork: drawn from `effect_clock`, which moves with no scene built again.
+    pub effects: Vec<crate::PaintEffect>,
+    pub effect_clock: crate::EffectClock,
     animations: Vec<SpriteAnimation>,
 }
 
@@ -88,6 +91,7 @@ impl Scene {
         self.surfaces.clear();
         self.native_views.clear();
         self.backdrops.clear();
+        self.effects.clear();
         self.animations.clear();
     }
 
@@ -315,6 +319,7 @@ impl Scene {
                 backdrop.order = order;
                 self.backdrops.push(backdrop);
             }
+            Primitive::Effect(effect) => self.effects.push(crate::PaintEffect { order, ..effect }),
         }
     }
 
@@ -359,6 +364,7 @@ impl Scene {
         self.native_views
             .sort_by_key(|native_view| native_view.order);
         self.backdrops.sort_by_key(|backdrop| backdrop.order);
+        self.effects.sort_by_key(|effect| effect.order);
         self.keep_first_painted_native_views();
 
         // Sorting moved the sprites, so animations learn where theirs ended up.
@@ -423,6 +429,7 @@ impl Scene {
             polychrome_sprites_start: 0,
             polychrome_sprites_iter: self.polychrome_sprites.iter().peekable(),
             sprite_buffers: self.sprite_buffers.iter().enumerate().peekable(),
+            effects: self.effects.iter().enumerate().peekable(),
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
             native_views_start: 0,
@@ -506,6 +513,8 @@ pub(crate) enum PrimitiveKind {
     PolychromeSprite,
     SpriteBuffer,
     Surface,
+    /// Fork: a procedural layer, between what was painted before and after it.
+    Effect,
     /// Fork: drawn after the kinds it reads, and so after what shares its order.
     Backdrop,
     NativeView,
@@ -514,7 +523,10 @@ pub(crate) enum PrimitiveKind {
 impl PrimitiveKind {
     // Fork: retained sprites must stay between earlier and later ordinary images.
     fn splits_layer(self) -> bool {
-        matches!(self, Self::NativeView | Self::Backdrop | Self::SpriteBuffer)
+        matches!(
+            self,
+            Self::NativeView | Self::Backdrop | Self::SpriteBuffer | Self::Effect
+        )
     }
 
     /// We guarantee that overlapping primitives are drawn in paint order.
@@ -529,7 +541,7 @@ impl PrimitiveKind {
             Self::SubpixelSprite => Self::MonochromeSprite,
             Self::PolychromeSprite => Self::SubpixelSprite,
             // Fork: overlapping backdrops stay in distinct orders so later quads between them stay ordered.
-            Self::Backdrop => Self::Surface,
+            Self::Backdrop => Self::Effect,
             kind => kind,
         }
     }
@@ -555,6 +567,7 @@ pub enum Primitive {
     Surface(PaintSurface),
     NativeView(PaintNativeView),
     Backdrop(Backdrop),
+    Effect(crate::PaintEffect),
 }
 
 #[expect(missing_docs)]
@@ -572,6 +585,7 @@ impl Primitive {
             Primitive::Surface(_) => PrimitiveKind::Surface,
             Primitive::NativeView(_) => PrimitiveKind::NativeView,
             Primitive::Backdrop(_) => PrimitiveKind::Backdrop,
+            Primitive::Effect(_) => PrimitiveKind::Effect,
         }
     }
 
@@ -588,6 +602,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::NativeView(native_view) => &native_view.bounds,
             Primitive::Backdrop(backdrop) => &backdrop.reach,
+            Primitive::Effect(effect) => &effect.reach,
         }
     }
 
@@ -625,6 +640,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::NativeView(native_view) => &native_view.content_mask,
             Primitive::Backdrop(backdrop) => &backdrop.content_mask,
+            Primitive::Effect(effect) => &effect.content_mask,
         }
     }
 }
@@ -652,6 +668,7 @@ struct BatchIterator<'a> {
     polychrome_sprites_start: usize,
     polychrome_sprites_iter: Peekable<slice::Iter<'a, PolychromeSprite>>,
     sprite_buffers: Peekable<std::iter::Enumerate<slice::Iter<'a, crate::PaintSpriteBuffer>>>,
+    effects: Peekable<std::iter::Enumerate<slice::Iter<'a, crate::PaintEffect>>>,
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
     native_views_start: usize,
@@ -693,6 +710,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.sprite_buffers.peek().map(|(_, b)| b.order),
                 PrimitiveKind::SpriteBuffer,
+            ),
+            (
+                self.effects.peek().map(|(_, e)| e.order),
+                PrimitiveKind::Effect,
             ),
             (
                 self.surfaces_iter.peek().map(|s| s.order),
@@ -843,6 +864,10 @@ impl<'a> Iterator for BatchIterator<'a> {
                 .sprite_buffers
                 .next()
                 .map(|(index, _)| PrimitiveBatch::SpriteBuffer(index)),
+            PrimitiveKind::Effect => self
+                .effects
+                .next()
+                .map(|(index, _)| PrimitiveBatch::Effect(index)),
             PrimitiveKind::Surface => {
                 let surfaces_start = self.surfaces_start;
                 let mut surfaces_end = surfaces_start + 1;
@@ -923,6 +948,8 @@ pub enum PrimitiveBatch {
     NativeViews(Range<usize>),
     /// Fork: drawn by a renderer with a backdrop pass; another one skips them.
     Backdrops(Range<usize>),
+    /// Fork: drawn by D3D11; another renderer skips it.
+    Effect(usize),
 }
 
 impl PrimitiveBatch {
@@ -958,6 +985,7 @@ impl PrimitiveBatch {
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
             Self::NativeViews(range) => format!("native views ({})", range.len()),
             Self::Backdrops(range) => format!("backdrops ({})", range.len()),
+            Self::Effect(_) => "effect".into(),
         }
     }
 }

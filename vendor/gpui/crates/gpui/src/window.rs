@@ -72,12 +72,14 @@ use std::{
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+mod effect;
 mod native_view;
 mod prompts;
 mod sprite_buffer;
 mod sprites;
 
-// Fork: retained native sprites.
+// Fork: procedural layers, retained native sprites.
+pub use effect::*;
 pub use sprite_buffer::*;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1615,6 +1617,8 @@ pub struct Window {
     /// The rendered scene's [`Scene::animation_frame_interval`]. While it is
     /// `Some`, the scene must keep being presented even when nothing is redrawn.
     scene_animation_interval: Rc<Cell<Option<Duration>>>,
+    /// Fork: the clock of [`Self::paint_effect`]'s layers.
+    effects: effect::EffectTicker,
     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
@@ -2834,6 +2838,7 @@ impl Window {
             mirrored_cursor: RefCell::default(),
             needs_present,
             scene_animation_interval,
+            effects: Default::default(),
             input_rate_tracker,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
@@ -3459,6 +3464,7 @@ impl Window {
     pub(crate) fn advance_scene_animations(&mut self, cx: &App) {
         let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
         self.rendered_frame.scene.advance_animations(elapsed);
+        self.advance_effects(cx);
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
@@ -4402,8 +4408,10 @@ impl Window {
             self.a11y.latch_debug_tab_stop_count(count);
         }
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        let sprites = self.rendered_frame.scene.animation_frame_interval();
+        let effects = self.finish_effects(cx);
         self.scene_animation_interval
-            .set(self.rendered_frame.scene.animation_frame_interval());
+            .set(sprites.into_iter().chain(effects).min());
         self.next_frame.clear();
         self.image_atlas_cache.finish_frame(
             self.sprite_atlas.as_ref(),

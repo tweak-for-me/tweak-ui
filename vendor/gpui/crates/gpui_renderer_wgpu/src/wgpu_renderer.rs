@@ -1563,7 +1563,7 @@ impl WgpuRendererCore {
                     // implemented by the WGPU renderer.
                     PrimitiveBatch::Surfaces(_surfaces) => {}
                     // Fork: the window declines retained buffers before insertion.
-                    PrimitiveBatch::SpriteBuffer(_) => {}
+                    PrimitiveBatch::SpriteBuffer(_) | PrimitiveBatch::Effect(_) => {}
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                     // Fork: no backdrop pass here; they paint nothing.

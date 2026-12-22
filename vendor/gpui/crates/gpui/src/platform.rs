@@ -1439,6 +1439,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     ) -> Result<Option<crate::ResidentSprites>> {
         Ok(None)
     }
+    // Fork: without it procedural layers are declined before paint, so no frame is presented for them.
+    #[doc(hidden)]
+    fn supports_effects(&self) -> bool {
+        false
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn is_subpixel_rendering_supported(&self) -> bool;
 

@@ -733,6 +733,11 @@ impl PlatformWindow for TestWindow {
         ))
     }
 
+    #[cfg(test)]
+    fn supports_effects(&self) -> bool {
+        true
+    }
+
     fn sprite_atlas(&self) -> sync::Arc<dyn crate::PlatformAtlas> {
         self.0.lock().sprite_atlas.clone()
     }
