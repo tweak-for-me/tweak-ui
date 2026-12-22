@@ -1,13 +1,17 @@
 //! A tip's wiring in a headless window: the delay, the switch inside the grace period, a press, a trigger that goes.
 
-use std::{cell::RefCell, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 use gpui_kit::{
     AnyWindowHandle, Context, Entity, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, PlatformInput, Render,
     SharedString, TestAppContext, Window, div, point, prelude::*, px,
 };
 
-use super::{TipLayer, WithTip, tip};
+use super::{TipLayer, WithTip, layer, tip};
 use crate::{
     Role, Text,
     testing::{app, draw},
@@ -206,6 +210,19 @@ fn a_press_and_a_trigger_that_goes_take_their_tips_with_them() {
     draw(&mut run.cx, run.window);
     run.shown();
     assert!(run.shown().is_empty(), "B went while hovered: its tip went too");
+}
+
+#[test]
+fn a_tip_that_only_waited_goes_with_no_draw() {
+    let mut run = Run::new();
+    let draws = Rc::new(Cell::new(0));
+    let overlay = run.cx.update_window(run.window, |_, window, cx| layer::of(window, cx).unwrap().overlay.upgrade().unwrap()).unwrap();
+    let count = draws.clone();
+    run.cx.update(|cx| cx.observe(&overlay, move |_, _| count.set(count.get() + 1)).detach());
+    run.at(50., 20.);
+    run.press(50., 20.);
+    run.wait(1000);
+    assert_eq!((run.shown().len(), draws.get()), (0, 0));
 }
 
 #[test]
