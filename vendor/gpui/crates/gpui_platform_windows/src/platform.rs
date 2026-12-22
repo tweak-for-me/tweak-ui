@@ -53,6 +53,54 @@ impl TrackedWindow {
     fn as_raw(&self) -> HWND {
         self.handle.as_raw()
     }
+
+    /// Invalidates the window if it asked for a frame and can be drawn.
+    /// Fork: whether vsync is still needed: for the frame after this one, or to see a cloak end.
+    fn request_frame(
+        &self,
+        validation_number: usize,
+        signal_at: Option<gpui_scheduler::Instant>,
+        signal_source: FrameRequestSource,
+    ) -> bool {
+        let hwnd = self.as_raw();
+        let presentation = window_presentation(hwnd);
+        let presentable = presentation == WindowPresentation::Visible;
+        if self.presentable.swap(presentable, Ordering::Relaxed) != presentable {
+            if presentable {
+                // Fork: a window that can be seen again redraws, as it was invalidated every vsync.
+                self.frame_demand.request();
+            }
+            unsafe {
+                PostMessageW(
+                    Some(hwnd),
+                    WM_GPUI_PRESENTABILITY_CHANGED,
+                    WPARAM(validation_number),
+                    LPARAM(0),
+                )
+            }
+            .log_err();
+        }
+        let drawable = presentation.is_drawable();
+        if !self.frame_demand.take_if_drawable(drawable) {
+            if !drawable {
+                self.frame_signal.take();
+            }
+            return presentation.needs_watch(self.frame_demand.is_mirrored());
+        }
+        if let Some(signal_at) = signal_at {
+            self.frame_signal.record(signal_at, signal_source);
+        }
+        // Fork: a destroyed window stays listed until the main thread handles its close.
+        if let Err(e) = unsafe { RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE) }.ok() {
+            // No WM_PAINT will come to consume the signal or the demand.
+            self.frame_signal.take();
+            self.frame_demand.request();
+            if e.code() != ERROR_INVALID_WINDOW_HANDLE.to_hresult() {
+                log::error!("{e}");
+            }
+        }
+        true
+    }
 }
 
 pub struct WindowsPlatform {
@@ -60,8 +108,6 @@ pub struct WindowsPlatform {
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
     /// The windowing mode to start in, applied when `run` starts. Windowed when unset.
     initial_windowing: RefCell<Option<WindowingRequest>>,
-    /// Set to stop the current `VSyncProvider` thread, which runs while windowed.
-    vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
     // The below members will never change throughout the entire lifecycle of the app.
     /// Created with `headless()`: never windowed, and without a real text system.
     headless: bool,
@@ -101,8 +147,8 @@ pub(crate) struct WindowsPlatformState {
     /// thread; see [`DrawCoordinator`].
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     graphics: RefCell<Option<GraphicsSession>>,
-    /// Fork: the `VSyncProvider` thread, asleep while every window is hidden.
-    vsync_thread: RefCell<Option<std::thread::Thread>>,
+    /// Runs while windowed. Fork: asleep while no window needs a frame.
+    vsync: RefCell<Option<Arc<VsyncWorker>>>,
     low_power_mode_enabled: Cell<bool>,
 }
 
@@ -134,7 +180,7 @@ impl WindowsPlatformState {
             cursor_visible: Arc::new(AtomicBool::new(true)),
             draw_coordinator: Rc::new(DrawCoordinator::new()),
             graphics: RefCell::new(None),
-            vsync_thread: RefCell::new(None),
+            vsync: RefCell::new(None),
             low_power_mode_enabled: Cell::new(false),
             menus: RefCell::new(Vec::new()),
         }
@@ -282,7 +328,6 @@ impl WindowsPlatform {
             handle,
             raw_window_handles,
             initial_windowing: RefCell::new(None),
-            vsync_stop: RefCell::new(None),
             headless,
             icon,
             background_executor,
@@ -337,6 +382,8 @@ impl WindowsPlatform {
             windows_build_number: self.windows_build_number,
             graphics,
             draw_coordinator: self.inner.state.draw_coordinator.clone(),
+            vsync: (self.inner.state.vsync.borrow().clone())
+                .context("cannot open windows without vsync")?,
         })
     }
 
@@ -466,94 +513,35 @@ impl WindowsPlatform {
     /// Not joined: the thread can be sending this thread a message. It exits after its next
     /// vsync, and drops its reference to the devices then.
     fn stop_vsync(&self) {
-        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            stop.store(true, Ordering::Release);
-        }
-        // Fork: asleep, it would not see the flag.
-        if let Some(thread) = self.inner.state.vsync_thread.take() {
-            thread.unpark();
+        if let Some(worker) = self.inner.state.vsync.take() {
+            worker.stop();
         }
     }
 
-    fn begin_vsync_thread(&self, mut device_monitor: impl FnMut() -> Result<()> + Send + 'static) {
-        let stop = Arc::new(AtomicBool::new(false));
-        *self.vsync_stop.borrow_mut() = Some(stop.clone());
+    fn begin_vsync_thread(&self, device_monitor: impl FnMut() -> Result<()> + Send + 'static) {
+        let worker = Arc::new(VsyncWorker::default());
+        *self.inner.state.vsync.borrow_mut() = Some(worker.clone());
         let validation_number = self.inner.validation_number;
         let all_windows = Arc::downgrade(&self.raw_window_handles);
 
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
-                loop {
-                    let signal_source = vsync_provider.wait_for_vsync();
-                    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
-                    if stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    if let Err(err) = device_monitor() {
-                        panic!("Device lost: {err}");
-                    }
-                    let Some(all_windows) = all_windows.upgrade() else {
-                        break;
-                    };
-                    let mut all_hidden = true;
-                    for hwnd in all_windows.read().iter() {
-                        let presentation = window_presentation(hwnd.as_raw());
-                        all_hidden &= presentation == WindowPresentation::Hidden;
-                        let presentable = presentation == WindowPresentation::Visible;
-                        if hwnd.presentable.swap(presentable, Ordering::Relaxed) != presentable {
-                            if presentable {
-                                // Fork: a window that can be seen again redraws, as it was invalidated every vsync.
-                                hwnd.frame_demand.request();
-                            }
-                            unsafe {
-                                PostMessageW(
-                                    Some(hwnd.as_raw()),
-                                    WM_GPUI_PRESENTABILITY_CHANGED,
-                                    WPARAM(validation_number),
-                                    LPARAM(0),
-                                )
-                            }
-                            .log_err();
+                worker.run(
+                    || vsync_provider.wait_for_vsync(),
+                    device_monitor,
+                    |at, source| {
+                        let all_windows = all_windows.upgrade()?;
+                        let mut needs_vsync = false;
+                        for window in all_windows.read().iter() {
+                            needs_vsync |= window.request_frame(validation_number, at, source);
                         }
-                        // Fork: an offscreen mirror needs frames without becoming visible.
-                        let drawable = !matches!(
-                            presentation,
-                            WindowPresentation::Suspended | WindowPresentation::Hidden
-                        );
-                        if !hwnd.frame_demand.take_if_drawable(drawable) {
-                            if !drawable {
-                                hwnd.frame_signal.take();
-                            }
-                            continue;
-                        }
-                        if let Some(signal_at) = signal_at {
-                            hwnd.frame_signal.record(signal_at, signal_source);
-                        }
-                        unsafe {
-                            // Fork: a destroyed window stays listed until the main thread handles its close.
-                            if let Err(e) =
-                                RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE).ok()
-                            {
-                                // No WM_PAINT will come to consume the signal or the demand.
-                                hwnd.frame_signal.take();
-                                hwnd.frame_demand.request();
-                                if e.code() != ERROR_INVALID_WINDOW_HANDLE.to_hresult() {
-                                    log::error!("{e}");
-                                }
-                            }
-                        }
-                    }
-                    // Fork: no window to draw until one shows, which wakes this thread.
-                    drop(all_windows);
-                    if all_hidden {
-                        std::thread::park();
-                    }
-                }
+                        Some(needs_vsync)
+                    },
+                );
             })
             .unwrap();
-        *self.inner.state.vsync_thread.borrow_mut() = Some(thread.thread().clone());
     }
 }
 
@@ -1382,10 +1370,10 @@ impl WindowsPlatformInner {
         }
     }
 
-    /// Fork: wakes the vsync thread, asleep while every window is hidden.
+    /// Fork: wakes the vsync worker, asleep while no window needs a frame.
     pub(crate) fn wake_vsync(&self) {
-        if let Some(thread) = &*self.state.vsync_thread.borrow() {
-            thread.unpark();
+        if let Some(worker) = &*self.state.vsync.borrow() {
+            worker.wake();
         }
     }
 
@@ -1623,6 +1611,8 @@ pub(crate) struct WindowCreationInfo {
     pub(crate) graphics: GraphicsSession,
     /// Shared with [`WindowsPlatformState::draw_coordinator`] and every other window.
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
+    /// Fork: woken by the window's demand for frames.
+    pub(crate) vsync: Arc<VsyncWorker>,
 }
 
 struct PlatformWindowCreateContext {

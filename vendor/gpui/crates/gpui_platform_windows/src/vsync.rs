@@ -1,11 +1,12 @@
 use std::{
     sync::{
-        LazyLock,
+        Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
 
+use crate::VsyncWorker;
 use anyhow::{Context, Result};
 use gpui::FrameRequestSource;
 use gpui_util::ResultExt;
@@ -27,21 +28,43 @@ const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
 const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
 
 /// Fork: whether a window asked for a frame. Producers on the UI thread set it and
-/// the vsync thread takes it, so only a window that asked is invalidated per vblank.
-pub(crate) struct FrameDemand(AtomicBool);
+/// the vsync worker takes it, so only a window that asked is invalidated per vblank
+/// and the worker sleeps while none does.
+pub(crate) struct FrameDemand {
+    asked: AtomicBool,
+    mirrored: AtomicBool,
+    worker: Arc<VsyncWorker>,
+}
 
 impl FrameDemand {
-    pub(crate) fn new() -> Self {
-        Self(AtomicBool::new(false))
+    pub(crate) fn new(worker: Arc<VsyncWorker>) -> Self {
+        Self {
+            asked: AtomicBool::new(false),
+            mirrored: AtomicBool::new(false),
+            worker,
+        }
     }
 
     pub(crate) fn request(&self) {
-        self.0.store(true, Ordering::Release);
+        if !self.asked.swap(true, Ordering::AcqRel) {
+            self.worker.wake();
+        }
     }
 
     /// Fork: keep demand while drawing is suspended.
     pub(crate) fn take_if_drawable(&self, drawable: bool) -> bool {
-        drawable && self.0.swap(false, Ordering::AcqRel)
+        drawable && self.asked.swap(false, Ordering::AcqRel)
+    }
+
+    /// Fork: a mirrored window stays cloaked for as long as its frames are shown elsewhere. The worker
+    /// looks again: with the mirror gone, no message tells when the cloak ends.
+    pub(crate) fn set_mirrored(&self, mirrored: bool) {
+        self.mirrored.store(mirrored, Ordering::Release);
+        self.worker.wake();
+    }
+
+    pub(crate) fn is_mirrored(&self) -> bool {
+        self.mirrored.load(Ordering::Acquire)
     }
 }
 
@@ -111,8 +134,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_new_demand_wakes_the_worker() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
+        assert!(worker.woken_by(|| demand.request()));
+        assert!(!worker.woken_by(|| demand.request()));
+        // Kept while the window can't be drawn, it wakes no one again until it is taken.
+        assert!(!demand.take_if_drawable(false));
+        assert!(!worker.woken_by(|| demand.request()));
+        assert!(demand.take_if_drawable(true));
+        assert!(worker.woken_by(|| demand.request()));
+    }
+
+    #[test]
     fn frame_demand_is_consumed_once() {
-        let demand = FrameDemand::new();
+        let demand = FrameDemand::new(Arc::default());
         assert!(!demand.take_if_drawable(true));
         demand.request();
         assert!(demand.take_if_drawable(true));
@@ -121,7 +157,7 @@ mod tests {
 
     #[test]
     fn frame_demand_is_kept_while_not_drawable() {
-        let demand = FrameDemand::new();
+        let demand = FrameDemand::new(Arc::default());
         demand.request();
         assert!(!demand.take_if_drawable(false));
         assert!(demand.take_if_drawable(true));
@@ -129,7 +165,7 @@ mod tests {
 
     #[test]
     fn frame_demand_requested_after_take_is_kept() {
-        let demand = FrameDemand::new();
+        let demand = FrameDemand::new(Arc::default());
         demand.request();
         assert!(demand.take_if_drawable(true));
         demand.request();

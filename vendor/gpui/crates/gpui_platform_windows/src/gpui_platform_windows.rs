@@ -15,6 +15,7 @@ mod system_notifications;
 mod system_settings;
 mod util;
 mod vsync;
+mod vsync_worker;
 mod window;
 mod wrapper;
 
@@ -30,6 +31,7 @@ pub(crate) use system_notifications::*;
 pub(crate) use system_settings::*;
 pub(crate) use util::*;
 pub(crate) use vsync::*;
+pub(crate) use vsync_worker::*;
 pub(crate) use window::*;
 pub(crate) use wrapper::*;
 

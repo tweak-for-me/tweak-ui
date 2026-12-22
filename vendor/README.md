@@ -55,7 +55,7 @@ Smaller ones:
 - Pictures decode from BMP, GIF, ICO, JPEG, PNG and WebP only: the other decoders only add size.
 
 Windows:
-- Vsync wakes a window only on frame demand. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
+- Vsync wakes a window only on frame demand, and its thread sleeps while no window needs a frame (upstream's worker, #711 and #757), looking at the device twice a second. A cloak ends without a message, so a cloaked window keeps it awake unless it is mirrored. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback, optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.

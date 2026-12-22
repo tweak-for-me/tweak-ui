@@ -129,6 +129,7 @@ impl WindowsWindowState {
         min_size: Option<Size<Pixels>>,
         appearance: WindowAppearance,
         draw_coordinator: Rc<DrawCoordinator>,
+        vsync: Arc<VsyncWorker>,
     ) -> Result<Self> {
         let scale_factor = {
             let monitor_dpi = unsafe { GetDpiForWindow(hwnd) } as f32;
@@ -163,7 +164,7 @@ impl WindowsWindowState {
         let fullscreen = None;
         let initial_placement = None;
 
-        let frame_demand = Arc::new(FrameDemand::new());
+        let frame_demand = Arc::new(FrameDemand::new(vsync));
         // Fork: Wine stubs Direct Manipulation; the window then only lacks touchpad gestures.
         let direct_manipulation =
             DirectManipulationHandler::new(hwnd, scale_factor, Arc::clone(&frame_demand))
@@ -303,6 +304,7 @@ impl WindowsWindowInner {
             context.min_size,
             context.appearance,
             context.draw_coordinator.clone(),
+            context.vsync.clone(),
         )?;
 
         Ok(Rc::new(Self {
@@ -459,6 +461,7 @@ struct WindowCreateContext {
     windows_build_number: u32,
     graphics: GraphicsSession,
     draw_coordinator: Rc<DrawCoordinator>,
+    vsync: Arc<VsyncWorker>,
     parent_hwnd: Option<HWND>,
 }
 
@@ -487,6 +490,7 @@ impl WindowsWindow {
             windows_build_number,
             graphics,
             draw_coordinator,
+            vsync,
         } = creation_info;
         register_window_class(icon);
         let parent_hwnd = if params.kind == WindowKind::Dialog {
@@ -573,6 +577,7 @@ impl WindowsWindow {
             windows_build_number,
             graphics,
             draw_coordinator,
+            vsync,
             parent_hwnd,
         };
         let creation_result = unsafe {
@@ -1141,6 +1146,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {
+        self.state.frame_demand.set_mirrored(on_frame.is_some());
         self.state
             .renderer
             .borrow_mut()
@@ -1847,10 +1853,24 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 pub(crate) enum WindowPresentation {
     Visible,
     Offscreen,
-    /// Minimized or cloaked by the shell: nothing says when that ends.
+    /// Cloaked by the shell: nothing says when that ends.
     Suspended,
+    /// Fork: restoring it sends `WM_SIZE`, so vsync may sleep.
+    Minimized,
     /// Fork: not shown; showing it sends `WM_WINDOWPOSCHANGED`, so vsync may sleep.
     Hidden,
+}
+
+impl WindowPresentation {
+    /// Fork: an offscreen mirror needs frames without becoming visible.
+    pub(crate) fn is_drawable(&self) -> bool {
+        matches!(self, Self::Visible | Self::Offscreen)
+    }
+
+    /// Fork: whether only a look each vsync tells when a cloak ends. A mirrored window's lasts.
+    pub(crate) fn needs_watch(&self, mirrored: bool) -> bool {
+        matches!(self, Self::Suspended) || matches!(self, Self::Offscreen) && !mirrored
+    }
 }
 
 pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
@@ -1858,7 +1878,7 @@ pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
         return WindowPresentation::Hidden;
     }
     if unsafe { IsIconic(hwnd).as_bool() } {
-        return WindowPresentation::Suspended;
+        return WindowPresentation::Minimized;
     }
     let mut cloaked = 0u32;
     unsafe {
@@ -1898,6 +1918,15 @@ mod tests {
         for flag in [DWM_CLOAKED_SHELL, DWM_CLOAKED_INHERITED] {
             assert_eq!(presentation_for_cloak(flag), Suspended);
             assert_eq!(presentation_for_cloak(flag | DWM_CLOAKED_APP), Suspended);
+        }
+    }
+
+    #[test]
+    fn vsync_watches_only_a_cloak_no_message_ends() {
+        assert!(Suspended.needs_watch(false) && Suspended.needs_watch(true));
+        assert!(Offscreen.needs_watch(false) && !Offscreen.needs_watch(true));
+        for state in [Visible, Minimized, Hidden] {
+            assert!(!state.needs_watch(false));
         }
     }
 
