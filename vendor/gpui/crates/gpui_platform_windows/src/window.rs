@@ -1045,6 +1045,10 @@ impl PlatformWindow for WindowsWindow {
         self.state.frame_demand.request();
     }
 
+    fn limit_frames(&self, until: Option<gpui_scheduler::Instant>) {
+        self.state.frame_demand.limit(until);
+    }
+
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
     }

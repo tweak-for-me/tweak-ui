@@ -8,6 +8,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use anyhow::{Context as _, Result, anyhow};
@@ -39,6 +40,9 @@ use crate::*;
 use gpui::*;
 use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow};
 
+/// Windows' default timer resolution.
+const TIMER_TICK: Duration = Duration::from_millis(16);
+
 struct TrackedWindow {
     handle: SafeHwnd,
     frame_signal: Arc<PlatformFrameSignal>,
@@ -55,13 +59,14 @@ impl TrackedWindow {
     }
 
     /// Invalidates the window if it asked for a frame and can be drawn.
-    /// Fork: whether vsync is still needed: for the frame after this one, or to see a cloak end.
+    /// Fork: how long the vsync worker may sleep; not at all while a frame may follow this one or
+    /// a cloak may end.
     fn request_frame(
         &self,
         validation_number: usize,
         signal_at: Option<gpui_scheduler::Instant>,
         signal_source: FrameRequestSource,
-    ) -> bool {
+    ) -> Duration {
         let hwnd = self.as_raw();
         let presentation = window_presentation(hwnd);
         let presentable = presentation == WindowPresentation::Visible;
@@ -80,13 +85,20 @@ impl TrackedWindow {
             }
             .log_err();
         }
+        // Fork: keep demand while drawing is suspended.
         let drawable = presentation.is_drawable();
-        if !self.frame_demand.take_if_drawable(drawable) {
+        let wait = (self.frame_demand.wait(gpui_scheduler::Instant::now())).filter(|_| drawable);
+        if wait != Some(Duration::ZERO) {
             if !drawable {
                 self.frame_signal.take();
             }
-            return presentation.needs_watch(self.frame_demand.is_mirrored());
+            if presentation.needs_watch(self.frame_demand.is_mirrored()) {
+                return Duration::ZERO;
+            }
+            // A timed wait can end a whole timer tick late, so vsync covers the last one.
+            return wait.map_or(VsyncWorker::IDLE, |wait| wait.saturating_sub(TIMER_TICK));
         }
+        self.frame_demand.take();
         if let Some(signal_at) = signal_at {
             self.frame_signal.record(signal_at, signal_source);
         }
@@ -99,7 +111,7 @@ impl TrackedWindow {
                 log::error!("{e}");
             }
         }
-        true
+        Duration::ZERO
     }
 }
 
@@ -533,11 +545,10 @@ impl WindowsPlatform {
                     device_monitor,
                     |at, source| {
                         let all_windows = all_windows.upgrade()?;
-                        let mut needs_vsync = false;
-                        for window in all_windows.read().iter() {
-                            needs_vsync |= window.request_frame(validation_number, at, source);
-                        }
-                        Some(needs_vsync)
+                        let sleeps = (all_windows.read().iter())
+                            .map(|window| window.request_frame(validation_number, at, source))
+                            .min();
+                        Some(sleeps.unwrap_or(VsyncWorker::IDLE))
                     },
                 );
             })

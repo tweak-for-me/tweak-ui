@@ -6,6 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
+
 use crate::VsyncWorker;
 use anyhow::{Context, Result};
 use gpui::FrameRequestSource;
@@ -31,7 +33,11 @@ const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
 /// the vsync worker takes it, so only a window that asked is invalidated per vblank
 /// and the worker sleeps while none does.
 pub(crate) struct FrameDemand {
-    asked: AtomicBool,
+    /// When the frame asked for may draw, and the end of the window's rate limit.
+    asked: Mutex<(
+        Option<gpui_scheduler::Instant>,
+        Option<gpui_scheduler::Instant>,
+    )>,
     mirrored: AtomicBool,
     worker: Arc<VsyncWorker>,
 }
@@ -39,21 +45,38 @@ pub(crate) struct FrameDemand {
 impl FrameDemand {
     pub(crate) fn new(worker: Arc<VsyncWorker>) -> Self {
         Self {
-            asked: AtomicBool::new(false),
+            asked: Mutex::default(),
             mirrored: AtomicBool::new(false),
             worker,
         }
     }
 
     pub(crate) fn request(&self) {
-        if !self.asked.swap(true, Ordering::AcqRel) {
+        let (asked, limit) = &mut *self.asked.lock();
+        if asked.is_none() {
+            let now = gpui_scheduler::Instant::now();
+            *asked = Some(limit.map_or(now, |limit| limit.max(now)));
             self.worker.wake();
         }
     }
 
-    /// Fork: keep demand while drawing is suspended.
-    pub(crate) fn take_if_drawable(&self, drawable: bool) -> bool {
-        drawable && self.asked.swap(false, Ordering::AcqRel)
+    /// No frame draws before `until`; lifted, one that waits comes at once.
+    pub(crate) fn limit(&self, until: Option<gpui_scheduler::Instant>) {
+        let (asked, limit) = &mut *self.asked.lock();
+        *limit = until;
+        if let (Some(asked), None) = (asked, until) {
+            *asked = gpui_scheduler::Instant::now();
+            self.worker.wake();
+        }
+    }
+
+    /// How long the frame asked for still waits, zero once it may draw; `None` when none is asked for.
+    pub(crate) fn wait(&self, now: gpui_scheduler::Instant) -> Option<Duration> {
+        Some((self.asked.lock().0?).saturating_duration_since(now))
+    }
+
+    pub(crate) fn take(&self) {
+        self.asked.lock().0 = None;
     }
 
     /// Fork: a mirrored window stays cloaked for as long as its frames are shown elsewhere. The worker
@@ -139,37 +162,29 @@ mod tests {
         let demand = FrameDemand::new(worker.clone());
         assert!(worker.woken_by(|| demand.request()));
         assert!(!worker.woken_by(|| demand.request()));
-        // Kept while the window can't be drawn, it wakes no one again until it is taken.
-        assert!(!demand.take_if_drawable(false));
-        assert!(!worker.woken_by(|| demand.request()));
-        assert!(demand.take_if_drawable(true));
+        demand.take();
         assert!(worker.woken_by(|| demand.request()));
     }
 
     #[test]
-    fn frame_demand_is_consumed_once() {
-        let demand = FrameDemand::new(Arc::default());
-        assert!(!demand.take_if_drawable(true));
+    fn a_frame_waits_for_the_limits_end_until_it_is_lifted() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
+        let now = gpui_scheduler::Instant::now;
+        let end = now() + Duration::from_secs(60);
+        assert_eq!(demand.wait(now()), None);
+        demand.limit(Some(end));
+        assert!(worker.woken_by(|| demand.request()));
+        assert!(demand.wait(now()).unwrap() > Duration::ZERO);
+        assert_eq!(demand.wait(end), Some(Duration::ZERO));
+        assert!(worker.woken_by(|| demand.limit(None)));
+        assert_eq!(demand.wait(now()), Some(Duration::ZERO));
+        demand.take();
+        assert!(!worker.woken_by(|| demand.limit(None)));
+        // A limit that has ended holds nothing back.
+        demand.limit(Some(now()));
         demand.request();
-        assert!(demand.take_if_drawable(true));
-        assert!(!demand.take_if_drawable(true));
-    }
-
-    #[test]
-    fn frame_demand_is_kept_while_not_drawable() {
-        let demand = FrameDemand::new(Arc::default());
-        demand.request();
-        assert!(!demand.take_if_drawable(false));
-        assert!(demand.take_if_drawable(true));
-    }
-
-    #[test]
-    fn frame_demand_requested_after_take_is_kept() {
-        let demand = FrameDemand::new(Arc::default());
-        demand.request();
-        assert!(demand.take_if_drawable(true));
-        demand.request();
-        assert!(demand.take_if_drawable(true));
+        assert_eq!(demand.wait(now()), Some(Duration::ZERO));
     }
 
     #[test]

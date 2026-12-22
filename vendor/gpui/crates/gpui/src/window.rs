@@ -1712,6 +1712,11 @@ impl FramePacer {
         }
         false
     }
+
+    /// Fork: when `should_defer` stops deferring.
+    fn due(&self, minimum_interval: Option<Duration>) -> Option<Instant> {
+        Some(self.last_frame? + minimum_interval?.saturating_sub(FRAME_INTERVAL_TOLERANCE))
+    }
 }
 
 fn minimum_frame_interval(
@@ -2331,6 +2336,8 @@ impl Window {
                 let animation_frame_interval = scene_animation_interval
                     .get()
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
+                // Fork: an animation's own limit binds no other demand, so the platform is told the rest.
+                let rate_limit = min_frame_interval;
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
 
                 let now = Instant::now();
@@ -2383,6 +2390,13 @@ impl Window {
                         },
                     );
                     return;
+                }
+
+                // Fork: what is asked for from here on waits for the limit's end. Not an update, as above.
+                if let Some(app) = cx.app.upgrade()
+                    && let Some(Some(window)) = app.borrow().windows.get(handle.window_id())
+                {
+                    (window.platform_window).limit_frames(frame_pacer.due(rate_limit));
                 }
 
                 let pending_next_frame_callbacks = next_frame_callbacks.take();
@@ -2586,6 +2600,8 @@ impl Window {
 
                         window.bounds_changed(cx);
                         window.refresh();
+                        // Fork: the limit was an inactive window's, and a frame may be waiting for it.
+                        window.platform_window.limit_frames(None);
 
                         SystemWindowTabController::update_last_active(cx, window.handle.id);
                     })
@@ -7246,7 +7262,12 @@ impl Window {
 
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
-            self.input_rate_tracker.borrow_mut().record_input();
+            let mut input_rate = self.input_rate_tracker.borrow_mut();
+            input_rate.record_input();
+            // Fork: lifts an inactive window's limit, which a frame may be waiting for.
+            if !self.active.get() && input_rate.is_high_rate() {
+                self.platform_window.limit_frames(None);
+            }
         }
         #[cfg(feature = "profiler")]
         self.window_profiler.end_input(caused_invalidation);

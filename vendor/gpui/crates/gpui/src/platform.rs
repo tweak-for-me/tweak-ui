@@ -1431,6 +1431,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
+    /// Fork: a frame asked for before `until`, the end of a rate limit, waits for it, and the window is
+    /// not woken to put it off. `None` lifts the limit. Ignored where the platform can't wait.
+    fn limit_frames(&self, _until: Option<gpui_scheduler::Instant>) {}
     // Fork: decline before paint if the renderer doesn't support retained sprites.
     #[doc(hidden)]
     fn prepare_sprite_buffer(

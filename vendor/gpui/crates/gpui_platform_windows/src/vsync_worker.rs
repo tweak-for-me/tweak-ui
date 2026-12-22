@@ -6,10 +6,8 @@ use std::{
 use anyhow::Result;
 use parking_lot::{Condvar, Mutex, WaitTimeoutResult};
 
-// Fork: upstream's worker (#711, #757): it sleeps until a window needs a frame.
-// Keep checking for device loss and missed native notifications while idle.
-const IDLE_CHECK_INTERVAL: Duration = Duration::from_millis(500);
-
+// Fork: upstream's worker (#711, #757), which sleeps until a window needs a frame. Its scan answers with
+// how long it may sleep, not only whether it may.
 #[derive(Default)]
 pub(crate) struct VsyncWorker {
     stopped: AtomicBool,
@@ -18,6 +16,9 @@ pub(crate) struct VsyncWorker {
 }
 
 impl VsyncWorker {
+    // Keep checking for device loss and missed native notifications while idle.
+    pub(crate) const IDLE: Duration = Duration::from_millis(500);
+
     pub(crate) fn wake(&self) {
         let mut generation = self.generation.lock();
         *generation = generation.wrapping_add(1);
@@ -72,7 +73,7 @@ impl VsyncWorker {
         mut request_frames: impl FnMut(
             Option<gpui_scheduler::Instant>,
             gpui::FrameRequestSource,
-        ) -> Option<bool>,
+        ) -> Option<Duration>,
     ) {
         let mut active = false;
         while !self.is_stopped() {
@@ -85,12 +86,12 @@ impl VsyncWorker {
             let Some(generation) = self.check_device(&mut check_device) else {
                 break;
             };
-            let Some(needs_vsync) = request_frames(at, source) else {
+            let Some(sleep) = request_frames(at, source) else {
                 break;
             };
-            active = needs_vsync;
+            active = sleep.is_zero();
             if !active {
-                self.wait_while_idle(generation, IDLE_CHECK_INTERVAL);
+                self.wait_while_idle(generation, sleep);
             }
         }
     }
@@ -106,9 +107,9 @@ mod tests {
 
         let worker = VsyncWorker::default();
         let mut scans = [
-            (LocalSchedule, Some(true)),
-            (NativeCallback, Some(false)),
-            (LocalSchedule, Some(true)),
+            (LocalSchedule, Some(Duration::ZERO)),
+            (NativeCallback, Some(VsyncWorker::IDLE)),
+            (LocalSchedule, Some(Duration::ZERO)),
             (NativeCallback, None),
         ]
         .into_iter();
@@ -116,13 +117,13 @@ mod tests {
             || NativeCallback,
             || Ok(()),
             |_, source| {
-                let (expected, needs_vsync) = scans.next().unwrap();
+                let (expected, sleep) = scans.next().unwrap();
                 assert_eq!(source, expected);
-                if needs_vsync == Some(false) {
+                if sleep == Some(VsyncWorker::IDLE) {
                     // A restore arrived after the scan found the last window minimized.
                     worker.wake();
                 }
-                needs_vsync
+                sleep
             },
         );
         assert!(scans.next().is_none());
@@ -164,7 +165,7 @@ mod tests {
             || Ok(()),
             |_, _| {
                 scans += 1;
-                Some(true)
+                Some(Duration::ZERO)
             },
         );
         assert_eq!(scans, 1);
