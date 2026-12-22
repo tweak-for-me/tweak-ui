@@ -11,7 +11,8 @@ use crate::{
 
 /// `picked`: what the stage's media suggested for `accent: auto`.
 pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) -> Theme {
-    let dark = knobs.mode == Mode::Dark;
+    // Snow falls at night.
+    let dark = knobs.mode == Mode::Dark || knobs.stage == Stage::Snow;
     // Opaque: a fill and the ink on it are picked as a pair.
     let accent = Oklch { a: 1., ..knobs.accent_color(picked) };
     let opaque = |color: Oklch| Oklch { a: 1., ..color };
@@ -184,6 +185,7 @@ fn stage(knobs: &Knobs, accent: Oklch, text_1: Oklch, base: Oklch, dark: bool, c
             Some(dots),
             vec![blob((0.2, 0.1), (0.6, 0.5), 0.28), blob((0.85, 0.8), (0.55, 0.45), 0.22), blob((0.6, 0.5), (0.4, 0.4), 0.12)],
         ),
+        Stage::Snow => (Some(Pattern::Snow), vec![]),
         Stage::Grid => (Some(Pattern::Grid { step: 32., color: wash(text_1, if dark { 0.05 } else { 0.06 }, contrast) }), vec![]),
     };
     let media = knobs.stage_media().map(|source| Media {
@@ -218,6 +220,11 @@ mod tests {
             let theme = of(Knobs { mode, ..Knobs::default() });
             assert!((luma(theme.palette.text_1) - luma(theme.stage.base)).abs() > 0.6, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn the_snow_stage_is_dark_in_both_modes() {
+        assert!(of(Knobs { mode: Mode::Light, stage: Stage::Snow, ..Knobs::default() }).dark);
     }
 
     #[test]

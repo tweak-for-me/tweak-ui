@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::{
     Face, Radius,
-    stage::paint_grid,
+    stage::{paint_grid, winter::Snowed},
     tokens,
     widgets::forward::{bare, dress, element},
 };
@@ -33,7 +33,14 @@ const DIVIDER: Pixels = px(1.);
 /// A card or panel on the stage.
 pub fn panel(cx: &App) -> Div {
     let t = tokens(cx);
-    face(&t.material.panel).rounded(t.radius(PANEL))
+    face(&t.material.panel).rounded(t.radius(PANEL)).snowed(11., cx)
+}
+
+/// A `panel` over other content, not on the stage: opaque unless the theme blurs what is behind it, and with no snow.
+pub fn plate(cx: &App) -> Div {
+    let t = tokens(cx);
+    let material = &t.material.panel;
+    face(material).rounded(t.radius(PANEL)).when(material.backdrop.is_none(), |plate| plate.bg(over_page(material, cx)))
 }
 
 /// Flush children paint their own corners inside the face's border.
@@ -194,7 +201,8 @@ pub fn overlay(element: impl IntoElement) -> Deferred {
 
 /// The window's chrome: a title bar, a sidebar, a status bar; a panel's material, a hairline on its `edge`.
 pub fn bar(edge: Edge, cx: &App) -> Div {
-    let bar = chrome(cx).border_color(tokens(cx).material.bar.stroke);
+    let face = &tokens(cx).material.bar;
+    let bar = filled(face).border_color(face.stroke);
     match edge {
         Edge::Top => bar.border_t_1(),
         Edge::Right => bar.border_r_1(),
@@ -203,9 +211,14 @@ pub fn bar(edge: Edge, cx: &App) -> Div {
     }
 }
 
-/// A `bar`'s material with no hairline: a view that covers the page between the bars.
+/// A view that covers the page between the bars: as a `bar`, but opaque, or the page's text would show through its own.
 pub fn chrome(cx: &App) -> Div {
-    filled(&tokens(cx).material.bar)
+    div().bg(over_page(&tokens(cx).material.bar, cx))
+}
+
+/// The color of `face` over the bare page.
+fn over_page(face: &Face, cx: &App) -> Hsla {
+    tokens(cx).stage.base.blend(face.fill)
 }
 
 /// A field's or a select's outline, over the face it sits on.

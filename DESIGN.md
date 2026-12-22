@@ -11,7 +11,7 @@
 Done:
 
 - Theme: `theme/` is `tweak-theme`, no GPUI: knobs in OKLCH, source overrides, the file as a patch over a preset
-  (`version`, `extends`, migration, a bad key skipped), presets `web` and `hud` parsed once, single-edit validation
+  (`version`, `extends`, migration, a bad key skipped), presets `web`, `hud`, `oled` and `winter` parsed once, single-edit validation
   (`edit`), resolution to plain data. The kit maps it to GPUI once per change, skipping `gpui-component` updates and
   stage rebuilds when their projected fields stay equal. The kit's `look` is the look's one owner: the app's
   non-persistent defaults (`look::set_defaults`), the app's file as a patch, a run's keys over it (the gallery's
@@ -67,7 +67,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 | `lens` | px glass bends at its edge | done |
 | `pop_veil`, `pop_frost` | the same for what opens over the page: menus, popovers, dialogs | done |
 | `pop_lift` | `lift` of what opens over the page: 1 the web's step, 0.4 `hud`'s | new |
-| `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`, `artwork`; `animated` for blobs that drift | done, no `animated` |
+| `stage` | `plain`, `clean`, `noisy`, `grid`, `image`, `video`, `artwork`, `snow`; `animated` for blobs that drift | done, no `animated` |
 | `media`, `blur`, `dim`, `fps` | an image or video stage's file, px of blur (an image's), the page's color over it, frames a second at most (a video's); one file for both stages, kept across the others, dropped by `set_stage` between `image` and `video` | done |
 | `density` | `compact`, `comfortable`, `spacious`: paddings and gaps | done |
 | `scale` | the whole UI's zoom, controls included | new |
@@ -98,7 +98,8 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
 - Widgets read tokens, never knobs or literals; control heights follow `style` and `scale`, paddings and gaps
   `density`.
 - Every fill is a face or a wash. `surface` draws every face by one recipe: the chrome (bars), panels and pops are
-  one material that differ only by their step off the page. A wash (hover, selected, a well, strokes, a tone's soft)
+  one material that differ only by their step off the page. What covers the page's text (`chrome`, `plate`) is that
+  material over the page's color, opaque, as a translucent one would show the text. A wash (hover, selected, a well, strokes, a tone's soft)
   is translucent over that material, so a field reads the same in a bar and in a card. The stage is the page, the
   same under every surface. Only a control's own mark is opaque: a solid fill, a thumb, a tick, an accent corner.
   Media is the exception: art fades into the page's color, and a control over it sits on a scrim of bounded alpha.
@@ -323,6 +324,11 @@ The browser shares the ground painter and its in-memory textures. File media is 
   rotation and its pixel aspect; Windows draws every clip as limited-range BT.709 (the shader's one encoding).
   The knob `fps` caps the frames drawn (30), on a
   grid so a cap at the video's own rate drops none; a frame over the cap is decoded, not drawn.
+- `snow`: a night sky with a faint aurora and falling flakes, drawn by the fork's effect shader in one pass, with no
+  texture. While it is on, panels, callouts, dialog cards and solid buttons carry snow on their top edge
+  (`Styled::snow`), its shape kept by the element's id. It moves at up to 75 fps with no view drawn again, only in the active
+  window at full motion; `hold_snow` stops it. The theme is dark under it, whatever `mode` says. The `winter`
+  preset wears it with gold and no blur. A renderer with no effects shows the page's color.
 - `animated`: blobs drift, paced at 30 fps; still when motion is off.
 
 GPUI lays out and paints the whole window each frame. A moving stage is a view of its own, a sibling of the cached
@@ -773,6 +779,8 @@ numbers run about 3x higher at low clocks), or the pointer moved between two con
   the GPU from 3 to about 7.4 ms a frame and the process from 10 to 14% of a core. The tweaks popup open: 3.6 ms of
   draw and 21% while it redrew with every frame, 1.5 ms and 16% as a part. Capped at 15 fps, glass takes 10% of a
   core, flat 8%: the decoder still reads every frame.
+- The snow stage with the snow on the faces, 1280x800 at 60 fps in a release build: 6-7% of a core, 3.7% of an RTX 4060 at
+  its idle clock. Glass over it takes 25%.
 - Next by these: see Later.
 
 ## Later

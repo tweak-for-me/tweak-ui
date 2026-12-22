@@ -12,6 +12,10 @@ pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<P
     if bounds.is_empty() {
         return release(id, window);
     }
+    if look.pattern == Some(Pattern::Snow) {
+        release(id, window);
+        return super::winter::night(look, bounds, window);
+    }
     paint_ground(id, look, bounds, window);
     // One layer orders the whole pattern at once; a pattern quad over the window would shade every pixel.
     window.paint_layer(|window| match look.pattern {
@@ -27,7 +31,7 @@ pub(super) fn paint(id: ElementId, look: &Arc<StageLook<Hsla>>, bounds: Bounds<P
             }
         }
         Some(Pattern::Grid { step, color }) => paint_grid(window, bounds, step, color, Corners::default()),
-        None => {}
+        Some(Pattern::Snow) | None => {}
     });
 }
 

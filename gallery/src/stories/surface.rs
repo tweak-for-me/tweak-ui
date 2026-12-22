@@ -1,9 +1,9 @@
 use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
 use tweak_ui::{
-    Text, tokens,
+    Text, garland, snowfall, tokens,
     widgets::{
-        Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, pop, rounded_grid, rows,
-        text, well,
+        Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop, rounded_grid,
+        rows, text, well,
     },
 };
 
@@ -32,6 +32,7 @@ impl Render for Surfaces {
                         .gap(t.u(4.))
                         .child(sample(panel(cx), "panel", 180., 90., cx))
                         .child(sample(pop(cx), "pop", 180., 90., cx))
+                        .child(sample(plate(cx), "plate", 180., 90., cx))
                         .child(sample(frame(cx), "frame", 180., 90., cx))
                         .child(sample(well(cx), "well", 180., 90., cx))
                         .child(sample(
@@ -136,12 +137,22 @@ impl Render for Surfaces {
                             .child(sample(chrome(cx), "chrome", 320., 90., cx))
                             .child(sample(bar(Edge::Top, cx), "bar", 320., 36., cx)),
                     )
-                    .child(hint("A bar's material with no hairline: a view that covers the page between the bars.", cx)),
+                    .child(hint("As a bar, but opaque: a view that covers the page between the bars.", cx)),
             )
             .child(
                 section("GRID", cx)
                     .child(sample(panel(cx).relative().child(grid(24., t.color.stroke_1)), "nothing here yet", 320., 120., cx))
                     .child(hint("The stage's grid over a box of its own: a panel's empty ground.", cx)),
+            )
+            .child(
+                section("WINTER", cx)
+                    .child(
+                        row(cx)
+                            .gap(t.u(4.))
+                            .child(sample(panel(cx).child(div().absolute().inset_0().child(garland())), "garland", 320., 90., cx))
+                            .child(sample(panel(cx).relative().child(snowfall(px(0.))), "snowfall", 320., 90., cx)),
+                    )
+                    .child(hint("For a page over the snow stage, whose panels and solid buttons carry snow of their own.", cx)),
             )
             .child(section("BRACKETS", cx).child(sample(
                 panel(cx).relative().children(brackets(cx)),

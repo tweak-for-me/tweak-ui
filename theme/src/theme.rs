@@ -163,8 +163,16 @@ pub struct Blob<C = Rgba> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pattern<C = Rgba> {
-    Dots { step: f32, color: C },
-    Grid { step: f32, color: C },
+    Dots {
+        step: f32,
+        color: C,
+    },
+    Grid {
+        step: f32,
+        color: C,
+    },
+    /// A night of falling snow, drawn by the kit.
+    Snow,
 }
 
 /// An image or video on the stage, under `dim`, the page's color.
@@ -193,6 +201,7 @@ impl<C: Copy> StageLook<C> {
             pattern: self.pattern.map(|pattern| match pattern {
                 Pattern::Dots { step, color } => Pattern::Dots { step, color: f(color) },
                 Pattern::Grid { step, color } => Pattern::Grid { step, color: f(color) },
+                Pattern::Snow => Pattern::Snow,
             }),
             blobs: self.blobs.iter().map(|blob| Blob { at: blob.at, radii: blob.radii, color: f(blob.color) }).collect(),
             media: self.media.as_ref().map(|media| Media {

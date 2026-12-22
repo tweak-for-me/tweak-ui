@@ -53,7 +53,7 @@ const preview: Preview = {
         extends: {
             toolbar: {
                 title: 'Preset',
-                items: ['web', 'hud', 'oled'],
+                items: ['web', 'hud', 'oled', 'winter'],
                 dynamicTitle: true,
             },
         },

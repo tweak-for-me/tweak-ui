@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*, px,
 };
 use tweak_ui::{
-    Part, Role, Stage, Text, look, part, tokens,
+    Part, Role, Stage, Text, hold_snow, look, part, tokens,
     tour::Tours,
     widgets::{Dialogs, Press, Size, TipLayer, Toasts, Variant, button, hint, navigable, root_context, styled, title},
 };
@@ -127,7 +127,8 @@ impl Gallery {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        hold_snow(false, window, cx);
         let t = tokens(cx);
         let dock = StyleRefinement::default().w(px(tweaks::WIDTH)).h_full().flex_none();
         navigable(styled(div(), Text::Body, t))

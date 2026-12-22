@@ -30,6 +30,8 @@ paths:
 - Tests run in debug too (`cargo test --workspace`), not only `--release`: the fork's debug assertions (a `hover` set twice) panic only there. A style that replaces an element's hover calls `no_hover()` first.
 - Rust widgets run single-threaded on stable wasm32. A direct dependency with `web-threads` re-enables it for the entire build. Use `web_time::Instant` for portable deadlines and the executor's clock with its timers.
 - The `artwork` stage's loader belongs to the host. Replace it on a selection change, retry a failure on explicit reopen, never on redraw. Neither art nor its sampled accent goes into the authored look.
+- What lies on the page is a `panel`; what floats over other content is a `plate` or a `pop`, a view over the page `chrome`: those are opaque or blurred, or the text under them shows through.
+- The snow stage moves in every frame, so its look has no blur: a backdrop would be made again in each. A face lays its own snow; what goes on a page (`garland`, `snowfall`, a drift by `Styled::snow`) is the app's to place, `hold_snow` its root's to call.
 - A video stage's decoders are the kit's, behind its `video` feature (`stage/video`: one platform-free half, a `platform` module per OS); an app opens no file and passes no decoder. Only native stages open local media.
 - A one-line text field is `text_field` (`leading`/`trailing` sides, inset as far from the edge as from the top and bottom; a password's eye is `.reveal()`, never the editor's own toggle), never a `frame` around `input` built by hand. A select's trigger is `select`, at the medium control height.
 - Overflow clips to a rectangle. Round each flush fill, image or grid at the face's inner radius (`panel_inner_radius` or `pop_inner_radius`), only on shared corners.

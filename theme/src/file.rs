@@ -19,8 +19,11 @@ const BASE: (&str, &str) = ("hud", include_str!("../presets/hud.json"));
 /// The default look with its names in sentence case, the body at 14.8, a black page and an emerald accent.
 const OLED: (&str, &str) = ("oled", include_str!("../presets/oled.json"));
 
+/// Gold on a snowy night. Its panels show the snow with no blur behind them, which would be drawn anew each frame.
+const WINTER: (&str, &str) = ("winter", include_str!("../presets/winter.json"));
+
 /// Built-in looks by name, each a patch over the defaults, in the order a picker shows them.
-pub const PRESETS: [(&str, &str); 3] = [BASE, OLED, ("web", "{}")];
+pub const PRESETS: [(&str, &str); 4] = [BASE, OLED, ("web", "{}"), WINTER];
 
 /// A JSON object; anything else is no patch.
 pub fn parse(json: &str) -> Option<Patch> {
@@ -233,6 +236,17 @@ mod tests {
         assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ..oled }, hud, "the rest follows the default");
         assert_eq!((hud.caps, none.page), (Caps::All, None), "and the default is as it was");
         assert_eq!(overrides.page, Some(Oklch::from_hex(0x000000)));
+    }
+
+    #[test]
+    fn the_winter_preset_keeps_the_defaults_type_and_blurs_nothing_over_its_moving_stage() {
+        let (winter, hud) = (read(&[&extending("winter")]).0, read(&[&extending("hud")]).0);
+        assert_eq!(winter.stage, Stage::Snow);
+        assert_eq!((winter.frost, winter.pop_frost, winter.pop_veil), (0., 0., 1.));
+        let layout =
+            |knobs: &Knobs| (knobs.style, knobs.caps, knobs.density, knobs.radius, knobs.text, knobs.font.clone(), knobs.mono.clone());
+        assert_eq!(layout(&winter), layout(&hud));
+        assert_eq!(winter.fallbacks, hud.fallbacks);
     }
 
     #[test]

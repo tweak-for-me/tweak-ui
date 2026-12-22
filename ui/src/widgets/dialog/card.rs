@@ -3,7 +3,9 @@ use gpui_kit::{
 };
 
 use crate::{
-    Role, Text, tokens,
+    Role, Text,
+    stage::winter::Snowed,
+    tokens,
     widgets::{
         DialogHandle, Press, Size,
         button::glyph,
@@ -123,7 +125,7 @@ impl RenderOnce for DialogCard {
                 false => head,
             }
         });
-        let card = dress(root, pop(cx)).w(px(WIDTH)).min_w_0().max_w_full().min_h_0().flex().flex_col().children(head);
+        let card = dress(root, pop(cx)).snowed(13., cx).w(px(WIDTH)).min_w_0().max_w_full().min_h_0().flex().flex_col().children(head);
         if headed {
             return card.overflow_hidden().children(body).refine_style(&style);
         }

@@ -6,7 +6,9 @@ use gpui_kit::{
 };
 
 use crate::{
-    Radius, Role, Text, tokens,
+    Radius, Role, Text,
+    stage::winter::Snowed,
+    tokens,
     widgets::{
         Handler, clipped, collapsible,
         forward::{bare, element},
@@ -137,7 +139,8 @@ impl RenderOnce for Callout {
             Some((id, open, on_toggle)) => collapsible(header).fold_with(id, title, open, on_toggle).children(note).into_any_element(),
             None => div().flex().flex_col().gap(px(2.)).child(header).children(note).into_any_element(),
         };
-        let root = root.py(t.u(2.5)).px(t.u(3.)).rounded(t.radius(Radius::Base)).bg(tone.soft).border_1().border_color(tone.edge);
+        let root =
+            root.py(t.u(2.5)).px(t.u(3.)).rounded(t.radius(Radius::Base)).bg(tone.soft).border_1().border_color(tone.edge).snowed(9., cx);
         let row = |row: Div| row.flex().items_center().gap(t.u(2.5)).child(div().flex_1().min_w_0().child(body)).children(action);
         if !open || points.is_empty() {
             return row(root).refine_style(&style);

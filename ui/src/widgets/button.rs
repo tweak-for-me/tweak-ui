@@ -8,7 +8,7 @@ use super::{
     control::control,
     text::styled,
 };
-use crate::{Radius, Role, Text, Tokens, tokens};
+use crate::{Radius, Role, Text, Tokens, stage::winter::Snowed, tokens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
@@ -210,6 +210,7 @@ pub fn pressable_on_media(
         if lights { style.text_color(lit) } else { style }
     });
     let face = if variant == Variant::Outline { face.shadow(vec![ring(tone.edge)]) } else { face };
+    let face = if variant == Variant::Solid { face.snowed(7., cx) } else { face };
     control(face, Aria::Button, name, cx)
 }
 

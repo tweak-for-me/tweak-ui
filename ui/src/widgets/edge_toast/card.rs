@@ -8,7 +8,7 @@ use gpui_kit::{AnyElement, App, Div, Hsla, ObjectFit, SharedString, Window, div,
 use super::{EdgeLook, EdgeToast, Lead, Trail};
 use crate::{
     Role, Text, tokens,
-    widgets::{Press, Side, Size, Variant, button, button::glyph, icon, icon_button, keycap, panel, text},
+    widgets::{Press, Side, Size, Variant, button, button::glyph, icon, icon_button, keycap, plate, text},
 };
 
 pub(super) const WIDTH: f32 = 300.;
@@ -50,7 +50,7 @@ pub fn edge_stack(toasts: &[EdgeToast], side: Side, cx: &App) -> Div {
 pub(super) fn card(id: u64, toast: &EdgeToast, side: Side, came: f32, left: Option<f32>, leave: Option<&OnLeave>, cx: &App) -> Div {
     let t = tokens(cx);
     let tone = toast.color(cx);
-    let root = panel(cx).rounded_none().relative().flex().flex_none().items_center().opacity(came);
+    let root = plate(cx).rounded_none().relative().flex().flex_none().items_center().opacity(came);
     let root = if side == Side::Left { root.border_l_0() } else { root.border_r_0() };
     let title = text(Text::Name, toast.title.clone(), cx).text_color(t.color.text_1);
     let root = match toast.look {

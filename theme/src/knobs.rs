@@ -156,7 +156,7 @@ choices!(Density { Compact => "Compact", Comfortable => "Comfy", Spacious => "Sp
 choices!(Style { Soft => "Soft", Hud => "HUD" });
 choices!(Caps { All => "All", Captions => "Captions" });
 choices!(Motion { None => "None", Reduced => "Reduced", Full => "Full" });
-choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video", Artwork => "Artwork" });
+choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video", Artwork => "Artwork", Snow => "Snow" });
 
 impl Knobs {
     pub fn stage_media(&self) -> Option<crate::MediaSource> {
