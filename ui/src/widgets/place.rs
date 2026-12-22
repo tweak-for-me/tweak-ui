@@ -22,7 +22,7 @@ use super::{
 use crate::tokens;
 
 /// Between the window's edge and a popup.
-const MARGIN: Pixels = px(8.);
+pub(crate) const MARGIN: Pixels = px(8.);
 /// Between a nose's tip and what it points at.
 const AIR: Pixels = px(2.);
 

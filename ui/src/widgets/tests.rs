@@ -372,7 +372,7 @@ impl Render for Folder {
             }
             open.set(match event {
                 MenuEvent::Open(open) => open,
-                MenuEvent::Pick(_) | MenuEvent::PickIn(..) => false,
+                MenuEvent::Pick(_) => false,
             });
             this.update(cx, |_, cx| cx.notify()).ok();
         };

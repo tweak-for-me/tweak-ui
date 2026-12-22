@@ -1,20 +1,28 @@
-//! Lists of options, the select that opens one, and the menu of commands at a right press.
+//! Lists of options, the select that opens one, and the menus of commands: a button's and a right press's.
 
 #[cfg(test)]
 mod act_tests;
+mod button;
 #[cfg(test)]
-mod branch_tests;
+mod command_tests;
+mod commands;
 mod context;
+#[cfg(test)]
+mod context_tests;
 mod dropdown;
+mod item;
 mod list;
 mod long;
 mod opened;
+mod pop;
 mod select;
 #[cfg(test)]
 mod tests;
 
-pub use context::{ContextMenu, Item, context_menu};
+pub use button::Menu;
+pub use context::ContextMenu;
 pub use dropdown::{Dropdown, MenuEvent, MultiSelection};
+pub use item::Item;
 pub use list::{ListBox, drives, drives_grouped, flush_row, list_option, list_row, menu_control, menu_head, menu_meta, menu_row};
 pub use long::{LongList, long_list};
 pub use select::select;

@@ -145,7 +145,7 @@ impl Dropdown {
     ) -> Self {
         let options = Options::Shared(selection.options().clone(), width);
         let trigger = face(id.into(), &selection, width, cx);
-        let mut dropdown = Self::make(move |_| trigger, name.into(), options, usize::MAX, on_event);
+        let mut dropdown = Self::make(move |_| trigger, name.into(), options, None, on_event);
         dropdown.multi = Some(selection);
         dropdown
     }

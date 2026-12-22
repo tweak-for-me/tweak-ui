@@ -58,6 +58,7 @@ pub static STORIES: &[Story] = &[
     story("Form", "Textarea", form::textarea::make),
     story("Form", "Swatch", form::swatch::make),
     story("Menu", "Dropdown", menu::dropdown::make),
+    story("Menu", "Button menu", menu::button::make),
     story("Menu", "List box", menu::list::make),
     story("Menu", "Context menu", menu::context::make),
     story("Nav", "Tabs", nav::tabs::make),

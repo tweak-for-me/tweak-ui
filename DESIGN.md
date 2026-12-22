@@ -163,26 +163,31 @@ sends commands back, nothing else.
    labels in option order) and the face's chips are made at `toggle`, never at a draw. The face is a `select` of up to two
    clipped chips and `+N`, plain text with no button inside. The owner toggles on `Pick(index)` and closes on
    `Open(false)` only. `set_selected` resets picks on the same snapshot, preserving scroll. `same_options` checks snapshot identity.
-   The button describes its picks; its flat `Menu` has no branches or separate `.checked` overrides. Rows are
+   The button describes its picks. Rows are
    `MenuItemCheckBox`es for short and long lists alike, none `selected`, and a pick keeps the focus on
-   its row (the branch switch's mechanism), so Space, Enter and the arrows toggle again and again; it opens on the first pick.
-   A `Dropdown`'s list lines up with its trigger's start or end (`.align`), or opens at a
-   right press's point as a context menu does (`.at`, a page's own menu again over its empty space), opens scrolled to
+   its row, so Space, Enter and the arrows toggle again and again; it opens on the first pick.
+   A `Dropdown`'s list lines up with its trigger's start or end (`.align`), opens scrolled to
    its current option and has a scrollbar; an editable one keeps the focus in its field while the list opens (as the
-   user types) until Down or Up moves into the list. `.branch(at, items, current)` makes option `at` open a list of
-   its own beside it (a chevron on the row; the pointer over it, or Right, opens it; Left or Escape closes it, another
-   row under the pointer or an arrow takes it away): a pick in it is `MenuEvent::PickIn(at, item)`, and a press in it is
-   no press outside the menu; `.branch_metas` adds words at each item's end. `.actions(at, [(glyph, label)])` ends
+   user types) until Down or Up moves into the list. `.actions(at, [(glyph, label)])` ends
    option `at` with buttons seen while its row is under the pointer or one of them has the focus (Tab from the row goes
    through them, then out); a press is
    `.on_act`'s `(option, action)`, never a pick. `.footer(at)` makes the options from `at` commands under a rule,
    never the current one. `Dropdown::icon(at, path)` and `Item::icon(path)` put a passive glyph before a row's label,
-   leaving checks and actions at the end. `context_menu(name, area, items, on_pick)` opens a menu of `Item`s
-   (`danger`, `disabled`, a `rule` above, `checked(on)`: a checkbox item, its check at the end) at a right press on `area`: a
-   `PopoverState` placed at the point (flipped and shifted), the first command focused, a backdrop over the area for
-   a press beside it, which closes it and goes no further; Escape and Tab close it, a pick closes it first. `.open(open,
-   on_open)` lets the caller keep whether it is open, as a `Dropdown`'s does (`on_open(true)` at the press, `(false)` at
-   each close the menu makes): a page that closes it itself, or answers Escape before it. A disabled `Dropdown` is
+   leaving checks and actions at the end.
+   Commands are `Item`s, each with its own `.on_pick` (`.on_pick_in(&view, ..)` on a view while it is there), in a `Menu` or a `ContextMenu`; a `Dropdown` is for values.
+   `Menu::new(name, |open, cx| trigger, |cx| items)` is a button's menu, under it and lined up with its start or end
+   (`.align`, `.width`, `.disabled`, `.tip`, `.tipped`); its trigger is made by the caller, who styles it there and may light it
+   while `open`; the menu makes it a button of its own name. `ContextMenu::new(name, area, |cx| items)` opens at a right press on `area`, with a backdrop over it: a
+   press beside the menu closes it and goes no further. Both keep whether they are open themselves (gpui-base's
+   `PopoverState`) and make the items only then; `.open(open, on_open)` hands that to the caller, who closes it or draws
+   by it. A list, a branch's too, shows whole where the window has the room. The first item takes the focus; Escape, Tab,
+   a press outside and a pick close the menu and give the focus back before the pick runs, and a closed menu takes no
+   second one. An item is `.checked(on)` (a checkbox), `.current(..)`
+   (one of a few), `.danger()`, `.disabled(..)`, has an `.icon`, words at its end (`.meta`), and starts a group with a
+   `.rule()` or under a head (`.group(head)`), neither ruled when first. `.branch(items)` opens a list beside the row (the
+   pointer over it, Right or a press; Left and Escape go back to the row, another row takes it away) on its current item;
+   a checkbox in it leaves the menu open and the focus on it, for the next pick. The keys pressed in a menu stay in it.
+   A disabled `Dropdown` is
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
    a pointer and a stronger border under it); `capped_with(face, cap, variant, role, size, cx)` ends a control with such a cap (`capped` is it with a look-only one), and a press on the cap is its alone, never the face's: a `toggle` takes one the same way (`toggle_look(on)` gives the variant and role it draws); `grid(step, color)` fills a `relative` box with the stage's grid.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left). `.icons(paths)`
@@ -237,7 +242,8 @@ visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `
 
 A control composes like an element, since an app lays it out and decorates it: a function returns a `Div` or a
 `Stateful<Div>`, a builder (`Slider`, `Tabs`, `Callout`, `Field`, `Progress`, `Collapsible`, `Rows`, `NumberInput`,
-`TextField`, `Textarea`, `CheckTile`, `RadioGroup`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`) takes
+`TextField`, `Textarea`, `CheckTile`, `RadioGroup`, `Dropdown`, `Popover`, `ContextMenu`, `ListBox`, `LongList`; not
+`Menu`, whose trigger its caller makes) takes
 `Styled` (`.w(..)`, `.mt(..)`, `.opacity(..)`) and handlers on its root, and `Checkbox` and `Switch`, whose root is
 gpui-base's primitive, take hover, focus and tab stops from the element at render. Roles and names are set when a
 control is made; a caller's handle, tab stops and hover are read back at render (`Focus::of`), so they win, through
@@ -427,7 +433,7 @@ the user's bound), not an engine. What to reuse, and how the layers meet, is a r
 
 ## Tooltips
 
-`element.tip(tip("Save").side(Side::Top).delay(..))` (`WithTip`, last in the chain; `tipped(key, element, tip)` for
+`element.tip(tip("Save").side(Side::Top).delay(..))` (`WithTip`, last in the chain; `.tipped()` says the control's own name; `tipped(key, element, tip)` for
 what has no id). The timing and the placement are gpui-base's `TooltipOverlay` and `Positioner`: a delay before a tip
 shows (500 ms), a grace period (300 ms) in which the next shows at once, the preferred side flipped to the opposite one
 and shifted into the window when it does not fit. A side is a preference, never a promise. The kit adds three things:

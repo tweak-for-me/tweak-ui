@@ -43,7 +43,7 @@ Windows of another program:
 
 Accessibility:
 - `InteractiveElement::aria_disabled`, `no_hover`.
-- `Interactivity::{tracked_focus, tab_order, has_hover}` read back what a caller set.
+- `Interactivity::{tracked_focus, tab_order, accessible_label, has_hover}` read back what a caller set.
 - An assistive tech Click focuses first.
 - `Window::capture_a11y_debug` opts out of per-frame tree retention.
 

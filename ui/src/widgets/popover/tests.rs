@@ -17,7 +17,7 @@ use super::{popover, popover_at};
 use crate::{
     Role,
     testing::{app, click, draw, menu_row, press, right_click, set_knobs, window_of},
-    widgets::{Dropdown, Item as Command, MenuEvent, Press, Size, Variant, button, context_menu, navigable},
+    widgets::{ContextMenu, Dropdown, Item as Command, MenuEvent, Press, Size, Variant, button, navigable},
 };
 
 actions!(popover_tests, [Leave]);
@@ -454,8 +454,12 @@ struct KeyArea {
 impl RenderOnce for KeyArea {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let Self { picked, content } = self;
-        let commands = [Command::new("Change"), Command::new("Unset")];
-        let menu = context_menu("Key", div().id("key").h(px(40.)), commands, move |at, _, _| picked.set(Some(at)));
+        let command = |(at, name): (usize, &'static str)| {
+            let picked = picked.clone();
+            Command::new(name).on_pick(move |_, _| picked.set(Some(at)))
+        };
+        let commands = ["Change", "Unset"].into_iter().enumerate().map(command).collect::<Vec<_>>();
+        let menu = ContextMenu::new("Key", div().id("key").h(px(40.)), move |_| commands);
         div().w_full().child(menu).on_prepaint(move |bounds, _, _| content.set(Some(bounds)))
     }
 }

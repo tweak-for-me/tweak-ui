@@ -83,7 +83,6 @@ impl Render for View {
             match event {
                 MenuEvent::Pick(at) => picks.borrow_mut().toggle(at),
                 MenuEvent::Open(on) => open.set(on),
-                MenuEvent::PickIn(..) => {}
             }
             this.update(cx, |_, cx| cx.notify()).ok();
         };

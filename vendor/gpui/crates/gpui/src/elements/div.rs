@@ -2351,6 +2351,12 @@ impl Interactivity {
         (self.tab_stop, self.tab_index)
     }
 
+    /// The accessible label, if it has one.
+    // Fork: as `tracked_focus`.
+    pub fn accessible_label(&self) -> Option<&SharedString> {
+        self.aria.label.as_ref()
+    }
+
     /// Whether a hover style is set.
     // Fork: as `tracked_focus`; setting a second one panics in debug.
     pub fn has_hover(&self) -> bool {

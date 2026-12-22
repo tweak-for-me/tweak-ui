@@ -18,11 +18,6 @@ const FOLDERS: [&str; 3] = ["C:\\Projects", "D:\\Archive", "E:\\Shared drive"];
 /// Which select: as wide as its trigger, a wide list from its start, a wide list to its end.
 const SELECTS: usize = 3;
 
-const ACTIONS: [&str; 3] = ["Copy", "Move", "Open with"];
-const OPENERS: [&str; 3] = ["Editor", "Viewer", "Browser"];
-/// Two groups: the file's, then the edit's; Open recent a branch.
-const GROUPED: [&str; 5] = ["New file", "Open recent", "Copy", "Paste", "Delete"];
-const RECENT: [(&str, &str); 3] = [("notes_v1.4.txt", "2 KB"), ("Draft (2).md", "14 KB"), ("report.csv", "1 MB")];
 /// Two groups of files, then the footer's commands.
 const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "Add file...", "All files"];
 const FILE_ACTIONS: [&str; 2] = ["Show", "Remove"];
@@ -34,12 +29,8 @@ struct Selects {
     choices: std::rc::Rc<[gpui_kit::SharedString]>,
     folder: Entity<InputState>,
     folder_open: bool,
-    branch_open: bool,
-    grouped_open: bool,
     /// The files' select: its current file, whether it is open, the last action pressed.
     files: (usize, bool, Option<(usize, usize)>),
-    /// The last pick of the select with a branch: the option, then the item of its branch.
-    branch_picked: Option<(usize, Option<usize>)>,
     /// The multiselects: a short one and one over the 2000 options, each with its picks and whether it is open.
     labels: [(MultiSelection, bool); 2],
 }
@@ -51,10 +42,7 @@ pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
         choices: choices.clone(),
         folder: cx.new(|cx| InputState::new(window, cx).default_value(FOLDERS[0])),
         folder_open: false,
-        branch_open: false,
-        grouped_open: false,
         files: (0, false, None),
-        branch_picked: None,
         labels: [
             (MultiSelection::new(LABELS.map(Into::into).into(), [0, 2, 3], "No labels"), false),
             (MultiSelection::new(choices, [1, 1500], "No options"), false),
@@ -67,7 +55,6 @@ impl Selects {
         let on_event = setter(cx, move |this: &mut Self, event| match event {
             MenuEvent::Pick(at) => this.state[which] = (at, false),
             MenuEvent::Open(open) => this.state[which].1 = open,
-            MenuEvent::PickIn(..) => {}
         });
         let (current, open) = self.state[which];
         let id = ("dropdown", which);
@@ -85,58 +72,17 @@ impl Selects {
         let on_event = setter(cx, move |this: &mut Self, event| match event {
             MenuEvent::Pick(at) => this.labels[which].0.toggle(at),
             MenuEvent::Open(open) => this.labels[which].1 = open,
-            MenuEvent::PickIn(..) => {}
         });
         let (picks, open) = self.labels[which].clone();
         let name = if which == 0 { "Labels" } else { "Options" };
         Dropdown::windowed_multi(("multi", which), name, picks, px(280.), on_event, cx).open(open)
     }
 
-    /// An option that opens a list of its own beside it.
-    fn branched(&self, cx: &mut Context<Self>) -> Dropdown {
-        let open = self.branch_open;
-        let on_event = setter(cx, move |this: &mut Self, event| match event {
-            MenuEvent::Pick(at) => (this.branch_picked, this.branch_open) = (Some((at, None)), false),
-            MenuEvent::PickIn(at, item) => (this.branch_picked, this.branch_open) = (Some((at, Some(item))), false),
-            MenuEvent::Open(open) => this.branch_open = open,
-        });
-        let current = self.branch_picked.map_or(usize::MAX, |(at, _)| at);
-        let picked = self.branch_picked.and_then(|(_, item)| item);
-        Dropdown::new(move |label| select("branch", label, cx).w(px(160.)), "Action", ACTIONS, current, on_event)
-            .branch(2, OPENERS, picked)
-            .commands()
-            .open(open)
-    }
-
-    /// A menu in groups, a head over each, words at a row's end.
-    fn grouped(&self, cx: &mut Context<Self>) -> Dropdown {
-        let t = tokens(cx);
-        let on_event = setter(cx, |this: &mut Self, event| match event {
-            MenuEvent::Open(open) => this.grouped_open = open,
-            MenuEvent::Pick(_) | MenuEvent::PickIn(..) => this.grouped_open = false,
-        });
-        let trigger = icon_button("grouped", "More", icon(icons::MORE, 16., t.color.text_2), 30., cx);
-        Dropdown::new(move |_| trigger, "More", GROUPED, usize::MAX, on_event)
-            .group(0, "File", None)
-            .icon(0, "icons/plus.svg")
-            .icon(1, "icons/folder-open.svg")
-            .icon(2, "icons/copy.svg")
-            .icon(3, "icons/inbox.svg")
-            .icon(4, "icons/delete.svg")
-            .meta(1, "3 files")
-            .branch_metas(1, RECENT.map(|(name, size)| (name.into(), Some(size.into()))), None)
-            .group(2, "Edit", Some("Ctrl".into()))
-            .meta(3, "Ctrl V")
-            .commands()
-            .width(px(300.))
-            .open(self.grouped_open)
-    }
-
     /// Files in groups, each of the first with its own actions, and commands at the list's end.
     fn files(&self, cx: &mut Context<Self>) -> Dropdown {
         let on_event = setter(cx, |this: &mut Self, event| match event {
             MenuEvent::Pick(at) if at < 3 => this.files = (at, false, None),
-            MenuEvent::Pick(_) | MenuEvent::PickIn(..) => this.files.1 = false,
+            MenuEvent::Pick(_) => this.files.1 = false,
             MenuEvent::Open(open) => this.files.1 = open,
         });
         let on_act = setter(cx, |this: &mut Self, (file, action)| this.files = (this.files.0, false, Some((file, action))));
@@ -171,7 +117,6 @@ impl Selects {
                         this.folder_open = false;
                     }
                     MenuEvent::Open(open) => this.folder_open = open,
-                    MenuEvent::PickIn(..) => {}
                 }
                 cx.notify();
             })
@@ -190,7 +135,7 @@ impl Selects {
                 icon_button("folder-choices", "Choose a folder", icon(icons::CHEVRON_DOWN, 11., t.color.text_3), 28., cx)
                     .on_press(move |_, window, cx| toggle((), window, cx)),
             );
-        Dropdown::new(move |_| face, "Folder", FOLDERS, usize::MAX, on_event).editable(&field).open(open)
+        Dropdown::new(move |_| face, "Folder", FOLDERS, None, on_event).editable(&field).open(open)
     }
 }
 
@@ -198,10 +143,6 @@ impl Render for Selects {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locked = Dropdown::new(|label| select("locked", label, cx).w(px(240.)), "Surface", OPTIONS, 2, |_, _, _| {}).disabled(true);
         page(cx)
-            .child(section("A MENU IN GROUPS", cx).child(self.grouped(cx)).child(hint(
-                "`commands`: rows as captions, values otherwise; `group` a head before an option, `meta` words at its end.",
-                cx,
-            )))
             .child(section("SELECT", cx).child(self.select(0, 240., cx)))
             .child(
                 section("MULTISELECT", cx)
@@ -232,11 +173,6 @@ impl Render for Selects {
                 },
                 cx,
             )))
-            .child(
-                section("A BRANCH", cx)
-                    .child(self.branched(cx))
-                    .child(hint("Hovering Open with, or Right on it, opens its list beside it; Left or Escape closes that list.", cx)),
-            )
             .child(
                 section("EDITABLE", cx)
                     .child(self.editable(cx))

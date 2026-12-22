@@ -2,15 +2,14 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, Window, div, point, prelude::*, px};
 
-use super::{Act, Branch, Dropdown, Head, MenuEvent, Opened};
+use super::{Act, Dropdown, Head, MenuEvent, Opened};
 use crate::widgets::{
     Anchor, ListBox,
     anchor::anchor_if,
     menu::{
         list::{HEAD, MENU_ROW, menu_head, windowed_row},
-        opened::scrolled,
+        pop::scrolled,
     },
-    place::seen,
     roving, rule, viewport,
 };
 
@@ -27,11 +26,11 @@ impl Dropdown {
         trigger: impl FnOnce(SharedString) -> Stateful<Div>,
         name: impl Into<SharedString>,
         options: Rc<[SharedString]>,
-        current: usize,
+        current: impl Into<Option<usize>>,
         width: Pixels,
         on_event: impl Fn(MenuEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        Self::make(trigger, name.into(), Options::Shared(options, width), current, on_event)
+        Self::make(trigger, name.into(), Options::Shared(options, width), current.into(), on_event)
     }
 
     /// Builds metadata and actions for mounted options before the footer.
@@ -66,9 +65,9 @@ impl Options {
         first
     }
 
-    pub(super) fn fixed(&self, branched: bool) -> Option<Pixels> {
+    pub(super) fn fixed(&self) -> Option<Pixels> {
         match self {
-            Self::Shared(labels, width) if labels.len() > 24 && !branched => Some(*width),
+            Self::Shared(labels, width) if labels.len() > 24 => Some(*width),
             _ => None,
         }
     }
@@ -87,7 +86,6 @@ pub(super) struct Content {
     pub metas: Vec<(usize, SharedString)>,
     pub acts: Vec<(usize, Vec<Act>)>,
     pub details: Option<Details>,
-    pub branches: Vec<Branch>,
     pub anchor: Option<Anchor>,
     pub enter: bool,
     pub first: bool,
@@ -130,7 +128,7 @@ impl Content {
     pub(super) fn draw(mut self, list: Stateful<Div>, mut menu: Opened, window: &mut Window, cx: &mut App) -> Div {
         let scroll = menu.held.read(cx).scroll.clone();
         let len = self.options.labels().len();
-        if self.options.fixed(menu.branched).is_some() {
+        if self.options.fixed().is_some() {
             return self.windowed(list, menu, &scroll, cx);
         }
         self.prepare(0..len, &mut menu, window, cx);
@@ -148,9 +146,7 @@ impl Content {
                 scroll.scroll_to_top_of_item(children);
             }
             children += 1;
-            let branch = self.branches.iter().find(|branch| branch.at == at);
-            let spot = branch.map(|_| seen(&("option", at).into(), window, cx));
-            list = list.rows([menu.row(at, option.clone(), branch.zip(spot.as_ref()), self.meta(at), cx)]);
+            list = list.rows([menu.row(at, option.clone(), self.meta(at), cx)]);
         }
         scrolled(list.in_pop(self.enter).anchor(self.anchor), &scroll)
     }
@@ -191,7 +187,7 @@ impl Content {
                 }
                 move |slot: usize, at: usize, _: &mut Window, cx: &mut App| {
                     let option = self.options.labels()[at].clone();
-                    let row = menu.row(at, option, None, self.meta(at), cx);
+                    let row = menu.row(at, option, self.meta(at), cx);
                     let row = windowed_row(row, handles.clone(), slot, (!multi).then_some(chosen == Some(at)));
                     div()
                         .flex()

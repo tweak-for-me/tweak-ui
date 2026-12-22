@@ -72,6 +72,12 @@ pub trait WithTip: StatefulInteractiveElement + IntoElement + Sized {
         let key = self.interactivity().element_id.clone().expect("a stateful element has an id");
         tipped(key, self, tip)
     }
+
+    /// The control's name as its tip: for a glyph alone, which shows no name.
+    fn tipped(mut self) -> Tipped<Self> {
+        let name = self.interactivity().accessible_label().cloned().expect("a control has a name");
+        self.tip(tip(name))
+    }
 }
 
 impl<E: StatefulInteractiveElement + IntoElement> WithTip for E {}

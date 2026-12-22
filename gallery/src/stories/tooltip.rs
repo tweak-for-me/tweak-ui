@@ -3,10 +3,11 @@ use std::time::Duration;
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Side, Size, Variant, WithTip, button, clipped, hint, keycap, pinned, tip},
+    widgets::{Press, Side, Size, Variant, WithTip, button, clipped, hint, icon, icon_button, keycap, pinned, tip},
 };
 
 use super::{page, row, section, view};
+use crate::icons;
 
 struct Tooltips {
     pinned: bool,
@@ -39,6 +40,11 @@ impl Render for Tooltips {
                         ),
                     )
                     .child(hint("Rest on one, then move to the next within a moment: no second wait.", cx)),
+            )
+            .child(
+                section("A NAME", cx)
+                    .child(icon_button("close", "Close", icon(icons::CLOSE, 14., t.color.text_2), 28., cx).tipped())
+                    .child(hint("`.tipped()`: a control of a glyph alone says its name.", cx)),
             )
             .child(section("DELAY", cx).child(
                 row(cx).child(sample("instant", "Instant", tip("No delay").delay(Duration::ZERO))).child(sample(
