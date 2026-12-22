@@ -3668,7 +3668,19 @@ impl Interactivity {
                             return;
                         }
                     } else {
-                        *scroll_offset.borrow_mut() += delta;
+                        // Fork: held within the limits, so past an edge nothing is drawn (upstream's
+                        // #384). A still axis may have an offset set for the next layout.
+                        let mut offset = scroll_offset.borrow_mut();
+                        let before = *offset;
+                        if !delta.x.is_zero() {
+                            offset.x = (offset.x + delta.x).clamp(-input.max.x, px(0.));
+                        }
+                        if !delta.y.is_zero() {
+                            offset.y = (offset.y + delta.y).clamp(-input.max.y, px(0.));
+                        }
+                        if *offset == before {
+                            return;
+                        }
                     }
                     cx.notify(current_view);
                 }
@@ -6379,6 +6391,44 @@ mod tests {
         frame(cx);
         // The 20px row ends at 1020px in a 100px port.
         assert_eq!(scroll_handle.offset().y, px(-920.));
+    }
+
+    #[gpui::test]
+    fn a_precise_scroll_past_an_edge_draws_nothing(cx: &mut TestAppContext) {
+        struct Strip(ScrollHandle, Rc<Cell<usize>>);
+
+        impl Render for Strip {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.1.set(self.1.get() + 1);
+                div()
+                    .id("strip")
+                    .size(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.0)
+                    .child(div().h(px(200.)))
+            }
+        }
+
+        let (handle, renders) = (ScrollHandle::new(), Rc::new(Cell::new(0)));
+        let (_, cx) = cx.add_window_view(|_, _| Strip(handle.clone(), renders.clone()));
+        for (delta, offset, drawn) in [
+            (40., 0., 0),
+            (-500., -100., 1),
+            (-40., -100., 0),
+            (70., -30., 1),
+        ] {
+            let before = renders.get();
+            cx.simulate_event(ScrollEvent {
+                position: point(px(50.), px(50.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                ..Default::default()
+            });
+            assert_eq!(
+                (handle.offset().y, renders.get() - before),
+                (px(offset), drawn),
+                "by {delta}"
+            );
+        }
     }
 
     #[crate::test]
