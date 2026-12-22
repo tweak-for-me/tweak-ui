@@ -2294,15 +2294,12 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
-                let power_state = handle
-                    .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
-                    .with_context(|| {
-                        format!(
-                            "reading power state for frame request for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                // Fork: read, not updated. An update's flush asks a frame for every window still
+                // dirty, so each frame drawn for this one was followed by an empty one.
+                let power_state = cx.app.upgrade().map(|app| {
+                    let app = app.borrow();
+                    (app.thermal_state(), app.power_mode())
+                });
 
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
@@ -10809,11 +10806,9 @@ mod tests {
 
         assert!(test_window.simulate_scheduled_frame());
         assert!(
-            test_window.frame_scheduled(),
-            "presenting the frame must await one compositor callback"
+            !test_window.frame_scheduled(),
+            "Fork: the callback drew nothing, so no empty frame may follow it"
         );
-        assert!(test_window.simulate_scheduled_frame());
-        assert!(!test_window.frame_scheduled());
     }
 
     #[gpui::test]
