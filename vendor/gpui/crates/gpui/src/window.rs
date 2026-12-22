@@ -6480,6 +6480,13 @@ impl Window {
         self.platform_window.d3d11_device()
     }
 
+    /// Fork: the handle of a window that may cover this one: while it is in front and over all of it, this one is `Hidden`
+    /// and draws nothing. `None` stops.
+    #[cfg(target_os = "windows")]
+    pub fn set_cover(&self, window: Option<isize>) {
+        self.platform_window.set_cover(window)
+    }
+
     /// Fork: copies each drawn frame into a texture another process opens, and calls `on_frame` after the copy;
     /// `None` stops. Only a shown window draws: to keep it out of view, cloak it rather than hide it.
     #[cfg(target_os = "windows")]

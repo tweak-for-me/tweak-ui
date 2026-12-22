@@ -60,6 +60,7 @@ Windows:
 - Vsync wakes a window only on frame demand, and its thread sleeps while no window needs a frame (upstream's worker, #711 and #757), looking at the device twice a second. A cloak ends without a message, so a cloaked window keeps it awake unless it is mirrored. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
 - A frame request reads the power state without an update, whose flush asked for one more, empty frame after each drawn one.
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
+- `Window::set_cover`: under the window named, in front and over all of it, a window is `Hidden` and draws nothing. The vsync thread's look twice a second finds a cover that moved.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.

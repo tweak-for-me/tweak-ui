@@ -68,7 +68,7 @@ impl TrackedWindow {
         signal_source: FrameRequestSource,
     ) -> Duration {
         let hwnd = self.as_raw();
-        let presentation = window_presentation(hwnd);
+        let presentation = self.frame_demand.presentation(hwnd);
         let presentable = presentation == WindowPresentation::Visible;
         if self.presentable.swap(presentable, Ordering::Relaxed) != presentable {
             if presentable {

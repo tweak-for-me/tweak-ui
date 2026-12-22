@@ -1,14 +1,17 @@
 use std::{
     sync::{
         Arc, LazyLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicIsize, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
 
-use crate::VsyncWorker;
+use crate::{
+    VsyncWorker,
+    window::{WindowPresentation, covers, window_presentation},
+};
 use anyhow::{Context, Result};
 use gpui::FrameRequestSource;
 use gpui_util::ResultExt;
@@ -16,6 +19,7 @@ use windows::Win32::{
     Foundation::HWND,
     Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo},
     System::Performance::QueryPerformanceFrequency,
+    UI::WindowsAndMessaging::GetForegroundWindow,
 };
 
 static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
@@ -39,6 +43,8 @@ pub(crate) struct FrameDemand {
         Option<gpui_scheduler::Instant>,
     )>,
     mirrored: AtomicBool,
+    /// The window that may cover this one, 0 for none.
+    cover: AtomicIsize,
     worker: Arc<VsyncWorker>,
 }
 
@@ -47,6 +53,7 @@ impl FrameDemand {
         Self {
             asked: Mutex::default(),
             mirrored: AtomicBool::new(false),
+            cover: AtomicIsize::new(0),
             worker,
         }
     }
@@ -88,6 +95,24 @@ impl FrameDemand {
 
     pub(crate) fn is_mirrored(&self) -> bool {
         self.mirrored.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_cover(&self, cover: Option<isize>) {
+        self.cover.store(cover.unwrap_or(0), Ordering::Release);
+        self.worker.wake();
+    }
+
+    /// How `hwnd`, this window, is presented, its cover counted.
+    pub(crate) fn presentation(&self, hwnd: HWND) -> WindowPresentation {
+        let cover = HWND(self.cover.load(Ordering::Acquire) as _);
+        let covered = || {
+            // SAFETY: takes nothing, and the handle is only compared.
+            !cover.is_invalid() && unsafe { GetForegroundWindow() } == cover && covers(cover, hwnd)
+        };
+        match window_presentation(hwnd) {
+            WindowPresentation::Visible if covered() => WindowPresentation::Covered,
+            presentation => presentation,
+        }
     }
 }
 
@@ -185,6 +210,16 @@ mod tests {
         demand.limit(Some(now()));
         demand.request();
         assert_eq!(demand.wait(now()), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_cover_set_or_gone_wakes_the_worker() {
+        let worker = Arc::new(VsyncWorker::default());
+        let demand = FrameDemand::new(worker.clone());
+        demand.request();
+        for cover in [Some(1), None] {
+            assert!(worker.woken_by(|| demand.set_cover(cover)));
+        }
     }
 
     #[test]

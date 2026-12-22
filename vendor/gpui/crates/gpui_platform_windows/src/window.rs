@@ -284,9 +284,9 @@ impl WindowsWindowInner {
 
     /// Whether the window is being presented: shown and not minimized. Windows
     /// has no notification for a window fully covered by other windows, so
-    /// that case reports `Visible`.
+    /// that case reports `Visible`. Fork: except under its cover.
     pub(crate) fn visibility(&self) -> WindowVisibility {
-        if window_presentation(self.hwnd) == WindowPresentation::Visible {
+        if self.state.frame_demand.presentation(self.hwnd) == WindowPresentation::Visible {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -1149,6 +1149,10 @@ impl PlatformWindow for WindowsWindow {
         }
     }
 
+    fn set_cover(&self, window: Option<isize>) {
+        self.state.frame_demand.set_cover(window);
+    }
+
     fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {
         self.state.frame_demand.set_mirrored(on_frame.is_some());
         self.state
@@ -1863,6 +1867,8 @@ pub(crate) enum WindowPresentation {
     Minimized,
     /// Fork: not shown; showing it sends `WM_WINDOWPOSCHANGED`, so vsync may sleep.
     Hidden,
+    /// Fork: all of it under its cover. Its owner tells when that ends, and an idle look finds a cover that moved.
+    Covered,
 }
 
 impl WindowPresentation {
@@ -1898,6 +1904,33 @@ pub(crate) fn window_presentation(hwnd: HWND) -> WindowPresentation {
     })
 }
 
+/// Fork: whether `cover`, in front, leaves nothing of `hwnd` in sight.
+pub(crate) fn covers(cover: HWND, hwnd: HWND) -> bool {
+    // SAFETY: only asks, and a window that is gone has no style.
+    let style = |hwnd| WINDOW_EX_STYLE(unsafe { get_window_long(hwnd, GWL_EXSTYLE) } as u32);
+    // What the frame of a window shows, without the borders Windows keeps invisible.
+    let bounds = |hwnd| {
+        let mut bounds = RECT::default();
+        let size = std::mem::size_of::<RECT>() as u32;
+        let to = (&raw mut bounds).cast();
+        // SAFETY: `to` is valid for writes of the size passed.
+        unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, to, size) }
+            .ok()
+            .map(|()| bounds)
+    };
+    // A layered one may be seen through.
+    !style(cover).contains(WS_EX_LAYERED)
+        && !style(hwnd).contains(WS_EX_TOPMOST)
+        && (bounds(cover).zip(bounds(hwnd))).is_some_and(|(cover, window)| encloses(cover, window))
+}
+
+fn encloses(outer: RECT, inner: RECT) -> bool {
+    outer.left <= inner.left
+        && outer.top <= inner.top
+        && outer.right >= inner.right
+        && outer.bottom >= inner.bottom
+}
+
 fn presentation_for_cloak(flags: u32) -> WindowPresentation {
     match flags {
         0 => WindowPresentation::Visible,
@@ -1908,7 +1941,7 @@ fn presentation_for_cloak(flags: u32) -> WindowPresentation {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickState, WindowPresentation::*, presentation_for_cloak};
+    use super::{ClickState, RECT, WindowPresentation::*, encloses, presentation_for_cloak};
     use gpui::{DevicePixels, MouseButton, point};
     use std::time::Duration;
     use windows::Win32::Graphics::Dwm::{
@@ -1929,9 +1962,30 @@ mod tests {
     fn vsync_watches_only_a_cloak_no_message_ends() {
         assert!(Suspended.needs_watch(false) && Suspended.needs_watch(true));
         assert!(Offscreen.needs_watch(false) && !Offscreen.needs_watch(true));
-        for state in [Visible, Minimized, Hidden] {
+        for state in [Visible, Minimized, Hidden, Covered] {
             assert!(!state.needs_watch(false));
         }
+    }
+
+    #[test]
+    fn a_cover_hides_only_a_window_wholly_under_it() {
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let game = rect(0, 0, 1920, 1080);
+        assert!(encloses(game, game) && encloses(game, rect(320, 140, 1600, 940)));
+        for part in [
+            rect(-1, 0, 100, 100),
+            rect(0, -1, 100, 100),
+            rect(1800, 0, 1921, 100),
+            rect(0, 1000, 100, 1081),
+        ] {
+            assert!(!encloses(game, part));
+        }
+        assert!(!Covered.is_drawable());
     }
 
     #[test]
