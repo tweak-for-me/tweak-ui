@@ -36,6 +36,7 @@ Drawing order and caching:
 - A cached view whose prepaint is retried is drawn again (upstream's #559).
 - `Scene::trim`: a window's scenes give back the buffers a far larger frame grew.
 - A replayed view's layers go into the new scene without a copy of each one (upstream's #310).
+- The layout engine keeps where a node landed in one cache, not two (upstream's #333).
 - `Anchored::attach_tracked`: reads its target at prepaint, so a dropdown follows its trigger in the same frame.
 
 Windows of another program:
