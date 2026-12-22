@@ -57,6 +57,7 @@ Smaller ones:
 - `Asset::failure_level`: an image 404 logs at debug. A decoded still image moves into its frame.
 - An image takes its own ratio only for an auto side: Taffy would grow a fitted image in a wide box past its bottom.
 - A notify of a released entity leaves no entry behind (upstream's #799).
+- A clickable listens to mouse moves only for its hover style or its drag (upstream's #803).
 - A file drag counts as pointer input.
 - Pictures decode from BMP, GIF, ICO, JPEG, PNG and WebP only: the other decoders only add size.
 
