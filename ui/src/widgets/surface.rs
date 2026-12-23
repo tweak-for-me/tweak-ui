@@ -1,4 +1,5 @@
 mod measured;
+mod memo;
 mod uniform;
 
 pub use measured::MeasuredRows;
@@ -72,13 +73,15 @@ struct Place {
     last: usize,
     inside: Pixels,
     hairline: Hsla,
+    /// Of a measured row, which lays itself out as wide.
+    width: Option<Pixels>,
 }
 
 /// A row of `Rows`: any styled element (a `Div`, a kit builder) takes its hairline and corners itself; anything else
 /// (an `AnyElement`) goes through `Row::any`, in a box that takes them.
 pub struct Row(Box<PlaceRow>);
 
-type PlaceRow = dyn FnOnce(Place, &mut Window) -> AnyElement;
+type PlaceRow = dyn FnOnce(Place, &mut Window, &mut App) -> AnyElement;
 
 impl Row {
     /// `element`, which has no style to lay a hairline on, in a box that has.
@@ -89,11 +92,17 @@ impl Row {
 
 impl<E: Styled + IntoElement + 'static> From<E> for Row {
     fn from(row: E) -> Self {
-        Self(Box::new(move |place, _| place_row(row, &place).into_any_element()))
+        Self(Box::new(move |place, _, _| {
+            let row = place_row(row, &place);
+            match place.width {
+                Some(width) => div().flex().flex_col().w(width).child(row).into_any_element(),
+                None => row.into_any_element(),
+            }
+        }))
     }
 }
 
-fn place_row<E: Styled + FluentBuilder>(row: E, Place { at, last, inside, hairline }: &Place) -> E {
+fn place_row<E: Styled + FluentBuilder>(row: E, Place { at, last, inside, hairline, .. }: &Place) -> E {
     row.when(*at > 0, |row| row.border_t(DIVIDER).border_color(*hairline))
         .when(*at == 0, |row| row.rounded_t(*inside))
         .when(at == last, |row| row.rounded_b(*inside))
@@ -138,12 +147,13 @@ impl RenderOnce for Rows {
         };
         let (last, hairline) = (self.rows.len().saturating_sub(1), t.color.stroke_1);
         let (root, style) = bare(self.root);
+        let rows = self.rows.into_iter().enumerate();
         dress(root, base)
             .overflow_hidden()
             .flex()
             .flex_col()
             .refine_style(&style)
-            .children(self.rows.into_iter().enumerate().map(|(at, Row(place))| place(Place { at, last, inside, hairline }, window)))
+            .children(rows.map(|(at, Row(place))| place(Place { at, last, inside, hairline, width: None }, window, cx)))
     }
 }
 

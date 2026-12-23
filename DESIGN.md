@@ -137,8 +137,9 @@ sends commands back, nothing else.
    `flush()` drops the panel for a host that frames the rows already (a dock, a pop). `Rows::uniform` reserves the
    full height of an equal-height run inside a scrolling page. It builds the visible rows, one neighbor each way and
    both ends for keyboard entry. `Rows::measured` lays out wrapping rows at the page width, correcting estimated heights
-   against the page's scroll handle. Pass sorted indices of rows with tab stops and retain any open triggers. Both
-   keep focus and its keyboard neighbors mounted by stable key. The page owns scrolling and focus reveal. GPUI
+   against the page's scroll handle. Pass sorted indices of rows with tab stops and retain any open triggers. A
+   `Row::memo` in it stays as drawn until an entity it read or its revision changes. Both keep focus and its keyboard
+   neighbors mounted by stable key. The page owns scrolling and focus reveal. GPUI
    clamps a corner to half a box's shorter side, so with a radius over about half a row's height an outer row's wash
    shows a px or two past the panel's corner; a CSS clamp needs the quad SDF to pick its corner by distance.
 2. Controls: a function that returns a `Stateful<Div>` made a control by `control`: an accessible role and name,
