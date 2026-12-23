@@ -75,6 +75,7 @@ pub(crate) mod a11y;
 mod effect;
 mod native_view;
 mod prompts;
+mod replay;
 mod sprite_buffer;
 mod sprites;
 

@@ -312,16 +312,17 @@ impl<V: View> ViewElement<V> {
     }
 }
 
-struct ViewElementState {
-    prepaint_range: Range<PrepaintStateIndex>,
-    paint_range: Range<PaintIndex>,
+pub(crate) struct ViewElementState {
+    pub(crate) prepaint_range: Range<PrepaintStateIndex>,
+    pub(crate) paint_range: Range<PaintIndex>,
+    /// Fork: where the prepaint it replayed last began in the frame before.
+    replayed_from: PrepaintStateIndex,
     cache_key: ViewElementCacheKey,
     /// The entities the view accessed while it was last drawn, in any phase,
     /// restored when its prepaint is reused so the window stays subscribed.
-    accessed_entities: FxHashSet<EntityId>,
-    /// Fork: the frame its ranges index, once painted; one replayed inside a reused ancestor
-    /// keeps an older one.
-    frame: Option<u64>,
+    pub(crate) accessed_entities: FxHashSet<EntityId>,
+    /// Fork: the frame its ranges index, once painted.
+    pub(crate) frame: Option<u64>,
 }
 
 struct ViewElementCacheKey {
@@ -564,7 +565,11 @@ fn prepaint_view(
                     cx.entities
                         .extend_accessed(element_state.accessed_entities.iter().copied());
                     let prepaint_end = window.prepaint_index();
-                    element_state.prepaint_range = prepaint_start..prepaint_end;
+                    let replayed = mem::replace(
+                        &mut element_state.prepaint_range,
+                        prepaint_start..prepaint_end,
+                    );
+                    element_state.replayed_from = replayed.start;
                     // Fork: of the frame being built, so a retried prepaint cannot replay it.
                     element_state.frame = None;
 
@@ -590,6 +595,7 @@ fn prepaint_view(
                         frame: None,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
+                        replayed_from: PrepaintStateIndex::default(),
                         cache_key: ViewElementCacheKey {
                             bounds,
                             content_mask,
@@ -651,6 +657,14 @@ fn paint_view(
                         element_state.cache_key.opacity = opacity;
                     } else {
                         window.reuse_paint(element_state.paint_range.clone());
+                        window.carry_cached_views(
+                            element_state.paint_range.clone(),
+                            &paint_start,
+                            (
+                                &element_state.replayed_from,
+                                &element_state.prepaint_range.start,
+                            ),
+                        );
                         if element_state.cache_key.opacity.to_bits() != opacity.to_bits() {
                             window.request_animation_frame();
                         }
@@ -689,8 +703,9 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use crate::{
-        AnyView, AppContext as _, Context, IntoElement, ParentElement as _, Render,
-        StyleRefinement, Styled as _, TestAppContext, Window, div, px, size,
+        AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+        ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+        TestAppContext, VisualTestContext, Window, div, point, px, size,
     };
 
     struct Leaf(Rc<Cell<usize>>);
@@ -729,10 +744,106 @@ mod tests {
         parent.update(cx, |_, cx| cx.notify());
         assert_eq!(renders.get(), 1, "the leaf painted last frame replays");
 
-        // The parent replays whole, so the leaf's ranges stay a frame behind.
         root.update(cx, |_, _, cx| cx.notify()).unwrap();
         parent.update(cx, |_, cx| cx.notify());
-        assert_eq!(renders.get(), 2, "a leaf a frame behind renders again");
+        assert_eq!(renders.get(), 1, "a parent that replays carries the leaf");
+    }
+
+    /// Adds to every list of the frame before the views after it.
+    struct Boxes(usize);
+
+    impl Render for Boxes {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(10.)).children((0..self.0).map(|ix| {
+                div()
+                    .id(ix)
+                    .size_full()
+                    .bg(crate::red())
+                    .cursor_pointer()
+                    .on_click(|_, _, _| {})
+                    .child("box")
+            }))
+        }
+    }
+
+    struct Counter {
+        count: Entity<usize>,
+        renders: usize,
+    }
+
+    impl Render for Counter {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            let count = self.count.clone();
+            div()
+                .id("counter")
+                .size_full()
+                .bg(crate::blue())
+                .on_click(move |_, _, cx| count.update(cx, |count, _| *count += 1))
+                .child(self.count.read(cx).to_string())
+        }
+    }
+
+    struct Column(Vec<AnyView>);
+
+    impl Render for Column {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let style = StyleRefinement::default().w_full().h(px(50.));
+            div()
+                .size_full()
+                .children(self.0.iter().map(|view| view.clone().cached(style.clone())))
+        }
+    }
+
+    #[crate::test]
+    fn a_carried_view_replays_from_where_its_ancestor_put_it(cx: &mut TestAppContext) {
+        let count = cx.new(|_| 0);
+        let boxes = cx.new(|_| Boxes(1));
+        let counter = cx.new(|_| Counter {
+            count: count.clone(),
+            renders: 0,
+        });
+        let parent = cx.new(|_| Holder(counter.clone().into()));
+        let views = vec![boxes.clone().into(), parent.clone().into()];
+        let window = cx.open_window(size(px(100.), px(100.)), |_, _| Column(views));
+        let renders = |cx: &TestAppContext| counter.read_with(cx, |counter, _| counter.renders);
+        let painted = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |_, window, _| {
+                    format!("{:?}", window.rendered_frame.scene.quads)
+                })
+                .unwrap()
+        };
+
+        let set_boxes = |count, cx: &mut TestAppContext| {
+            boxes.update(cx, |boxes, cx| {
+                boxes.0 = count;
+                cx.notify();
+            })
+        };
+
+        for boxes_before in [5, 2] {
+            set_boxes(boxes_before, cx);
+            parent.update(cx, |_, cx| cx.notify());
+        }
+        assert_eq!(renders(cx), 1);
+        let carried = painted(cx);
+        window.update(cx, |_, window, _| window.refresh()).unwrap();
+        assert_eq!((renders(cx), painted(cx)), (2, carried));
+
+        for boxes_before in [5, 2] {
+            set_boxes(boxes_before, cx);
+            parent.update(cx, |_, cx| cx.notify());
+        }
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_click(point(px(50.), px(75.)), Modifiers::none());
+        assert_eq!(count.read_with(cx, |count, _| *count), 1);
+
+        // The counter alone reads it, and the last frame only replayed the counter.
+        set_boxes(3, cx);
+        let before = renders(cx);
+        count.update(cx, |_, cx| cx.notify());
+        assert_eq!(renders(cx), before + 1);
     }
 
     #[crate::test]
