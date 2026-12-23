@@ -75,6 +75,7 @@ pub(crate) mod a11y;
 mod effect;
 mod morph;
 mod native_view;
+mod picture;
 mod prompts;
 mod replay;
 mod sprite_buffer;
@@ -83,6 +84,7 @@ mod sprites;
 // Fork: procedural layers, retained native sprites.
 pub use effect::*;
 pub use morph::*;
+pub use picture::*;
 pub use sprite_buffer::*;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1570,6 +1572,8 @@ pub struct Window {
     last_atlas_scale_factor: f32,
     text_system: Rc<WindowTextSystem>,
     glyph_cache: WindowGlyphCache,
+    /// Fork: counts the times the atlas dropped glyphs: a picture from before holds tiles that are gone.
+    atlas_age: usize,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
     /// The stack of override values for the window's rem size.
@@ -2825,6 +2829,7 @@ impl Window {
             last_atlas_scale_factor: scale_factor,
             text_system,
             glyph_cache: WindowGlyphCache::new(),
+            atlas_age: 0,
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
@@ -4391,9 +4396,11 @@ impl Window {
                 });
                 self.sprite_atlas.take_glyphs_invalidated();
                 self.glyph_cache.clear();
+                self.atlas_age += 1;
                 self.last_atlas_scale_factor = scale_factor;
             } else if self.sprite_atlas.take_glyphs_invalidated() {
                 self.glyph_cache.clear();
+                self.atlas_age += 1;
             }
             self.draw_roots(cx);
             #[cfg(feature = "profiler")]
@@ -5203,7 +5210,8 @@ impl Window {
         result
     }
 
-    pub(crate) fn with_element_opacity<R>(
+    /// Fades what `f` paints. Fork: public.
+    pub fn with_element_opacity<R>(
         &mut self,
         opacity: Option<f32>,
         f: impl FnOnce(&mut Self) -> R,

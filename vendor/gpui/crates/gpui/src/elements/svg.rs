@@ -660,6 +660,49 @@ mod tests {
         assert_eq!(renders.get(), renders_before_frames);
     }
 
+    /// Fork: a picture keeps the pose shown last, not the one the frame was drawn with.
+    #[crate::test]
+    fn test_a_picture_keeps_the_pose_shown(cx: &mut TestAppContext) {
+        struct Pictured(TimedTransformation, Option<crate::Picture>);
+        impl Render for Pictured {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let (id, turn, picture) = (cx.entity_id(), self.0, self.1.clone());
+                crate::canvas(
+                    move |at, window, cx| {
+                        let icon = svg().data(SQUARE_SVG).size(px(16.)).text_color(red());
+                        let mut icon = icon.with_timed_transformation(turn).into_any_element();
+                        icon.prepaint_as_root(at.origin, at.size.into(), window, cx);
+                        icon
+                    },
+                    move |at, mut icon, window, cx| match &picture {
+                        Some(picture) => window.paint_picture(picture, at.origin, 1.),
+                        None => window.with_picture(id, at, |window| icon.paint(window, cx)),
+                    },
+                )
+                .size(px(16.))
+            }
+        }
+        let turn = TimedTransformation::rotation(Duration::from_secs(1), Transformation::default());
+        let (view, cx) = cx.add_window_view(|_, _| Pictured(turn, None));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.update(|window, cx| {
+            window.advance_scene_animations(cx);
+            let sprite = |window: &Window| window.rendered_frame.scene.monochrome_sprites[0];
+            let shown = sprite(window);
+            assert!(shown.animation != SpriteAnimationId::NONE);
+            view.update(cx, |view, cx| {
+                view.1 = window.picture(cx.entity_id());
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+            let pictured = sprite(window);
+            assert_eq!(pictured.transformation, shown.transformation);
+            assert_eq!(pictured.color, shown.color);
+            assert!(pictured.animation == SpriteAnimationId::NONE);
+        });
+    }
+
     #[crate::test]
     fn test_timed_transformation_eases_each_value_separately(cx: &mut TestAppContext) {
         let (mut pose_after, renders) = animate(

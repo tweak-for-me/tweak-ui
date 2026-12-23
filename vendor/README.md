@@ -32,6 +32,7 @@ Shapes and effects:
 - `Window::paint_morph(Morph)`, `draws_morphs`: a popup growing out of its trigger, drawn on D3D11 between the frame without it and with it (`morph.hlsl`). Two window-sized textures while one runs. Other renderers paint the popup only.
 - `Window::with_outlines`, `Window::with_inert`: a subtree's focus rings at an opacity; a subtree drawn with no hitboxes, no tab stops, no listeners and no accessibility nodes, its deferred draws too.
 - `Window::clicked_on`: the box of the control clicked, by a press or a key, while its listeners run.
+- `Window::with_picture`, `Window::picture`, `Window::paint_picture`: what a part of the window painted in its last frame, painted again moved and faded once its elements are gone. No element runs, so it costs a replay; videos, native views, retained sprites and effects are left out. `Window::with_element_opacity` is public: an element of the kit's fades its content by it.
 - A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
 
 Drawing order and caching:

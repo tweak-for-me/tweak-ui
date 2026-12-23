@@ -403,8 +403,44 @@ impl Scene {
                     self.pop_layer();
                     operations = rest;
                 }
+                PaintOperation::StartPicture(_) | PaintOperation::EndPicture(_) => {
+                    self.mark(operation.clone());
+                    operations = rest;
+                }
             }
         }
+    }
+
+    /// Fork: a picture's end, which draws nothing and goes with what it is around when that is replayed.
+    pub(crate) fn mark(&mut self, end: PaintOperation) {
+        self.paint_operations.push(end);
+    }
+
+    /// Fork: what was painted between the ends of the picture `id`, what moves by itself as it was shown last.
+    pub(crate) fn pictured(
+        &self,
+        id: crate::EntityId,
+    ) -> Option<(crate::PictureMark, Vec<PaintOperation>)> {
+        let mut operations = self.paint_operations.iter();
+        let mark = operations.by_ref().find_map(|operation| match operation {
+            PaintOperation::StartPicture(mark) if mark.id == id => Some(*mark),
+            _ => None,
+        })?;
+        let shown = |sprite: &MonochromeSprite| {
+            let animation = self.animations.get(sprite.animation.0 as usize)?;
+            self.monochrome_sprites.get(animation.sprite_index).copied()
+        };
+        let painted = operations
+            .take_while(
+                |operation| !matches!(operation, PaintOperation::EndPicture(end) if *end == id),
+            )
+            .map(|operation| match operation {
+                PaintOperation::Primitive(Primitive::MonochromeSprite(sprite)) => {
+                    PaintOperation::Primitive(shown(sprite).unwrap_or(*sprite).into())
+                }
+                operation => operation.clone(),
+            });
+        Some((mark, painted.collect()))
     }
 
     /// Replays a layer without nested layers in one insertion when it is at
@@ -666,6 +702,9 @@ pub(crate) enum PaintOperation {
     /// Carries the layer's bounds once it's known to have no nested layers.
     StartLayer(Option<LayerBounds>),
     EndLayer,
+    /// Fork: around what `Window::with_picture` painted.
+    StartPicture(crate::PictureMark),
+    EndPicture(crate::EntityId),
 }
 
 #[derive(Clone)]
@@ -1635,6 +1674,8 @@ pub struct PaintedPath {
     order: DrawOrder,
     bounds: Bounds<ScaledPixels>,
     tiles: Rc<PathTiles>,
+    /// Fork: how far from where it was binned it is drawn, whole pixels.
+    moved: Point<f32>,
     paint: PathPaint,
 }
 
@@ -1661,7 +1702,29 @@ impl PaintedPath {
             order: 0,
             bounds: tiles.painted_bounds(),
             tiles: Rc::new(tiles),
+            moved: Point::default(),
             paint,
+        }
+    }
+
+    /// Fork: moved by `by` and faded, for a picture.
+    pub(crate) fn pictured(
+        &self,
+        by: Point<ScaledPixels>,
+        opacity: f32,
+        content_mask: ContentMask<ScaledPixels>,
+    ) -> Self {
+        Self {
+            order: self.order,
+            bounds: self.bounds + by,
+            tiles: self.tiles.clone(),
+            moved: self.moved + by.map(|along| along.0),
+            paint: PathPaint {
+                bounds: self.paint.bounds + by,
+                content_mask,
+                color: self.paint.color.opacity(opacity),
+                ..self.paint
+            },
         }
     }
 
@@ -1678,10 +1741,20 @@ impl PaintedPath {
         let paint_index = paints.len() as u32;
         let curve_start = curves.len() as u32;
         paints.push(self.paint);
-        curves.extend_from_slice(self.tiles.curves());
+        let by = self.moved;
+        curves.extend(self.tiles.curves().iter().map(|curve| PathCurve {
+            p0: curve.p0 + by,
+            p1: curve.p1 + by,
+            ..*curve
+        }));
         tiles.extend(self.tiles.tiles().iter().map(|tile| PathTile {
             paint: paint_index,
             curve_start: curve_start + tile.curve_start,
+            top_left: tile.top_left + by,
+            bottom_right: tile.bottom_right + by,
+            reference: tile.reference + by,
+            curves_top_left: tile.curves_top_left + by,
+            curves_bottom_right: tile.curves_bottom_right + by,
             ..*tile
         }));
     }
@@ -1732,7 +1805,7 @@ mod tests {
             .iter()
             .filter_map(|operation| match operation {
                 PaintOperation::StartLayer(bounds) => Some(bounds.is_some()),
-                PaintOperation::Primitive(_) | PaintOperation::EndLayer => None,
+                _ => None,
             })
             .collect()
     }
