@@ -95,8 +95,14 @@ impl TrackedWindow {
             if presentation.needs_watch(self.frame_demand.is_mirrored()) {
                 return Duration::ZERO;
             }
+            // Not shown, it needs no look at all: showing it wakes the worker.
+            if presentation == WindowPresentation::Hidden {
+                return Duration::MAX;
+            }
             // A timed wait can end a whole timer tick late, so vsync covers the last one.
-            return wait.map_or(VsyncWorker::IDLE, |wait| wait.saturating_sub(TIMER_TICK));
+            return wait.map_or(VsyncWorker::IDLE, |wait| {
+                wait.saturating_sub(TIMER_TICK).min(VsyncWorker::IDLE)
+            });
         }
         self.frame_demand.take();
         if let Some(signal_at) = signal_at {

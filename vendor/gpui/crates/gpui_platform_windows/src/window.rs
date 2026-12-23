@@ -1918,10 +1918,18 @@ pub(crate) fn covers(cover: HWND, hwnd: HWND) -> bool {
             .ok()
             .map(|()| bounds)
     };
+    // SAFETY: only asks. A window can be raised over the one in front without its focus.
+    let next_above = |hwnd: &HWND| unsafe { GetWindow(*hwnd, GW_HWNDPREV) }.ok();
+    let is_above = || {
+        // Bounded, as the order may change under the walk.
+        std::iter::successors(next_above(&hwnd), next_above)
+            .take(4096)
+            .any(|above| above == cover)
+    };
     // A layered one may be seen through.
     !style(cover).contains(WS_EX_LAYERED)
-        && !style(hwnd).contains(WS_EX_TOPMOST)
         && (bounds(cover).zip(bounds(hwnd))).is_some_and(|(cover, window)| encloses(cover, window))
+        && is_above()
 }
 
 fn encloses(outer: RECT, inner: RECT) -> bool {

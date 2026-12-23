@@ -324,7 +324,8 @@ impl<V: View> ViewElement<V> {
     }
 
     /// Fork: caching for a view as tall as its content in the `width` it is given. `revision` stands for
-    /// what it shows besides the entities it reads: another one draws it again.
+    /// what it shows besides the entities it reads: another one draws it again. What only a measure callback reads does
+    /// not, and its root takes no margin.
     pub fn cached_tall(mut self, width: Pixels, revision: u64) -> Self {
         self.tall = Some(Tall {
             key: (width, revision),
@@ -963,6 +964,37 @@ mod tests {
             let under = div().h(px(10.)).debug_selector(|| "under".into());
             div().flex().flex_col().child(lines).child(under)
         }
+    }
+
+    #[crate::test]
+    fn views_as_tall_as_their_content_side_by_side_note_each_line_once(cx: &mut TestAppContext) {
+        struct Stack(Vec<Entity<Lines>>);
+
+        impl Render for Stack {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let lines = self.0.iter();
+                div().flex().flex_col().children(
+                    lines.map(|lines| ViewElement::new(lines.clone()).cached_tall(px(50.), 0)),
+                )
+            }
+        }
+
+        let count = cx.new(|_| 1);
+        let lines = (0..12).map(|_| {
+            cx.new(|_| Lines {
+                count: count.clone(),
+                renders: 0,
+                states: 0,
+            })
+        });
+        let lines = lines.collect();
+        let window = cx.open_window(size(px(100.), px(100.)), |_, _| Stack(lines));
+        let noted = window
+            .update(cx, |_, window, _| {
+                window.text_system().last_frame_wrapped_line_count()
+            })
+            .unwrap();
+        assert!(noted < 100, "{noted}");
     }
 
     #[crate::test]

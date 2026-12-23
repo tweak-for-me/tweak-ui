@@ -2305,10 +2305,17 @@ impl Window {
 
                 // Fork: read, not updated. An update's flush asks a frame for every window still
                 // dirty, so each frame drawn for this one was followed by an empty one.
-                let power_state = cx.app.upgrade().map(|app| {
-                    let app = app.borrow();
-                    (app.thermal_state(), app.power_mode())
-                });
+                let Some(app) = cx.app.upgrade() else {
+                    return;
+                };
+                let Ok(power_state) =
+                    (app.try_borrow_mut()).map(|app| (app.thermal_state(), app.power_mode()))
+                else {
+                    // Painted from a nested message loop in the middle of an update: the frame waits for its end.
+                    deferred_force_render |= force_render;
+                    invalidator.wake_platform();
+                    return;
+                };
 
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
@@ -2326,8 +2333,7 @@ impl Window {
                 let should_throttle = !request_frame_options.require_presentation;
                 let inactive_without_high_rate_input =
                     should_throttle && !active.get() && !high_rate_input;
-                let (thermal_state, power_mode) =
-                    power_state.unwrap_or((ThermalState::Nominal, crate::PowerMode::Unknown));
+                let (thermal_state, power_mode) = power_state;
                 let min_frame_interval = minimum_frame_interval(
                     should_throttle,
                     inactive_without_high_rate_input,
@@ -2397,9 +2403,7 @@ impl Window {
                 }
 
                 // Fork: what is asked for from here on waits for the limit's end. Not an update, as above.
-                if let Some(app) = cx.app.upgrade()
-                    && let Some(Some(window)) = app.borrow().windows.get(handle.window_id())
-                {
+                if let Some(Some(window)) = app.borrow().windows.get(handle.window_id()) {
                     (window.platform_window).limit_frames(frame_pacer.due(rate_limit));
                 }
 
@@ -3796,6 +3800,7 @@ impl Window {
                 .clone()
                 .retain(|callback| callback(self, cx));
             self.refresh();
+            self.platform_window.limit_frames(None);
         }
     }
 
@@ -5219,6 +5224,8 @@ impl Window {
                 .accessed_element_states
                 .truncate(index.accessed_element_states_index);
             self.text_system.truncate_layouts(index.line_layout_index);
+            // Fork: a view replayed in `f` took its handlers out of the last frame, so none replays from there now.
+            self.refreshing = true;
         }
         result
     }
@@ -10889,6 +10896,27 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_frame_asked_in_the_middle_of_an_update_waits_for_its_end(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| Empty);
+        let test_window = cx.test_window(window.into());
+        while test_window.frame_scheduled() {
+            test_window.simulate_scheduled_frame();
+        }
+
+        let ran = Rc::new(Cell::new(false));
+        cx.update_window(window.into(), |_, window, _| {
+            window.active.set(true);
+            let ran = ran.clone();
+            window.on_next_frame(move |_, _| ran.set(true));
+            assert!(test_window.simulate_scheduled_frame());
+        })
+        .unwrap();
+        assert!(!ran.get() && test_window.frame_scheduled());
+        assert!(test_window.simulate_scheduled_frame());
+        assert!(ran.get());
+    }
+
+    #[gpui::test]
     fn pending_presentation_wakes_a_parked_render_loop(cx: &mut TestAppContext) {
         let window = cx.add_window(|_, _| Empty);
         let test_window = cx.test_window(window.into());
@@ -12401,6 +12429,78 @@ mod tests {
             }
         })
         .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_view_cached_inside_one_whose_prepaint_is_retried_keeps_its_handlers(
+        cx: &mut TestAppContext,
+    ) {
+        struct Keyed(FocusHandle, Rc<Cell<usize>>);
+
+        impl Render for Keyed {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let keys = self.1.clone();
+                div()
+                    .size_full()
+                    .track_focus(&self.0)
+                    .on_key_down(move |_, _, _| keys.set(keys.get() + 1))
+            }
+        }
+
+        struct Parent(Entity<Keyed>);
+
+        impl Render for Parent {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::AnyView::from(self.0.clone())
+                    .cached(crate::StyleRefinement::default().size_full())
+            }
+        }
+
+        struct RetryRoot(Entity<Parent>, Rc<Cell<bool>>);
+
+        impl Render for RetryRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let (parent, retries) = (self.0.clone(), self.1.get());
+                canvas(
+                    move |bounds, window, cx| {
+                        let mut prepaint = |window: &mut Window| {
+                            let mut element = crate::AnyView::from(parent.clone())
+                                .cached(crate::StyleRefinement::default().size(px(100.)))
+                                .into_any_element();
+                            element.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                            element
+                        };
+                        if retries {
+                            let _ = window.transact(|window| {
+                                prepaint(window);
+                                Err::<(), _>(())
+                            });
+                        }
+                        prepaint(window)
+                    },
+                    |_, mut element, window, cx| element.paint(window, cx),
+                )
+                .size_full()
+            }
+        }
+
+        let (keys, retries) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(false)));
+        let focus = cx.update(|cx| cx.focus_handle());
+        let window = cx.add_window(|_, cx| {
+            let keyed = cx.new(|_| Keyed(focus.clone(), keys.clone()));
+            RetryRoot(cx.new(|_| Parent(keyed)), retries.clone())
+        });
+        let mut cx = crate::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| focus.focus(window, cx));
+        // The first key draws the window anew, as the pointer was used last.
+        cx.simulate_keystrokes("a");
+        // The parent replays whole, then its prepaint is retried.
+        for retry in [false, true] {
+            retries.set(retry);
+            window.update(&mut cx, |_, _, cx| cx.notify()).unwrap();
+        }
+        cx.simulate_keystrokes("a");
+        assert_eq!(keys.get(), 2);
     }
 
     #[gpui::test]

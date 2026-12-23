@@ -26,7 +26,7 @@ impl Row {
     pub fn memo(revision: u64, draw: impl FnOnce(&mut Window, &mut App) -> Row + 'static) -> Self {
         Self(Box::new(move |place, window, cx| {
             let width = place.width;
-            let revision = gpui_kit::hash(&(revision, place.at == 0, place.at == place.last, place.inside));
+            let revision = gpui_kit::hash(&(revision, place.at, place.at == place.last, place.inside));
             let draw = move |window: &mut Window, cx: &mut App| {
                 let Row(body) = draw(window, cx);
                 body(place, window, cx)

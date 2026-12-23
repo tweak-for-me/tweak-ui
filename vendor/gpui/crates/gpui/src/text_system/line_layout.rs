@@ -728,6 +728,10 @@ pub(crate) struct LineLayoutIndex {
 impl LineLayoutIndex {
     /// Fork: this index of a range that began at `from`, in its copy that begins at `to`.
     pub(crate) fn moved(&self, from: &Self, to: &Self) -> Self {
+        if self.font_generation != from.font_generation {
+            // The count began anew inside the range: nothing was copied, and the older generation matches no more.
+            return from.clone();
+        }
         Self {
             font_generation: self.font_generation,
             lines_index: self.lines_index - from.lines_index + to.lines_index,
@@ -795,12 +799,19 @@ impl LineLayoutCache {
 
     /// Fork: see `WindowTextSystem::use_layouts_again`.
     pub fn use_layouts_again(&self, start: &LineLayoutIndex) {
+        // Each once: views laid out together begin at one place, and each would copy the copies before it.
+        fn again(used: &mut Vec<Arc<CacheKey>>, start: usize) {
+            let mut seen = FxHashSet::default();
+            for at in start..used.len() {
+                if seen.insert(Arc::as_ptr(&used[at])) {
+                    used.push(used[at].clone());
+                }
+            }
+        }
         if self.clear_if_font_generation_changed() == start.font_generation {
             let frame = &mut self.state.borrow_mut().current_frame;
-            frame.used_lines.extend_from_within(start.lines_index..);
-            frame
-                .used_wrapped_lines
-                .extend_from_within(start.wrapped_lines_index..);
+            again(&mut frame.used_lines, start.lines_index);
+            again(&mut frame.used_wrapped_lines, start.wrapped_lines_index);
         }
     }
 

@@ -36,7 +36,7 @@ Drawing order and caching:
 - Cached views replay inside a redrawn parent. An entity a view read redraws it on notify (`Frame::readers`, `Window::frame_number`).
 - Cached views inside a replayed one replay in the next frame too: their ranges move with it (`window/replay.rs`).
 - `ViewElement::cached_tall`: a cached view as tall as its content, at its last height while what it drew holds. `capture_focus` lists a replayed view's handles too.
-- A cached view whose prepaint is retried is drawn again (upstream's #559).
+- After a prepaint that is retried, cached views are drawn again until the frame's end (upstream's #559).
 - `Scene::trim`: a window's scenes give back the buffers a far larger frame grew.
 - A window that turns `Hidden` drops its layout and its scenes: its next draw is whole.
 - A replayed view's layers go into the new scene without a copy of each one (upstream's #310).
@@ -65,8 +65,8 @@ Smaller ones:
 - Pictures decode from BMP, GIF, ICO, JPEG, PNG and WebP only: the other decoders only add size.
 
 Windows:
-- Vsync wakes a window only on frame demand, and its thread sleeps while no window needs a frame (upstream's worker, #711 and #757), looking at the device twice a second. A cloak ends without a message, so a cloaked window keeps it awake unless it is mirrored. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
-- A frame request reads the power state without an update, whose flush asked for one more, empty frame after each drawn one.
+- Vsync wakes a window only on frame demand, and its thread sleeps while no window needs a frame (upstream's worker, #711 and #757), looking at the device twice a second while a window is shown. A cloak ends without a message, so a cloaked window keeps it awake unless it is mirrored. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
+- A frame request reads the power state without an update, whose flush asked for one more, empty frame after each drawn one. One that comes in the middle of an update (a nested message loop) is asked again.
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
 - `Window::set_cover`: under the window named, in front and over all of it, a window is `Hidden` and draws nothing. The vsync thread's look twice a second finds a cover that moved.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
