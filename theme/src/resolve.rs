@@ -150,6 +150,7 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         stage: stage(knobs, accent, text_1, bg_base, dark, k),
         decor: knobs.decor,
         nose: knobs.nose,
+        popup: knobs.popup,
         motion: knobs.motion,
     }
 }

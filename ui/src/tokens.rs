@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{BackdropFilter, BoxShadow, Font, FontFallbacks, Hsla, Pixels, SharedString, px};
-use tweak_theme::{self as theme, Character, Metrics, Motion, Palette, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type};
+use tweak_theme::{self as theme, Character, Metrics, Motion, Palette, Popup, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type};
 
 /// A surface as drawn: `panel`, `pop` and `bar` only apply it.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,8 @@ pub struct Tokens {
     pub character: Character,
     /// A pop points at its target with a nose.
     pub nose: bool,
+    /// How a popup comes out of what it was opened from; `motion` bounds it.
+    pub popup: Popup,
     /// How much of what moves moves; `motion`'s bound.
     pub motion: Motion,
     pub color: Palette<Hsla>,
@@ -48,6 +50,7 @@ impl Tokens {
             dark: theme.dark,
             character: theme.character,
             nose: theme.nose,
+            popup: theme.popup,
             motion: theme.motion,
             color: theme.palette.map(hsla),
             material: Material { panel: face(&m.panel), pop: face(&m.pop), bar: face(&m.bar) },

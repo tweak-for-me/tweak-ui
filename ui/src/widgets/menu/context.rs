@@ -1,18 +1,13 @@
 use std::rc::Rc;
 
-use gpui_kit::{App, Div, Entity, MouseButton, Pixels, Point, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Bounds, Div, Entity, MouseButton, Pixels, Point, SharedString, Stateful, Window, base::Align, div, prelude::*, px};
 
 use super::{
     Item,
     commands::{Commands, Kept, Make},
     pop::closes_by_keys,
 };
-use crate::widgets::{
-    control::id_of,
-    forward::element,
-    place::{Over, at_point},
-    surface::overlay,
-};
+use crate::widgets::{Side, control::id_of, forward::element, place::Over, surface::overlay};
 
 /// A menu of the commands `items` makes, at the point of a right press on `area`. The first command has the focus; the
 /// arrows, Home and End move it, Enter and Space pick, and so does a press. Escape, Tab, a press anywhere else and a pick
@@ -65,16 +60,19 @@ impl RenderOnce for ContextMenu {
             opens(window, cx);
         });
         let Some((over, list)) = menu.list(name, items, px(180.), window, cx) else { return area };
-        over.opened_from(within);
+        over.opened_from(within, menu.entrance.leaving());
         let close = menu.closes();
-        // A press on the area, outside the menu, closes it and goes no further, as a native menu's does.
-        let backdrop =
-            [MouseButton::Left, MouseButton::Right].into_iter().fold(div().absolute().inset_0().occlude(), |backdrop, button| {
-                let close = close.clone();
-                backdrop.on_mouse_down(button, move |_, window, cx| close(window, cx))
-            });
-        closes_by_keys(over.outside(area, close.clone()), false, close)
-            .when(menu.open, |area| area.child(overlay(backdrop)))
-            .child(at_point(*at.read(cx), list))
+        let point = Bounds { origin: *at.read(cx), size: Default::default() };
+        let list = menu.entrance.beside(point, Side::Bottom, Align::Start, px(0.), list);
+        let area = area.when(menu.entrance.open(), |area| {
+            // A press on the area, outside the menu, closes it and goes no further, as a native menu's does.
+            let backdrop =
+                [MouseButton::Left, MouseButton::Right].into_iter().fold(div().absolute().inset_0().occlude(), |backdrop, button| {
+                    let close = close.clone();
+                    backdrop.on_mouse_down(button, move |_, window, cx| close(window, cx))
+                });
+            closes_by_keys(over.outside(area, close.clone()), false, close).child(overlay(backdrop))
+        });
+        area.child(list)
     }
 }

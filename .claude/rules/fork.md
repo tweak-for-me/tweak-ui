@@ -13,6 +13,8 @@ paths:
 - An ordered sprite layer never crosses atlas textures: scene sorting keeps insertion order only for ties. Resolve tiles anew on each paint.
 - Retained sprites own their sheet and visibility mask. Replay shares the last uploaded cells and mask but keeps the painted camera, range and clip. Mask bits index the whole stream, not the draw range. A device change invalidates the resident copy, not its CPU source.
 - An effect layer's motion lives in the shader's clock alone: a value that must change with time never goes through a view. Its frame demand is read from the finished scene, so a replayed layer counts and a gone one stops the frames.
+- A morph is two primitives around a popup's own paint, in its own deferred draw: the renderer copies the frame at each and draws between the copies. What a popup paints past its box (its shadow) must lie within `REACH`, or it stands still beside the drop. No memory for the copies: the popup is there at once, the frame goes on.
+- What a cached view's elements read from the window while drawn (`with_outlines`, `with_inert`) is in the view's cache key, or a replay keeps the old.
 - Windows: an app-cloaked window needs frames for mirroring and pre-reveal draws. A shell or inherited cloak still suspends them.
 - Never repost a borrowed `LPARAM` after a nested draw. The D3D11 monitor lends its snapshot only for the synchronous send.
 - An axis reservation uses the enabled mount's identity, not its position or row index. Resolve direction once at slop, including on release. A touch that stops momentum belongs to the pan.

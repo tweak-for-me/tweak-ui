@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::{App, Div, Entity, FocusHandle, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
 
 use super::{
-    dropdown::{Held, MenuEvent, MultiSelection},
+    dropdown::{Held, MenuEvent, Shown},
     list::{CHECK, check, menu_icon, menu_item, menu_meta},
 };
 use crate::widgets::{
@@ -26,44 +26,35 @@ const OPTION: &str = "dropdown-option";
 /// An action's square.
 pub(super) const ACT: f32 = 24.;
 
-/// The options' actions, each with its focus, by option; and who answers them.
+/// The options' actions, each with its focus, by option.
 pub(super) struct Acts {
     pub(super) of: Vec<(usize, Vec<(Act, FocusHandle)>)>,
     /// The option one of whose actions has the focus.
     pub(super) lit: Option<usize>,
-    pub(super) on_act: Option<OnAct>,
 }
 
 /// One frame of the open list: what its rows share.
 pub(super) struct Opened {
     pub(super) name: SharedString,
-    pub(super) icons: Vec<(usize, &'static str)>,
-    /// The current option, unless it is none or a footer's.
-    pub(super) chosen: Option<usize>,
-    /// A multiselect's picks (`Dropdown::windowed_multi`): every option is a checkbox, none is the current one.
-    pub(super) multi: Option<MultiSelection>,
+    pub(super) shown: Rc<Shown>,
     /// Where a pick puts the focus: the trigger's, or the field's.
     pub(super) focus: FocusHandle,
     pub(super) held: Entity<Held>,
     pub(super) on_event: Handler<MenuEvent>,
-    /// Options from here on are commands (`Dropdown::footer`).
-    pub(super) footer: usize,
     pub(super) acts: Acts,
 }
 
 impl Opened {
-    /// Where the list opens: the current option, or a multiselect's first pick.
-    pub(super) fn start(&self) -> Option<usize> {
-        self.chosen.or_else(|| self.multi.as_ref().and_then(MultiSelection::first))
-    }
-
     /// Option `at`: a press on it picks it.
-    pub(super) fn row(&self, at: usize, option: SharedString, meta: Option<SharedString>, cx: &App) -> Stateful<Div> {
-        let glyph = self.icons.iter().find(|(of, _)| *of == at).map(|&(_, path)| path);
+    pub(super) fn row(&self, at: usize, cx: &App) -> Stateful<Div> {
+        let option = self.shown.label(at);
+        let details = &self.held.read(cx).details;
+        let meta = self.shown.metas.iter().chain(details).find(|(of, _)| *of == at).map(|(_, meta)| meta.clone());
+        let glyph = self.shown.icons.iter().find(|(of, _)| *of == at).map(|&(_, path)| path);
         let acts = self.acts.of.iter().any(|(of, acts)| *of == at && !acts.is_empty()).then_some(self.acts.lit == Some(at));
-        let on = self.multi.as_ref().map(|picks| picks.contains(at));
-        let here = self.chosen == Some(at) || on == Some(true);
-        let label = match at >= self.footer {
+        let on = self.shown.multi.as_ref().map(|picks| picks.contains(at));
+        let here = self.shown.chosen() == Some(at) || on == Some(true);
+        let label = match at >= self.shown.footer {
             true => caption("label", option.clone(), Size::Md, cx),
             false => clipped("label", Text::Field, option.clone()),
         };
@@ -85,7 +76,7 @@ impl Opened {
     /// focus, taking no room meanwhile; Tab goes from the row through them, and on out of the list from the last. Hidden,
     /// they are clear, not gone: assistive tech presses them still.
     fn with_acts(&self, row: Stateful<Div>, at: usize, cx: &App) -> Stateful<Div> {
-        let Some(on_act) = &self.acts.on_act else { return row };
+        let Some(on_act) = &self.shown.on_act else { return row };
         let Some(acts) = self.acts.of.iter().find(|(of, _)| *of == at).map(|(_, acts)| acts).filter(|acts| !acts.is_empty()) else {
             return row;
         };
@@ -149,7 +140,7 @@ impl Opened {
     /// gives it back.
     fn picks(&self, row: Stateful<Div>, at: usize) -> Stateful<Div> {
         let (held, focus, pick) = (self.held.clone(), self.focus.clone(), self.on_event.clone());
-        let multi = self.multi.is_some();
+        let multi = self.shown.multi.is_some();
         row.on_activate(move |_, window, cx| {
             if multi {
                 let focused = window.focused(cx);

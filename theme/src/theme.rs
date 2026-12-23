@@ -3,7 +3,11 @@
 
 use std::sync::Arc;
 
-use crate::{color::Rgba, knobs::Motion, style::Character};
+use crate::{
+    color::Rgba,
+    knobs::{Motion, Popup},
+    style::Character,
+};
 
 /// A color role of a control: its fill, the fill on hover, the text on the fill, the text on the page, a wash, an outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -273,6 +277,8 @@ pub struct Theme {
     pub decor: crate::Decor,
     /// A pop points at its target with a nose.
     pub nose: bool,
+    /// How a popup comes out of what it was opened from; `motion` bounds it.
+    pub popup: Popup,
     /// How much of what moves moves: none snaps, reduced fades only, full also slides.
     pub motion: Motion,
 }

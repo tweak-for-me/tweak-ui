@@ -4,25 +4,26 @@
 use std::{mem, rc::Rc};
 
 use gpui_kit::{
-    App, Div, ElementId, Entity, Focusable, Pixels, ScrollHandle, SharedString, Stateful, Window,
-    base::{Align, ElementExt, PopoverState, motion::PresenceSample},
+    App, Deferred, Div, ElementId, Entity, FocusHandle, Focusable, Pixels, ScrollHandle, SharedString, Stateful, Window,
+    base::{Align, ElementExt, PopoverState},
     prelude::*,
     px,
 };
+use rustc_hash::FxHashMap;
 
 use super::{
     Item, ListBox,
-    pop::{list_pad, pop_list, scrolled},
+    pop::{LIST, bare_list, list_pad, pop_list, scrolled},
 };
 use crate::{
-    motion::present,
     tokens,
     widgets::{
         Callback, Handler, Side,
         button::{glyph, icon},
         control::{Dismiss, KEY_CONTEXT, Press},
-        place::{MARGIN, Over, beside, seen, watch},
-        surface::EDGE,
+        entrance::{Entrance, Stand},
+        place::{MARGIN, Over, Seen, seen, watch},
+        surface::{EDGE, pop},
     },
 };
 
@@ -43,20 +44,31 @@ struct Held {
     over: Over,
     scroll: ScrollHandle,
     branch: Option<usize>,
+    /// The branch opened last, whether it still is.
+    last: Option<usize>,
+    /// Each branch's scroll, from its top as it opens.
+    scrolls: FxHashMap<usize, ScrollHandle>,
+    stand: Stand,
     /// The keys opened the branch: its list takes the focus.
     enter: bool,
-    /// The branch Left or Escape closed: its row takes the focus.
+    /// Holds the focus while a row of the branch's list has it.
+    inside: Option<FocusHandle>,
+    /// The branch's row to take the focus: Left or Escape closed it, or the pointer took the list from under the focus.
     back: Option<usize>,
-    branch_scroll: ScrollHandle,
+}
+
+impl Held {
+    fn has_focus_inside(&self, window: &Window, cx: &App) -> bool {
+        self.branch.is_some() && self.inside.as_ref().is_some_and(|inside| inside.contains_focused(window, cx))
+    }
 }
 
 /// One frame of a menu.
 pub(super) struct Commands {
     id: ElementId,
-    pub(super) open: bool,
     state: Entity<PopoverState>,
     held: Entity<Held>,
-    shown: PresenceSample,
+    pub(super) entrance: Entrance,
     told: Option<Handler<bool>>,
 }
 
@@ -64,13 +76,12 @@ impl Commands {
     pub(super) fn under(id: &ElementId, kept: Option<Kept>, window: &mut Window, cx: &mut App) -> Self {
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         // Kept: the focus follows what the caller says, as a kept popover's does; a press it leaves closed moves none.
-        if let Some((open, _)) = &kept {
+        if let Some((open, _)) = kept.as_ref().filter(|_| !Over::goes_back()) {
             state.update(cx, |state, cx| state.sync_open(*open, window, cx));
         }
-        let open = state.read(cx).is_open();
+        let entrance = Entrance::of(id.clone(), state.read(cx).is_open(), window, cx);
         let held = window.use_keyed_state((id.clone(), "held"), cx, |_, _| Held::default());
-        let shown = present((id.clone(), "present"), open, window, cx);
-        Self { id: id.clone(), open, state, held, shown, told: kept.map(|(_, told)| told) }
+        Self { id: id.clone(), state, held, entrance, told: kept.map(|(_, told)| told) }
     }
 
     /// Opens it, or asks the caller that keeps it to.
@@ -95,15 +106,26 @@ impl Commands {
 
     /// The list while it shows, and where it is drawn; `items` are made while it is open.
     pub(super) fn list(&self, name: SharedString, items: Make, min_w: Pixels, window: &mut Window, cx: &mut App) -> Option<(Over, Div)> {
-        let first = self.open && !self.held.read(cx).was_open;
-        if self.open {
-            let items = items(cx).into();
-            self.held.update(cx, |held, _| match first {
+        let open = self.entrance.open();
+        let first = open && !self.held.read(cx).was_open;
+        if open {
+            let items: Rc<[Item]> = items(cx).into();
+            self.held.update(cx, |held, cx| match first {
                 true => *held = Held { was_open: true, items, ..Held::default() },
-                false => held.items = items,
+                false => {
+                    // Another in its place, or one that opens nothing now, is not the branch that was opened.
+                    let name = |items: &[Item], at: usize| items.get(at).filter(|item| item.opens()).map(|item| item.label.clone());
+                    let kept = held.branch.filter(|at| name(&items, *at).is_some_and(|new| Some(new) == name(&held.items, *at)));
+                    if kept != held.branch {
+                        held.back =
+                            held.branch.filter(|_| held.has_focus_inside(window, cx)).map(|at| at.min(items.len().saturating_sub(1)));
+                        (held.branch, held.last) = (None, None);
+                    }
+                    held.items = items;
+                }
             });
         } else {
-            let gone = !self.shown.should_render();
+            let gone = !self.entrance.shows();
             self.held.update(cx, |held, _| {
                 held.was_open = false;
                 if gone && !held.items.is_empty() {
@@ -122,9 +144,6 @@ impl Commands {
         }
         let closing = self.held.clone();
         let list = pop_list("menu", min_w, room(window), &scroll, cx)
-            // Its Escape comes before one an app binds in a context of its own around it.
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.state.read(cx).focus_handle(cx))
             // The arrows move the focus off a branch's row: its list is no longer the one beside the focus.
             .on_key_down(move |event, window, cx| {
                 if matches!(event.keystroke.key.as_str(), "up" | "down" | "home" | "end") {
@@ -134,7 +153,7 @@ impl Commands {
         let mut rows = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
             let row = item.row(("item", at), cx);
-            rows.push(if item.branch.is_empty() || item.disabled {
+            rows.push(if !item.opens() {
                 let held = self.held.clone();
                 // Another row under the pointer takes the open branch away.
                 self.answers(row, item, false).when(branch.is_some(), |row| {
@@ -145,31 +164,24 @@ impl Commands {
                     })
                 })
             } else {
-                self.branch_row(row, at, item, (branch == Some(at)).then_some(enter), window, cx)
+                self.branch_row(row, at, open && branch == Some(at), window, cx)
             });
         }
         let start = back.or_else(|| items.iter().position(Item::is_current));
         let list = with_heads(ListBox::new(list, name, start), &items, rows, cx).in_pop(first || back.is_some());
-        Some((over.clone(), over.mark(takes_keys(scrolled(list, &scroll)).opacity(self.shown.progress))))
+        let list = takes_keys(scrolled(list, &scroll))
+            // Its Escape comes before one an app binds in a context of its own around it.
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.state.read(cx).focus_handle(cx))
+            .children(self.beside(&items, enter, window, cx));
+        Some((over.clone(), over.mark(list)))
     }
 
-    /// A branch's row: under the pointer, by Right on it or a press its list opens beside it. `open`: it is, and whether
-    /// its list takes the focus.
-    fn branch_row(
-        &self,
-        row: Stateful<Div>,
-        at: usize,
-        item: &Item,
-        open: Option<bool>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Stateful<Div> {
-        let spot = seen(&(self.id.clone(), SharedString::from(format!("item-{at}"))).into(), window, cx);
+    /// A branch's row: under the pointer, by Right on it or a press its list opens beside it.
+    fn branch_row(&self, row: Stateful<Div>, at: usize, open: bool, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let (hover, press, keys) = (self.held.clone(), self.held.clone(), self.held.clone());
-        let t = tokens(cx);
-        let row = row
-            .aria_expanded(open.is_some())
-            .on_prepaint(watch(&spot, None))
+        row.aria_expanded(open)
+            .on_prepaint(watch(&self.spot(at, window, cx), None))
             .on_hover(move |hovered, window, cx| {
                 if *hovered {
                     open_branch(&hover, at, false, window, cx);
@@ -182,16 +194,46 @@ impl Commands {
                     cx.stop_propagation();
                 }
             })
-            .child(icon(glyph::CHEVRON_RIGHT, 14., t.color.text_3));
-        let Some((bounds, enter)) = spot.read(cx).bounds().zip(open) else { return row };
-        let held = self.held.read(cx);
+            .child(icon(glyph::CHEVRON_RIGHT, 14., tokens(cx).color.text_3))
+    }
+
+    fn spot(&self, at: usize, window: &mut Window, cx: &mut App) -> Entity<Seen> {
+        seen(&(self.id.clone(), SharedString::from(format!("item-{at}"))).into(), window, cx)
+    }
+
+    /// The list beside a branch's row: one popup for them all, which the next branch takes over.
+    fn beside(&self, items: &[Item], enter: bool, window: &mut Window, cx: &mut App) -> Option<Deferred> {
+        let open = self.entrance.open() && self.held.read(cx).branch.is_some();
+        let entrance = Entrance::of((self.id.clone(), "branch"), open, window, cx);
+        let shown = self.held.read(cx).last.filter(|at| entrance.shows() && items.get(*at).is_some_and(Item::opens));
+        let row = shown.and_then(|at| Some((at, self.spot(at, window, cx).read(cx).bounds()?)));
+        let Some((at, row)) = row else {
+            self.held.update(cx, |held, _| held.stand = Stand::default());
+            return None;
+        };
+        let (swap, stand, over) = self.held.update(cx, |held, cx| {
+            let swap = held.stand.show(at, row, window, cx);
+            (swap, held.stand.clone(), held.over.clone())
+        });
         // Beside the menu, whatever its padding, its first item in line with the row.
-        let mut target = held.over.bounds();
-        target.origin.y = bounds.top() - list_pad(cx) - EDGE;
-        target.size.height = bounds.size.height;
-        let (over, scroll) = (held.over.clone(), held.branch_scroll.clone());
+        let mut target = over.bounds();
+        target.origin.y = row.top() - list_pad(cx) - EDGE;
+        target.size.height = row.size.height;
+        let list = self.branch(at, &items[at], open && enter, window, cx).into_any_element();
+        let before = swap.before.and_then(|at| Some(self.branch(at, items.get(at)?, false, window, cx).into_any_element()));
+        // Noted where it is drawn now, for a press on it; one where it is on its way back is outside.
+        let face = pop(cx).size_full();
+        let face = if entrance.leaving() { face } else { over.mark_beside(face).size_full().occlude() };
+        let popup = stand.popup(swap, face.into_any_element(), list, before);
+        Some(entrance.taking_over(swap).beside(target, Side::Right, Align::Start, tokens(cx).u(1.5), popup))
+    }
+
+    /// The list of `item`, the one at `at`, with no face.
+    fn branch(&self, at: usize, item: &Item, enter: bool, window: &Window, cx: &mut App) -> Stateful<Div> {
+        let focus = self.held.update(cx, |held, cx| held.inside.get_or_insert_with(|| cx.focus_handle()).clone());
+        let scroll = self.held.read(cx).scrolls.get(&at).cloned().unwrap_or_default();
         let (escape, left) = (self.leaves_branch(), self.leaves_branch());
-        let list = pop_list("branch", BRANCH, room(window), &scroll, cx)
+        let list = bare_list(("branch", at), BRANCH, LIST.min(room(window)), &scroll, cx)
             .on_action(move |_: &Dismiss, window, cx| escape(window, cx))
             .on_key_down(move |event, window, cx| match event.keystroke.key.as_str() {
                 "left" => {
@@ -205,8 +247,9 @@ impl Commands {
         let rows =
             item.branch.iter().enumerate().map(|(n, item)| self.answers(item.row(("item", n), cx), item, item.is_checkbox())).collect();
         let list = ListBox::new(list, item.label.clone(), item.branch.iter().position(Item::is_current));
-        let list = with_heads(list, &item.branch, rows, cx).in_pop(enter);
-        row.child(beside(target, Side::Right, Align::Start, t.u(1.5), over.mark_beside(takes_keys(scrolled(list, &scroll)))))
+        // Under an id of its own: two scrollbars are drawn while one list takes over from another.
+        let list = scrolled(with_heads(list, &item.branch, rows, cx).in_pop(enter), &scroll);
+        takes_keys(list).id(("beside", at)).track_focus(&focus)
     }
 
     /// `row` does what `item` does, the menu closed first unless it `stays`.
@@ -238,13 +281,16 @@ impl Commands {
 
 /// Opens the list of the item `at` beside its row; `keys` when a press or the keyboard did, for the list to take the focus.
 fn open_branch(held: &Entity<Held>, at: usize, keys: bool, window: &mut Window, cx: &mut App) {
-    let changed = held.update(cx, |held, _| {
+    let changed = held.update(cx, |held, cx| {
         held.enter |= keys;
         if held.branch == Some(at) {
             return keys;
         }
-        held.branch = Some(at);
-        held.branch_scroll.set_offset(Default::default());
+        if !keys && held.has_focus_inside(window, cx) {
+            held.back = Some(at);
+        }
+        (held.branch, held.last) = (Some(at), Some(at));
+        held.scrolls.insert(at, ScrollHandle::new());
         true
     });
     if changed {
@@ -253,7 +299,15 @@ fn open_branch(held: &Entity<Held>, at: usize, keys: bool, window: &mut Window, 
 }
 
 fn close_branch(held: &Entity<Held>, window: &mut Window, cx: &mut App) {
-    if held.update(cx, |held, _| held.branch.take().is_some()) {
+    let closed = held.update(cx, |held, cx| {
+        let inside = held.has_focus_inside(window, cx);
+        let closed = held.branch.take();
+        if inside {
+            held.back = closed;
+        }
+        closed.is_some()
+    });
+    if closed {
         window.refresh();
     }
 }

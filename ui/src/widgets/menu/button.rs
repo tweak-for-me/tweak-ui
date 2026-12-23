@@ -17,7 +17,7 @@ use crate::{
     widgets::{
         Side, Tip, WithTip,
         control::{Focus, Press, id_of},
-        place::{Over, beside, seen, watch},
+        place::{Over, seen, watch},
         tip,
     },
 };
@@ -122,18 +122,19 @@ impl Menu {
         }
         let id = id_of(&mut face);
         let menu = Commands::under(&id, kept, window, cx);
-        if menu.open {
+        let open = menu.entrance.open();
+        if open {
             face = made(true, cx);
         }
         let seen = seen(&id, window, cx);
         let (opens, close) = (menu.opens(), menu.closes());
-        let press = if menu.open { close.clone() } else { opens.clone() };
+        let press = if open { close.clone() } else { opens.clone() };
         let face = Focus::of(&mut face)
             .on(face, true)
-            .aria_expanded(menu.open)
+            .aria_expanded(open)
             .on_activate(move |_, window, cx| press(window, cx))
-            .on_prepaint(watch(&seen, menu.open.then(|| close.clone())))
-            .when(!menu.open, |face| {
+            .on_prepaint(watch(&seen, open.then(|| close.clone())))
+            .when(!open, |face| {
                 face.on_key_down(move |event, window, cx| {
                     if matches!(event.keystroke.key.as_str(), "down" | "up") {
                         opens(window, cx);
@@ -144,7 +145,8 @@ impl Menu {
         // First: a list made before the button was ever drawn would spend its focus on a frame that does not show it.
         let Some(target) = seen.read(cx).bounds() else { return face };
         let Some((over, list)) = menu.list(name, items, width, window, cx) else { return face };
-        over.opened_from(within);
-        closes_by_keys(over.outside(face, close.clone()), true, close).child(beside(target, Side::Bottom, align, tokens(cx).u(2.), list))
+        over.opened_from(within, menu.entrance.leaving());
+        let list = menu.entrance.beside(target, Side::Bottom, align, tokens(cx).u(2.), list);
+        face.when(open, |face| closes_by_keys(over.outside(face, close.clone()), true, close)).child(list)
     }
 }

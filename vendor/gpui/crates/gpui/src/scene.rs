@@ -72,6 +72,8 @@ pub struct Scene {
     // Fork: drawn from `effect_clock`, which moves with no scene built again.
     pub effects: Vec<crate::PaintEffect>,
     pub effect_clock: crate::EffectClock,
+    // Fork: each popup's two, around what it paints.
+    pub morphs: Vec<crate::PaintMorph>,
     animations: Vec<SpriteAnimation>,
 }
 
@@ -94,6 +96,7 @@ impl Scene {
         self.native_views.clear();
         self.backdrops.clear();
         self.effects.clear();
+        self.morphs.clear();
         self.animations.clear();
     }
 
@@ -173,11 +176,14 @@ impl Scene {
             || !self.layer_stack.is_empty()
             || !self.quads.is_sorted_by_key(|quad| quad.order)
             || !self.backdrops.is_sorted_by_key(|backdrop| backdrop.order)
+            || !self.morphs.is_sorted_by_key(|morph| morph.order)
         {
             return 0;
         }
-        match self.backdrops.first() {
-            Some(first) => self.quads.partition_point(|quad| quad.order <= first.order),
+        let backdrop = self.backdrops.first().map(|backdrop| backdrop.order);
+        let morph = self.morphs.first().map(|morph| morph.order);
+        match backdrop.into_iter().chain(morph).min() {
+            Some(first) => self.quads.partition_point(|quad| quad.order <= first),
             None => self.quads.len(),
         }
     }
@@ -363,6 +369,7 @@ impl Scene {
             }),
             Primitive::Backdrop(backdrop) => self.backdrops.push(Backdrop { order, ..*backdrop }),
             Primitive::Effect(effect) => self.effects.push(crate::PaintEffect { order, ..*effect }),
+            Primitive::Morph(morph) => self.morphs.push(crate::PaintMorph { order, ..*morph }),
         }
     }
 
@@ -466,6 +473,7 @@ impl Scene {
             .sort_by_key(|native_view| native_view.order);
         self.backdrops.sort_by_key(|backdrop| backdrop.order);
         self.effects.sort_by_key(|effect| effect.order);
+        self.morphs.sort_by_key(|morph| morph.order);
         self.keep_first_painted_native_views();
 
         // Sorting moved the sprites, so animations learn where theirs ended up.
@@ -537,6 +545,7 @@ impl Scene {
             native_views_iter: self.native_views.iter().peekable(),
             backdrops_start: 0,
             backdrops_iter: self.backdrops.iter().peekable(),
+            morphs: self.morphs.iter().enumerate().peekable(),
         }
     }
 }
@@ -618,6 +627,8 @@ pub(crate) enum PrimitiveKind {
     Effect,
     /// Fork: drawn after the kinds it reads, and so after what shares its order.
     Backdrop,
+    /// Fork: reads all that shares its order, as a backdrop does.
+    Morph,
     NativeView,
 }
 
@@ -626,7 +637,7 @@ impl PrimitiveKind {
     fn splits_layer(self) -> bool {
         matches!(
             self,
-            Self::NativeView | Self::Backdrop | Self::SpriteBuffer | Self::Effect
+            Self::NativeView | Self::Backdrop | Self::Morph | Self::SpriteBuffer | Self::Effect
         )
     }
 
@@ -643,6 +654,7 @@ impl PrimitiveKind {
             Self::PolychromeSprite => Self::SubpixelSprite,
             // Fork: overlapping backdrops stay in distinct orders so later quads between them stay ordered.
             Self::Backdrop => Self::Effect,
+            Self::Morph => Self::Backdrop,
             kind => kind,
         }
     }
@@ -678,6 +690,7 @@ pub enum Primitive {
     NativeView(PaintNativeView),
     Backdrop(Backdrop),
     Effect(crate::PaintEffect),
+    Morph(crate::PaintMorph),
 }
 
 #[expect(missing_docs)]
@@ -696,6 +709,7 @@ impl Primitive {
             Primitive::NativeView(_) => PrimitiveKind::NativeView,
             Primitive::Backdrop(_) => PrimitiveKind::Backdrop,
             Primitive::Effect(_) => PrimitiveKind::Effect,
+            Primitive::Morph(_) => PrimitiveKind::Morph,
         }
     }
 
@@ -713,6 +727,7 @@ impl Primitive {
             Primitive::NativeView(native_view) => &native_view.bounds,
             Primitive::Backdrop(backdrop) => &backdrop.reach,
             Primitive::Effect(effect) => &effect.reach,
+            Primitive::Morph(morph) => &morph.reach,
         }
     }
 
@@ -751,6 +766,7 @@ impl Primitive {
             Primitive::NativeView(native_view) => &native_view.content_mask,
             Primitive::Backdrop(backdrop) => &backdrop.content_mask,
             Primitive::Effect(effect) => &effect.content_mask,
+            Primitive::Morph(morph) => &morph.content_mask,
         }
     }
 }
@@ -785,6 +801,7 @@ struct BatchIterator<'a> {
     native_views_iter: Peekable<slice::Iter<'a, PaintNativeView>>,
     backdrops_start: usize,
     backdrops_iter: Peekable<slice::Iter<'a, Backdrop>>,
+    morphs: Peekable<std::iter::Enumerate<slice::Iter<'a, crate::PaintMorph>>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -838,6 +855,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.backdrops_iter.peek().map(|b| b.order),
                 PrimitiveKind::Backdrop,
+            ),
+            (
+                self.morphs.peek().map(|(_, m)| m.order),
+                PrimitiveKind::Morph,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -978,6 +999,10 @@ impl<'a> Iterator for BatchIterator<'a> {
                 .effects
                 .next()
                 .map(|(index, _)| PrimitiveBatch::Effect(index)),
+            PrimitiveKind::Morph => self
+                .morphs
+                .next()
+                .map(|(index, _)| PrimitiveBatch::Morph(index)),
             PrimitiveKind::Surface => {
                 let surfaces_start = self.surfaces_start;
                 let mut surfaces_end = surfaces_start + 1;
@@ -1060,6 +1085,8 @@ pub enum PrimitiveBatch {
     Backdrops(Range<usize>),
     /// Fork: drawn by D3D11; another renderer skips it.
     Effect(usize),
+    /// Fork: drawn by D3D11; the window makes none for another renderer.
+    Morph(usize),
 }
 
 impl PrimitiveBatch {
@@ -1092,6 +1119,7 @@ impl PrimitiveBatch {
                 )
             }
             Self::SpriteBuffer(_) => "sprite buffer".into(),
+            Self::Morph(_) => "morph".into(),
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
             Self::NativeViews(range) => format!("native views ({})", range.len()),
             Self::Backdrops(range) => format!("backdrops ({})", range.len()),

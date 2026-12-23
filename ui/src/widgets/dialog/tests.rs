@@ -16,8 +16,8 @@ use tweak_theme::{Knobs, Motion};
 use super::{Dialog, DialogHandle, Dialogs, dialog, dialog_card};
 use crate::{
     Role,
-    testing::{app, draw, press, set_knobs},
-    widgets::{Press, Size, Variant, button, navigable, overlay},
+    testing::{app, click, draw, press, set_knobs},
+    widgets::{Dropdown, MenuEvent, Press, Size, Variant, button, navigable, overlay},
 };
 
 /// What was pressed, in order.
@@ -113,14 +113,7 @@ impl Run {
     }
 
     fn click_at(&mut self, x: f32, y: f32) {
-        let (position, modifiers) = (point(gpui_kit::px(x), gpui_kit::px(y)), Default::default());
-        for event in [
-            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }),
-            PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers, click_count: 1 }),
-        ] {
-            self.cx.update_window(self.window, |_, window, cx| window.dispatch_event(event, cx)).unwrap();
-        }
-        draw(&mut self.cx, self.window);
+        click(&mut self.cx, self.window, x, y);
     }
 
     fn press_at(&mut self, x: f32, y: f32) {
@@ -415,4 +408,81 @@ fn an_observer_hears_a_dialog_open_and_close() {
     run.press("escape");
     run.wait(0);
     assert!(heard.get() > opened, "a close");
+}
+
+#[test]
+fn a_dialog_pours_back_into_the_press_that_opened_it_and_one_opened_by_code_into_its_middle_sooner() {
+    struct Opener(Dialogs, Rc<Cell<usize>>);
+    impl Render for Opener {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let dialogs = self.0.clone();
+            let opens = div().id("opens").size(px(40.)).on_click(move |_, window, cx| {
+                dialogs.open(dialog("Card", |_, _, _| div().size(px(200.))), window, cx);
+            });
+            let presses = self.1.clone();
+            let other = div().id("other").size(px(40.)).on_click(move |_, _, _| presses.set(presses.get() + 1));
+            navigable(div().size_full()).child(opens).child(other).child(self.0.clone())
+        }
+    }
+    for pressed in [true, false] {
+        let mut cx = app();
+        cx.update(|cx| set_knobs(cx, Knobs::default()));
+        let presses = Rc::new(Cell::new(0));
+        let window: AnyWindowHandle = {
+            let presses = presses.clone();
+            cx.add_window(move |window, cx| Opener(Dialogs::new(window, cx), presses)).into()
+        };
+        let dialogs = cx.update_window(window, |_, window, cx| Dialogs::of(window, cx).unwrap()).unwrap();
+        let later = |cx: &mut TestAppContext, millis| {
+            cx.executor().advance_clock(Duration::from_millis(millis));
+            draw(cx, window);
+            draw(cx, window);
+            cx.update(|cx| dialogs.drawn_count(cx))
+        };
+        draw(&mut cx, window);
+        if pressed {
+            click(&mut cx, window, 20., 20.);
+        } else {
+            click(&mut cx, window, 20., 60.);
+            let card = dialog("Card", |_, _, _| div().size(px(200.)));
+            cx.update_window(window, |_, window, cx| _ = dialogs.open(card, window, cx)).unwrap();
+        }
+        assert_eq!(later(&mut cx, 1000), 1);
+        press(&mut cx, window, "escape");
+        assert_eq!(later(&mut cx, 200), 1, "a fade would be over by now");
+        let before = presses.get();
+        click(&mut cx, window, 20., 60.);
+        assert_eq!(presses.get(), before + 1, "the page has the pointer meanwhile");
+        assert_eq!(later(&mut cx, 40), usize::from(pressed), "one with no way to go is back first");
+        assert_eq!(later(&mut cx, 200), 0);
+    }
+}
+
+#[test]
+fn a_list_open_in_a_dialog_that_closes_goes_with_it_and_picks_nothing() {
+    let mut run = Run::new(Motion::Full);
+    let log = run.log.clone();
+    let made = run.open_made(dialog("Card", move |_, _, _| {
+        let log = log.clone();
+        let on = move |event, _: &mut Window, _: &mut gpui_kit::App| {
+            if let MenuEvent::Pick(_) = event {
+                log.borrow_mut().push("pick");
+            }
+        };
+        div().size(px(200.)).child(Dropdown::new(|_| div().id("pick").w(px(200.)).h(px(30.)), "Pick", ["A", "B", "C"], 0, on).open(true))
+    }));
+    for _ in 0..3 {
+        run.cx.executor().advance_clock(Duration::from_secs(1));
+        draw(&mut run.cx, run.window);
+    }
+    let size = run.cx.update_window(run.window, |_, window, _| window.viewport_size()).unwrap();
+    // The second row, under the trigger at the card's top.
+    let (x, y) = (f32::from(size.width) / 2., f32::from(size.height) / 2. - 100. + 30. + 8. + 48.);
+    run.click_at(x, y);
+    assert_eq!(*run.log.borrow(), ["pick"]);
+    run.cx.update_window(run.window, |_, window, cx| made.close(window, cx)).unwrap();
+    draw(&mut run.cx, run.window);
+    assert_eq!(run.cx.update(|cx| run.dialogs.drawn_count(cx)), 1, "on its way");
+    run.click_at(x, y);
+    assert_eq!(*run.log.borrow(), ["pick"]);
 }

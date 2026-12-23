@@ -7,6 +7,11 @@ use tweak_ui::{
 use crate::stories::{page, section, view};
 
 const COMMANDS: [&str; 5] = ["Rename", "Duplicate", "Share", "Pinned", "Delete"];
+/// Branches of the menu, and what is in them.
+const BRANCHES: [(&str, &str, &[&str]); 2] = [
+    ("Move to", "icons/folder-open.svg", &["Projects", "Archive", "Shared drive", "Desktop", "Downloads"]),
+    ("Sort by", "icons/sort-ascending.svg", &["Name", "Date", "Size"]),
+];
 const PINNED: usize = 3;
 
 struct Menus {
@@ -34,13 +39,16 @@ impl Render for Menus {
                 Item::new(COMMANDS[PINNED]).checked(pinned).rule(),
                 Item::new(COMMANDS[4]).icon("icons/delete.svg").danger().rule(),
             ];
-            items.into_iter().enumerate().map(move |(at, item)| {
+            let branches =
+                BRANCHES.map(|(name, icon, inside)| Item::new(name).icon(icon).branch(inside.iter().map(|name| Item::new(*name))));
+            let commands = items.into_iter().enumerate().map(move |(at, item)| {
                 item.on_pick_in(&menus, move |menus, _, cx| {
                     menus.last = Some(at);
                     menus.pinned ^= at == PINNED;
                     cx.notify();
                 })
-            })
+            });
+            commands.chain(branches)
         };
         let said = match self.last {
             Some(at) => format!("Picked: {}", COMMANDS[at]),

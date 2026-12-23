@@ -2491,7 +2491,7 @@ impl Interactivity {
                 window.request_autoscroll(bounds.dilate(reach));
             }
 
-            if window.a11y.is_active() {
+            if window.a11y.is_active() && !window.inert {
                 if let Some(global_id) = global_id {
                     let node_id = global_id.accesskit_node_id();
                     window.a11y.set_focusable(node_id, focus_handle.id);
@@ -2810,7 +2810,7 @@ impl Interactivity {
                 window.with_element_opacity(style.opacity, |window| {
                     // Fork: the outline is drawn at the opacity its box painted with.
                     if let Some(shown) = &self.outline_shown {
-                        shown.set(window.element_opacity());
+                        shown.set(window.element_opacity() * window.outlines);
                     }
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
@@ -2826,7 +2826,9 @@ impl Interactivity {
                                         // sibling groups every container would then sort ahead of
                                         // every item, and `focus_next` from a container would jump
                                         // to the first item in the whole window instead of its own.
-                                        if let Some(focus_handle) = &self.tracked_focus_handle {
+                                        if let Some(focus_handle) = &self.tracked_focus_handle
+                                            && !window.inert
+                                        {
                                             window.next_frame.tab_stops.insert(focus_handle);
                                         }
                                         if let Some(hitbox) = hitbox {
@@ -3335,9 +3337,11 @@ impl Interactivity {
                                         bounds: hitbox.bounds,
                                     });
 
-                                    for listener in &click_listeners {
-                                        listener(&click_event, window, cx);
-                                    }
+                                    window.answer_click(&hitbox, cx, |window, cx| {
+                                        for listener in &click_listeners {
+                                            listener(&click_event, window, cx);
+                                        }
+                                    });
                                 } else {
                                     // Releasing any other key mid-press means
                                     // this isn't a clean activation, so cancel
@@ -3383,9 +3387,11 @@ impl Interactivity {
 
                                 match btn {
                                     MouseButton::Left => {
-                                        for listener in &click_listeners {
-                                            listener(&mouse_click, window, cx);
-                                        }
+                                        window.answer_click(&hitbox, cx, |window, cx| {
+                                            for listener in &click_listeners {
+                                                listener(&mouse_click, window, cx);
+                                            }
+                                        });
                                     }
                                     _ => {
                                         for listener in &aux_click_listeners {

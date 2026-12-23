@@ -102,7 +102,10 @@ impl Gallery {
                 .child(self.stage_menu(knobs.stage, cx))
                 .when(matches!(knobs.stage, Stage::Image | Stage::Video), |group| self.media(knobs, group, cx)),
             group("DENSITY", cx).child(pick("density", knobs.density, |k, v| k.density = v)),
-            group("MOTION", cx).child(pick("motion", knobs.motion, |k, v| k.motion = v)),
+            group("MOTION", cx)
+                .child(pick("motion", knobs.motion, |k, v| k.motion = v))
+                .child(hint("Popups: how they come out", cx))
+                .child(pick("popup", knobs.popup, |k, v| k.popup = v)),
             group("SHAPE", cx)
                 .child(range("Radius", knobs.radius, RADIUS, 0, |k, v| k.radius = v, cx))
                 .child(range("Text", knobs.text, TEXT, 1, |k, v| k.text = v, cx))

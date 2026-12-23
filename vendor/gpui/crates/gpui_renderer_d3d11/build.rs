@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [&str; 14] = [
+const SHADER_MODULES: [&str; 15] = [
     "quad",
     "opaque_quad",
     "shadow",
@@ -20,6 +20,7 @@ const SHADER_MODULES: [&str; 14] = [
     "backdrop_composite",
     "sprite_buffer", // Fork: buffer-placed sprites
     "effect",        // Fork: procedural layers
+    "morph",         // Fork: popups growing out of their triggers
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).
@@ -39,6 +40,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
     println!("cargo:rerun-if-changed=src/effects.hlsl");
+    println!("cargo:rerun-if-changed=src/morph.hlsl");
     println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
     println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
 
@@ -116,10 +118,10 @@ mod shader_compilation {
 
         for module in super::SHADER_MODULES {
             // Fork: the procedural layers have a file of their own.
-            let shader_path = sources.join(if module == "effect" {
-                "effects.hlsl"
-            } else {
-                "shaders.hlsl"
+            let shader_path = sources.join(match module {
+                "effect" => "effects.hlsl",
+                "morph" => "morph.hlsl",
+                _ => "shaders.hlsl",
             });
             for (entry_point_suffix, file_suffix) in super::SHADER_STAGES {
                 let entry_point = format!("{module}_{entry_point_suffix}");

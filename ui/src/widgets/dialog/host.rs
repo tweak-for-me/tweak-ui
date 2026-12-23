@@ -4,8 +4,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
-    RenderOnce, SharedString, Size, Styled, Subscription, WeakEntity, Window, WindowId, anchored,
+    AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Render, RenderOnce, SharedString, Size, Styled, Subscription, WeakEntity, Window, WindowId, anchored,
     base::{AlertDialog, Dialog as Base},
     deferred, div, hsla, point, px,
 };
@@ -14,12 +14,14 @@ use crate::{
     Motion,
     motion::{fade_to, present, slide_to},
     tokens,
-    widgets::{Callback, Dismiss, hosts},
+    widgets::{Callback, Dismiss, entrance::Entrance, hosts, place::Over},
 };
 
 /// How far a card above lifts the one under it, and how far a card rises as it enters.
 const LIFT: f32 = 12.;
 const RISE: f32 = 8.;
+/// The largest control a card comes out of whole: of a wider row or a picture, only where it was pressed.
+const CONTROL: Size<Pixels> = Size { width: px(360.), height: px(96.) };
 /// What a card keeps of its opacity for each one above it; past `BEHIND` it is not painted.
 const COVERED: f32 = 0.6;
 const BEHIND: f32 = 2.;
@@ -132,6 +134,8 @@ struct Entry {
     open: bool,
     /// The card's: the focus goes in on open, and back to it when what is over it closes.
     focus: FocusHandle,
+    /// What was pressed to open it.
+    from: Option<Bounds<Pixels>>,
 }
 
 /// The window's dialogs, made once where the window is composed and mounted once at its root, over the page.
@@ -228,7 +232,14 @@ impl Host {
         }
         let (id, focus) = (self.next, cx.focus_handle());
         self.next += 1;
-        self.stack.push(Entry { id, dialog, open: true, focus: focus.clone() });
+        let from = window.clicked_on().map(|at| match at.size {
+            size if size.width <= CONTROL.width && size.height <= CONTROL.height => at,
+            _ => {
+                let pointer = window.mouse_position();
+                Bounds { origin: if at.contains(&pointer) { pointer } else { at.center() }, size: Size::default() }
+            }
+        });
+        self.stack.push(Entry { id, dialog, open: true, focus: focus.clone(), from });
         focus.focus(window, cx);
         cx.notify();
         id
@@ -302,27 +313,32 @@ impl Render for Host {
             // What is over a card moves it back: a depth that is retargeted as dialogs open and close over it.
             above -= usize::from(entry.open);
             let key = entry.id as usize;
-            let shown = present((key, "present"), entry.open, window, cx);
-            if !shown.should_render() {
+            let entrance = Entrance::of_dialog(("dialog-way", key), entry.open, entry.from, window, cx);
+            if !entrance.shows() {
                 gone.push(entry.id);
                 continue;
             }
             let covered = above as f32;
             let (depth, veil) = (slide_to((key, "depth"), covered, window, cx), fade_to((key, "veil"), covered, window, cx));
             let (lift, rise, alpha) = match level {
-                Motion::Full => {
-                    (depth.min(BEHIND + 1.) * LIFT, (1. - shown.progress) * RISE, COVERED.powf(veil) * (BEHIND + 1. - veil).clamp(0., 1.))
-                }
+                Motion::Full => (
+                    depth.min(BEHIND + 1.) * LIFT,
+                    (1. - entrance.opacity()) * RISE,
+                    COVERED.powf(veil) * (BEHIND + 1. - veil).clamp(0., 1.),
+                ),
                 _ => (0., 0., (1. - veil).clamp(0., 1.)),
             };
-            let alpha = alpha * shown.progress;
+            let alpha = alpha * entrance.opacity();
             if alpha <= 0. && top != Some(at) {
                 continue;
             }
 
             let handle = DialogHandle { host: host.downgrade(), id: entry.id };
             // Under the card's own namespace: what its builder keeps by key is its own, not another card's.
-            let card = window.with_id(("dialog", key), |window| (entry.dialog.build)(&handle, window, cx));
+            // What is open in a card that leaves goes with it.
+            let over = Over::default();
+            over.opened_from(None, entrance.leaving());
+            let card = window.with_id(("dialog", key), |window| over.content(|| (entry.dialog.build)(&handle, window, cx)));
             // Moved without being resized: a box that is lifted does not wrap its text again.
             let card = div()
                 .id(("dialog", key))
@@ -341,7 +357,7 @@ impl Render for Host {
 
             let hung = entry.dialog.top.then_some(line);
             if top != Some(at) {
-                layers.push(layer(INERT, viewport, padding, hung, card));
+                layers.push(layer(INERT, viewport, padding, hung, entrance.draws(card)));
                 continue;
             }
             let card = match entry.dialog.confirm.clone() {
@@ -356,6 +372,7 @@ impl Render for Host {
                 }
                 None => card,
             };
+            let card = entrance.draws(card);
             let (closed, escape, persistent) = (handle.clone(), handle, entry.dialog.persistent);
             let closed = move |_: &ClickEvent, window: &mut Window, cx: &mut App| closed.close(window, cx);
             // The scrim is the host's; this backdrop only takes the press, for the top dialog to close on.
@@ -384,7 +401,7 @@ impl Render for Host {
             };
             layers.push(div().on_action(dismiss).child(modal).into_any_element());
         }
-        if cards {
+        if cards && top.is_some() {
             // Over the cards that are covered or leaving, under the top dialog: they take no hover and no press.
             layers.push(layer(INERT, viewport, px(0.), None, div().size_full().occlude()));
         }

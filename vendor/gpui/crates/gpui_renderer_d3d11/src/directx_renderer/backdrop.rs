@@ -42,10 +42,10 @@ pub(super) struct Backdrops {
     blur: Shaders,
     composite: Shaders,
     /// Replaces what a pass draws, so a texel's alpha is kept as read.
-    copy: ID3D11BlendState,
+    pub(super) copy: ID3D11BlendState,
     blend: ID3D11BlendState,
     /// The passes bind no depth buffer.
-    no_depth: ID3D11DepthStencilState,
+    pub(super) no_depth: ID3D11DepthStencilState,
     /// What lies under a backdrop, copied out of the target, which cannot be sampled.
     grab: Option<Scratch>,
     pass: ID3D11Buffer,
@@ -59,11 +59,11 @@ struct Shaders {
     fragment: ID3D11PixelShader,
 }
 
-struct Scratch {
-    texture: ID3D11Texture2D,
+pub(super) struct Scratch {
+    pub(super) texture: ID3D11Texture2D,
     target: Option<ID3D11RenderTargetView>,
-    view: Option<ID3D11ShaderResourceView>,
-    size: Size<f32>,
+    pub(super) view: Option<ID3D11ShaderResourceView>,
+    pub(super) size: Size<f32>,
 }
 
 impl Backdrops {
@@ -283,7 +283,7 @@ impl Shaders {
 }
 
 impl Scratch {
-    fn new(device: &ID3D11Device, size: Size<f32>) -> Result<Self> {
+    pub(super) fn new(device: &ID3D11Device, size: Size<f32>) -> Result<Self> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: size.width as u32,
             Height: size.height as u32,
@@ -372,14 +372,14 @@ fn no_depth_state(device: &ID3D11Device) -> Result<ID3D11DepthStencilState> {
     state.context("creating the backdrop depth state")
 }
 
-fn to_f32(bounds: Bounds<ScaledPixels>) -> Bounds<f32> {
+pub(super) fn to_f32(bounds: Bounds<ScaledPixels>) -> Bounds<f32> {
     Bounds::new(
         point(bounds.origin.x.0, bounds.origin.y.0),
         size(bounds.size.width.0, bounds.size.height.0),
     )
 }
 
-fn whole(bounds: Bounds<f32>) -> Bounds<f32> {
+pub(super) fn whole(bounds: Bounds<f32>) -> Bounds<f32> {
     let origin = point(bounds.origin.x.floor(), bounds.origin.y.floor());
     Bounds::from_corners(origin, point(bounds.right().ceil(), bounds.bottom().ceil()))
 }

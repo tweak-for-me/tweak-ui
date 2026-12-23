@@ -1,0 +1,215 @@
+//! A popup's way in and back. A popup says that it is open and what it comes out of; which effect it takes, how long it
+//! is still drawn once closed, and that it takes no input by then, is here, the same for all of them.
+
+mod pour;
+mod swap;
+
+use std::time::Duration;
+
+use gpui_kit::{
+    AnyElement, App, Bounds, Deferred, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement,
+    Pixels, Styled, Window,
+    base::{Align, motion::TransitionState},
+    div, px,
+};
+
+pub(crate) use swap::Stand;
+use swap::Swap;
+
+use super::{
+    Side,
+    place::{Over, positioner},
+    surface::overlay,
+};
+use crate::{
+    motion::{full, present, slide},
+    tokens,
+};
+use tweak_theme::Popup;
+
+/// How much nearer what it comes out of a popup starts, when it rises.
+const RISE: Pixels = px(6.);
+
+/// The theme's effect, as far as the motion level and the renderer allow.
+fn effect(window: &Window, cx: &App) -> Popup {
+    match tokens(cx).popup {
+        _ if !full(cx) => Popup::Fade,
+        Popup::Pour if !window.draws_morphs() => Popup::Rise,
+        popup => popup,
+    }
+}
+
+/// Kept under a popup's id.
+#[derive(Clone)]
+struct Held {
+    /// What it came by, while it shows.
+    effect: Option<Popup>,
+    pour: TransitionState<f32>,
+}
+
+/// Where a popup is on its way, this frame.
+#[derive(Clone, Copy)]
+pub(crate) struct Entrance {
+    open: bool,
+    effect: Popup,
+    /// It is drawn: open, or on its way back.
+    shows: bool,
+    /// How far it has come, 0 to 1.
+    progress: f32,
+    risen: f32,
+    from: Option<Bounds<Pixels>>,
+    swap: Option<Swap>,
+}
+
+impl Entrance {
+    /// Of the popup `id`. One made in a popup that is closed closes with it.
+    pub(crate) fn of(id: impl Into<ElementId>, open: bool, window: &mut Window, cx: &mut App) -> Self {
+        let id = id.into();
+        let open = open && !Over::goes_back();
+        Self::by(id, open, effect(window, cx), pour::WAY, window, cx)
+    }
+
+    /// Of a dialog, which stands where it stands: it pours out of the press that opened it, `from`, or of its own middle.
+    pub(crate) fn of_dialog(id: impl Into<ElementId>, open: bool, from: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) -> Self {
+        let effect = if effect(window, cx) == Popup::Pour { Popup::Pour } else { Popup::Fade };
+        let times = if from.is_some() { pour::WAY } else { pour::IN_PLACE };
+        Self { from, ..Self::by(id.into(), open, effect, times, window, cx) }
+    }
+
+    /// By `effect`, a pour in `times`; one already on show keeps the effect it came by.
+    fn by(id: ElementId, open: bool, effect: Popup, times: [Duration; 2], window: &mut Window, cx: &mut App) -> Self {
+        let held = window.use_keyed_state((id.clone(), "way"), cx, |_, _| Held { effect: None, pour: Default::default() });
+        let Held { effect: came_by, pour } = held.read(cx).clone();
+        let effect = came_by.unwrap_or(effect);
+        let risen = if effect == Popup::Rise { slide((id.clone(), "rise"), open, window, cx) } else { 1. };
+        let (shows, progress) = if effect == Popup::Pour {
+            let progress = pour::progress(&pour, times, came_by.is_none(), open, window, cx);
+            (open || progress > 0., progress)
+        } else {
+            let sample = present((id, "present"), open, window, cx);
+            (open || sample.should_render(), sample.progress)
+        };
+        let keeps = shows.then_some(effect);
+        if keeps != came_by {
+            held.update(cx, |held, _| held.effect = keeps);
+        }
+        Self { open, effect, shows, progress, risen, from: None, swap: None }
+    }
+
+    pub(crate) fn open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn shows(&self) -> bool {
+        self.shows
+    }
+
+    pub(crate) fn leaving(&self) -> bool {
+        self.shows && !self.open
+    }
+
+    /// It comes out of `from`, not of what it is placed beside.
+    pub(crate) fn out_of(self, from: Bounds<Pixels>) -> Self {
+        Self { from: Some(from), ..self }
+    }
+
+    /// It takes over from another as `swap` says (`Stand::popup`); its face keeps the pointer off what it is over, as it
+    /// is not yet where it is placed.
+    pub(crate) fn taking_over(self, swap: Swap) -> Self {
+        Self { from: Some(swap.out_of), swap: Some(swap), ..self }
+    }
+
+    /// `popup` as `place::beside` puts it, on its way. Closed, it leaves the pointer to the page at once.
+    pub(crate) fn beside(self, target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, popup: impl IntoElement) -> Deferred {
+        let place = positioner(target, side, align, gap - RISE * (1. - self.risen));
+        let place = if self.leaving() || self.swap.is_some() { place } else { place.occlude() };
+        let popup = match self.effect {
+            Popup::Pour => popup.into_any_element(),
+            Popup::Fade | Popup::Rise => div().opacity(self.opacity()).child(popup).into_any_element(),
+        };
+        overlay(place.child(self.out_of(self.from.unwrap_or(target)).draws(popup)))
+    }
+
+    /// `popup` on its way, where it is laid out: its opacity is the caller's to give it.
+    pub(crate) fn draws(self, popup: impl IntoElement) -> impl IntoElement {
+        OnItsWay { entrance: self, popup: popup.into_any_element() }
+    }
+
+    pub(crate) fn opacity(&self) -> f32 {
+        if self.effect == Popup::Pour { 1. } else { self.progress }
+    }
+
+    fn pours(&self) -> bool {
+        self.effect == Popup::Pour && self.progress < 1.
+    }
+}
+
+struct OnItsWay {
+    entrance: Entrance,
+    popup: AnyElement,
+}
+
+impl OnItsWay {
+    fn within<R>(&mut self, window: &mut Window, draw: impl FnOnce(&mut Self, &mut Window) -> R) -> R {
+        let outlines = if self.entrance.pours() { pour::settled(self.entrance.progress) } else { 1. };
+        window.with_inert(self.entrance.leaving(), |window| window.with_outlines(outlines, |window| draw(self, window)))
+    }
+}
+
+impl Element for OnItsWay {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.popup.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.within(window, |way, window| way.popup.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        to: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.within(window, |way, window| match way.entrance.pours() {
+            true => {
+                let to = way.entrance.swap.map_or(to, |swap| swap.popup(to));
+                let frame = pour::frame(way.entrance.from, to, way.entrance.progress, cx);
+                window.paint_morph(frame, |window| way.popup.paint(window, cx));
+            }
+            false => way.popup.paint(window, cx),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

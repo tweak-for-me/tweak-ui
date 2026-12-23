@@ -1,13 +1,16 @@
 //! What the open lists of a dropdown and of a menu share: the pop they are drawn in, and the keys that close it.
 
-use gpui_kit::{App, Div, ElementId, Pixels, ScrollHandle, Stateful, Window, component::scroll::ScrollableElement, div, prelude::*};
+use gpui_kit::{
+    App, Div, ElementId, Pixels, ScrollHandle, Stateful, Window, component::scroll::ScrollableElement, div, prelude::*, px,
+    transparent_black,
+};
 
 use crate::{
     tokens,
     widgets::{
         Callback,
         control::{Dismiss, FocusNext, FocusPrev, step},
-        surface::pop,
+        surface::{EDGE, pop},
     },
 };
 
@@ -15,9 +18,21 @@ pub(super) fn list_pad(cx: &App) -> Pixels {
     tokens(cx).u(1.)
 }
 
+/// The most a list beside a menu, or a dropdown's, shows before it scrolls.
+pub(super) const LIST: Pixels = px(300.);
+
 /// An open list's pop: at least `min_w` wide, scrolling past `max_h`.
 pub(super) fn pop_list(id: impl Into<ElementId>, min_w: Pixels, max_h: Pixels, scroll: &ScrollHandle, cx: &App) -> Stateful<Div> {
-    pop(cx).id(id).min_w(min_w).max_h(max_h).overflow_y_scroll().track_scroll(scroll).p(list_pad(cx)).flex().flex_col()
+    list_in(pop(cx), id, min_w, max_h, scroll, cx)
+}
+
+/// `pop_list` with no face of its own, for one that is drawn under it: the room a face's border takes is kept.
+pub(super) fn bare_list(id: impl Into<ElementId>, min_w: Pixels, max_h: Pixels, scroll: &ScrollHandle, cx: &App) -> Stateful<Div> {
+    list_in(div().border(EDGE).border_color(transparent_black()), id, min_w, max_h, scroll, cx)
+}
+
+fn list_in(face: Div, id: impl Into<ElementId>, min_w: Pixels, max_h: Pixels, scroll: &ScrollHandle, cx: &App) -> Stateful<Div> {
+    face.id(id).min_w(min_w).max_h(max_h).overflow_y_scroll().track_scroll(scroll).p(list_pad(cx)).flex().flex_col()
 }
 
 /// `list` with its scrollbar.

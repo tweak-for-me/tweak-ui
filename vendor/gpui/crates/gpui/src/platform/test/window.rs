@@ -733,7 +733,6 @@ impl PlatformWindow for TestWindow {
         ))
     }
 
-    #[cfg(test)]
     fn supports_effects(&self) -> bool {
         true
     }

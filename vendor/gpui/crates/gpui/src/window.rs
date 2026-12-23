@@ -73,6 +73,7 @@ use uuid::Uuid;
 
 pub(crate) mod a11y;
 mod effect;
+mod morph;
 mod native_view;
 mod prompts;
 mod replay;
@@ -81,6 +82,7 @@ mod sprites;
 
 // Fork: procedural layers, retained native sprites.
 pub use effect::*;
+pub use morph::*;
 pub use sprite_buffer::*;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1066,6 +1068,9 @@ pub(crate) struct DeferredDraw {
     /// The entities the deferred element accessed while it was last drawn, in
     /// any phase, restored when its prepaint is reused.
     accessed_entities: FxHashSet<EntityId>,
+    /// Fork: it was declared in a subtree that takes no input, whose outlines are drawn at an opacity.
+    inert: bool,
+    outlines: f32,
 }
 
 pub(crate) struct Frame {
@@ -1625,6 +1630,12 @@ pub struct Window {
     scene_animation_interval: Rc<Cell<Option<Duration>>>,
     /// Fork: the clock of [`Self::paint_effect`]'s layers.
     effects: effect::EffectTicker,
+    /// Fork: [`Self::with_outlines`].
+    pub(crate) outlines: f32,
+    /// Fork: [`Self::with_inert`].
+    pub(crate) inert: bool,
+    /// Fork: the control whose click is being answered (`window/morph.rs`).
+    clicked_on: Option<Bounds<Pixels>>,
     /// Tracks recent input event timestamps to determine if input is arriving at a high rate.
     /// Used to selectively enable VRR optimization only when input rate exceeds 60fps.
     pub(crate) input_rate_tracker: Rc<RefCell<InputRateTracker>>,
@@ -2860,6 +2871,9 @@ impl Window {
             needs_present,
             scene_animation_interval,
             effects: Default::default(),
+            outlines: 1.,
+            inert: false,
+            clicked_on: None,
             input_rate_tracker,
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
@@ -4847,6 +4861,8 @@ impl Window {
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
                 self.deferred_priority = Some(priority);
+                self.inert = self.next_frame.deferred_draws[deferred_draw_ix].inert;
+                self.outlines = self.next_frame.deferred_draws[deferred_draw_ix].outlines;
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4886,6 +4902,7 @@ impl Window {
             self.text_style_stack.clear();
         }
         self.deferred_priority = None;
+        (self.inert, self.outlines) = (false, 1.);
     }
 
     fn paint_deferred_draws(&mut self, cx: &mut App) {
@@ -4906,6 +4923,7 @@ impl Window {
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
+            (self.inert, self.outlines) = (deferred_draw.inert, deferred_draw.outlines);
 
             let paint_start = self.paint_index();
             let content_mask = deferred_draw.content_mask;
@@ -4930,6 +4948,7 @@ impl Window {
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
+        (self.inert, self.outlines) = (false, 1.);
     }
 
     fn deferred_draw_traversal_order(&mut self) -> SmallVec<[usize; 8]> {
@@ -4999,6 +5018,8 @@ impl Window {
                     prepaint_range: deferred_draw.prepaint_range.clone(),
                     paint_range: deferred_draw.paint_range.clone(),
                     accessed_entities: deferred_draw.accessed_entities.clone(),
+                    inert: deferred_draw.inert,
+                    outlines: deferred_draw.outlines,
                 }),
         );
     }
@@ -5515,6 +5536,8 @@ impl Window {
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
+            inert: self.inert,
+            outlines: self.outlines,
         });
     }
 
@@ -6761,7 +6784,9 @@ impl Window {
             content_mask,
             behavior,
         };
-        self.next_frame.hitboxes.push(hitbox.clone());
+        if !self.inert {
+            self.next_frame.hitboxes.push(hitbox.clone());
+        }
         hitbox
     }
 
@@ -6788,6 +6813,9 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
+        if self.inert {
+            return;
+        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }
@@ -6853,7 +6881,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        if focus_handle.is_focused(self) {
+        if focus_handle.is_focused(self) && !self.inert {
             let cx = self.to_async(cx);
             self.next_frame.input_handlers.push(Some(
                 PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
@@ -6913,6 +6941,9 @@ impl Window {
         mut listener: impl FnMut(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.inert {
+            return;
+        }
 
         self.next_frame.mouse_listeners.push(Some(Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
@@ -6935,6 +6966,9 @@ impl Window {
         mut listener: impl FnMut(&crate::TouchDragEvent, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.inert {
+            return;
+        }
         let hit = hitbox.id;
         // Replay this binding with cached views, not the closure from the initial press.
         self.next_frame
@@ -6973,6 +7007,9 @@ impl Window {
         listener: impl Fn(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.inert {
+            return;
+        }
 
         self.next_frame.dispatch_tree.on_key_event(Rc::new(
             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
@@ -6994,6 +7031,9 @@ impl Window {
         listener: impl Fn(&ModifiersChangedEvent, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.inert {
+            return;
+        }
 
         self.next_frame.dispatch_tree.on_modifiers_changed(Rc::new(
             move |event: &ModifiersChangedEvent, window: &mut Window, cx: &mut App| {
@@ -8468,6 +8508,9 @@ impl Window {
         listener: impl Fn(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.inert {
+            return;
+        }
 
         self.next_frame
             .dispatch_tree
@@ -8491,9 +8534,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         if condition {
-            self.next_frame
-                .dispatch_tree
-                .on_action(action_type, Rc::new(listener));
+            self.on_action(action_type, listener);
         }
     }
 
@@ -8614,6 +8655,9 @@ impl Window {
         action: accesskit::Action,
         listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
     ) {
+        if self.inert {
+            return;
+        }
         self.a11y
             .action_listeners
             .entry(node_id)

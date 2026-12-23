@@ -122,6 +122,11 @@ impl Item {
         self
     }
 
+    /// It has items to open beside it.
+    pub(super) fn opens(&self) -> bool {
+        !self.branch.is_empty() && !self.disabled
+    }
+
     pub(super) fn is_current(&self) -> bool {
         matches!(self.mark, Some(Mark::Radio(true)))
     }

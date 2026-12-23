@@ -62,6 +62,8 @@ pub struct Knobs {
     pub fps: f32,
     /// A pop points at its target with a nose; off, none does.
     pub nose: bool,
+    /// How a popup comes out of what it was opened from, at full motion.
+    pub popup: Popup,
     pub motion: Motion,
 }
 
@@ -99,6 +101,7 @@ impl Default for Knobs {
             art_dim: 0.36,
             fps: 30.,
             nose: true,
+            popup: Popup::Pour,
             motion: Motion::Full,
         }
     }
@@ -158,6 +161,7 @@ choices!(Density { Compact => "Compact", Comfortable => "Comfy", Spacious => "Sp
 choices!(Style { Soft => "Soft", Hud => "HUD" });
 choices!(Caps { All => "All", Captions => "Captions" });
 choices!(Motion { None => "None", Reduced => "Reduced", Full => "Full" });
+choices!(Popup { Fade => "Fade", Rise => "Rise", Pour => "Pour" });
 choices!(Stage { Plain => "Plain", Clean => "Clean", Noisy => "Noisy", Grid => "Grid", Image => "Image", Video => "Video", Artwork => "Artwork", Snow => "Snow" });
 
 /// Page decorations, independent of the background and of how the look was selected.

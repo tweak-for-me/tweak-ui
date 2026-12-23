@@ -14,6 +14,7 @@ use crate::{
         button::{caption, glyph, icon},
         control::{control, id_of},
         forward::element,
+        place::Over,
         roving,
         text::styled,
     },
@@ -136,7 +137,9 @@ impl RenderOnce for ListBox {
                 roving::stops(list_id, rows, rest, window, cx)
             }
         };
-        if let Some(handle) = handles.get(current.unwrap_or(0)).filter(|_| pop == Some(true)).cloned() {
+        // In a popup on its way back the focus has gone where it was.
+        let enters = pop == Some(true) && !Over::goes_back();
+        if let Some(handle) = handles.get(current.unwrap_or(0)).filter(|_| enters).cloned() {
             window.defer(cx, move |window, cx| handle.focus(window, cx));
         }
         let mut places = 0..;

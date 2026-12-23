@@ -29,6 +29,9 @@ Shapes and effects:
 - `Window::paint_ordered_sprites`: native-size images in paint order, batching long runs on the same atlas texture.
 - `Window::paint_effect(EffectLayer)`, `Styled::snow`: a night sky, snow, lights, drawn by one D3D11 shader (`effects.hlsl`) from one clock per window. A frame moves the clock and presents the kept scene: no view renders. Up to 75 fps in an active window; `Window::hold_effects` and `App::reduce_motion` stop it.
 - `Window::paint_sprite_buffer`: D3D11 retains ordered points and equal-size images per `SpriteBuffer`. `set_visible` and `is_visible` address a packed mask by instance index. Other renderers decline before scene insertion.
+- `Window::paint_morph(Morph)`, `draws_morphs`: a popup growing out of its trigger, drawn on D3D11 between the frame without it and with it (`morph.hlsl`). Two window-sized textures while one runs. Other renderers paint the popup only.
+- `Window::with_outlines`, `Window::with_inert`: a subtree's focus rings at an opacity; a subtree drawn with no hitboxes, no tab stops, no listeners and no accessibility nodes, its deferred draws too.
+- `Window::clicked_on`: the box of the control clicked, by a press or a key, while its listeners run.
 - A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
 
 Drawing order and caching:

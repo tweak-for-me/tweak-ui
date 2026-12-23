@@ -9,7 +9,7 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Bounds, Deferred, Div, Element, ElementId, Entity, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, ParentElement, Pixels, Point, Size, Stateful, Window,
+    IntoElement, LayoutId, ParentElement, Pixels, Stateful, Window,
     base::{Align, ElementExt, Positioner},
     div, px,
 };
@@ -28,12 +28,12 @@ const AIR: Pixels = px(2.);
 
 /// `content` over the page, `gap` off `target`.
 pub(crate) fn beside(target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, content: impl IntoElement) -> Deferred {
-    overlay(Positioner::side(target).placement(side.placement()).align(align).offset(gap).margin(MARGIN).occlude().child(content))
+    overlay(positioner(target, side, align, gap).occlude().child(content))
 }
 
-/// `content` over the page from `point` on, as a menu opens at a right press.
-pub(crate) fn at_point(point: Point<Pixels>, content: impl IntoElement) -> Deferred {
-    beside(Bounds { origin: point, size: Size::default() }, Side::Bottom, Align::Start, px(0.), content)
+/// The place `beside` puts a popup, for one that comes and goes (`Entrance`).
+pub(crate) fn positioner(target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels) -> Positioner {
+    Positioner::side(target).placement(side.placement()).align(align).offset(gap).margin(MARGIN)
 }
 
 /// A `pop_toward` for a popup beside `target`, and the gap to leave.
@@ -91,16 +91,20 @@ struct Marks {
     nested: RefCell<Vec<Bounds<Pixels>>>,
     /// The popup it was opened from: what is drawn here is part of that one too.
     outer: RefCell<Option<Over>>,
+    /// It is closed, and drawn on its way back.
+    leaving: Cell<bool>,
 }
 
 impl Over {
-    /// Opened from `outer`'s content (`enclosing`), or from none.
-    pub(crate) fn opened_from(&self, outer: Option<Over>) {
-        *self.0.outer.borrow_mut() = outer;
+    /// Opened from `outer`'s content (`enclosing`), or from none. `leaving`, it is no part of that one any more, and what
+    /// is made in its own content goes back with it (`Entrance`).
+    pub(crate) fn opened_from(&self, outer: Option<Over>, leaving: bool) {
+        *self.0.outer.borrow_mut() = outer.filter(|_| !leaving);
+        self.0.leaving.set(leaving);
     }
 
     /// `build` makes this popup's content: a popup made there is part of it (`enclosing`).
-    pub(crate) fn building<R>(&self, build: impl FnOnce() -> R) -> R {
+    fn building<R>(&self, build: impl FnOnce() -> R) -> R {
         let outer = BUILDING.with(|building| building.replace(Some(self.clone())));
         let built = build();
         BUILDING.with(|building| *building.borrow_mut() = outer);
@@ -112,9 +116,19 @@ impl Over {
         BUILDING.with(|building| building.borrow().clone())
     }
 
-    /// `child` as this popup's content: what a component in it makes as it renders, at its layout, is part of it too.
-    pub(crate) fn content(&self, child: impl IntoElement) -> Content {
-        Content { over: self.clone(), child: child.into_any_element() }
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.0.leaving.get()
+    }
+
+    /// The popup whose content is being made now is closed.
+    pub(crate) fn goes_back() -> bool {
+        Self::enclosing().is_some_and(|outer| outer.is_leaving())
+    }
+
+    /// What `build` makes as this popup's content: what a component in it makes as it renders, at its layout or a cached
+    /// view at its prepaint, is part of it too.
+    pub(crate) fn content<E: IntoElement>(&self, build: impl FnOnce() -> E) -> Content {
+        Content { over: self.clone(), child: self.building(build).into_any_element() }
     }
 
     pub(crate) fn bounds(&self) -> Bounds<Pixels> {
@@ -204,7 +218,8 @@ impl Element for Content {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.prepaint(window, cx);
+        let Self { over, child } = self;
+        over.building(|| child.prepaint(window, cx));
     }
 
     fn paint(

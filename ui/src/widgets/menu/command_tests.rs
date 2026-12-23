@@ -24,8 +24,10 @@ enum Kind {
     Checked,
     /// One of a few, the second in effect.
     Current,
-    /// More than a select's list shows at once.
+    /// More than a list beside shows at once.
     Long,
+    /// C has a branch too, of one.
+    Two,
 }
 
 /// A button with a menu of A, B with x, y and z beside it, and C, and an area under it with the same menu; what was
@@ -54,11 +56,12 @@ fn items(kind: Kind, log: Log) -> impl FnOnce(&App) -> [Item; 3] {
         };
         let names = if kind == Kind::Long { [["x"; 11].as_slice(), &["z"]].concat() } else { vec!["x", "y", "z"] };
         let branch = names.into_iter().map(|name| match kind {
-            Kind::Plain | Kind::Long => item(name),
+            Kind::Plain | Kind::Long | Kind::Two => item(name),
             Kind::Checked => item(name).checked(name != "y").meta("3"),
             Kind::Current => item(name).current(name == "y"),
         });
-        [item("A"), Item::new("B").branch(branch), item("C").group("Group")]
+        let last = if kind == Kind::Two { Item::new("C").branch([item("c")]) } else { item("C").group("Group") };
+        [item("A"), Item::new("B").branch(branch), last]
     }
 }
 
@@ -249,6 +252,24 @@ fn another_row_under_the_pointer_takes_the_branch_away() {
 }
 
 #[test]
+fn a_branch_that_pours_out_picks_at_once_and_takes_no_press_on_its_way_back() {
+    let opened = || {
+        let mut run = Run::with(Kind::Plain, false, false, Motion::Full);
+        run.click((100., 15.));
+        run.hover(run.row(1));
+        run.hover((211., run.row(1).1));
+        run
+    };
+    let mut run = opened();
+    run.click(run.beside(2));
+    assert_eq!(run.picked(), ["z"]);
+    let mut run = opened();
+    run.hover(run.row(0));
+    run.click(run.beside(2));
+    assert!(run.picked().is_empty() && !run.is_open(), "a press where it was is one outside the menu");
+}
+
+#[test]
 fn right_opens_the_branch_and_left_goes_back_to_its_row() {
     let mut run = Run::opened(Kind::Plain);
     run.press("down right down down down enter");
@@ -267,11 +288,70 @@ fn left_goes_back_to_the_row_of_a_branch_the_pointer_opened() {
 }
 
 #[test]
-fn a_long_branch_shows_whole_where_the_window_has_the_room() {
+fn a_long_branch_scrolls_and_the_keys_reach_its_end() {
     let mut run = Run::opened(Kind::Long);
     run.hover(run.row(1));
     run.click(run.beside(11));
+    assert!(run.picked().is_empty() && !run.is_open(), "it ends before its last item");
+    let mut run = Run::opened(Kind::Long);
+    run.press("down right end enter");
     assert_eq!(run.picked(), ["z"]);
+}
+
+#[test]
+fn the_next_branch_takes_the_list_over_where_it_stands_and_brings_it_to_its_own_row() {
+    let after = |millis| {
+        let mut run = Run::with(Kind::Two, false, false, Motion::Full);
+        run.click((100., 15.));
+        for at in [1, 2] {
+            run.hover(run.row(at));
+            run.cx.executor().advance_clock(Duration::from_millis(if at == 1 { 1000 } else { millis }));
+            draw(&mut run.cx, run.window);
+        }
+        run.click(run.beside(0));
+        (run.picked(), run.is_open())
+    };
+    assert_eq!(after(0), (vec!["c"], false), "its first item, where the other's was");
+    assert_eq!(after(1000), (vec![], false), "by now it is a row lower: a press there is outside");
+}
+
+#[test]
+fn the_pointer_taking_a_list_from_under_the_focus_leaves_it_on_a_row() {
+    for motion in [Motion::None, Motion::Full] {
+        let mut run = Run::with(Kind::Two, false, false, motion);
+        run.click((100., 15.));
+        run.press("down right");
+        run.hover(run.row(2));
+        run.press("enter enter");
+        assert_eq!(run.picked(), ["c"], "{motion:?}: on the row of the branch that took over");
+        run.click((100., 15.));
+        run.press("down right");
+        run.hover(run.row(0));
+        run.press("up enter");
+        assert_eq!(run.picked(), ["c", "A"], "{motion:?}: on the row it was opened from");
+    }
+}
+
+#[test]
+fn a_branch_that_is_another_item_by_now_is_closed() {
+    let mut run = Run::opened(Kind::Two);
+    run.hover(run.row(2));
+    let page = run.window.downcast::<Page>().unwrap();
+    page.update(&mut run.cx, |page, _, cx| (page.kind = Kind::Plain, cx.notify())).unwrap();
+    draw(&mut run.cx, run.window);
+    let (x, y) = run.beside(1);
+    run.click((x, y));
+    assert!(run.picked().is_empty() && !run.is_open(), "a press where its list was is outside");
+}
+
+#[test]
+fn a_branch_replaced_under_the_focus_leaves_it_on_its_row() {
+    let mut run = Run::opened(Kind::Two);
+    run.press("down down right");
+    let page = run.window.downcast::<Page>().unwrap();
+    page.update(&mut run.cx, |page, _, cx| (page.kind = Kind::Plain, cx.notify())).unwrap();
+    run.press("enter");
+    assert_eq!(run.picked(), ["C"]);
 }
 
 #[test]

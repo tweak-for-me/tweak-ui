@@ -358,6 +358,8 @@ struct ViewElementCacheKey {
     deferred_priority: Option<crate::window::StackKey>,
     /// Fork: of a view as tall as its content.
     tall: Option<TallKey>,
+    /// Fork: of the outlines, and whether it takes input.
+    outlines: (f32, bool),
 }
 
 #[cfg(not(gpui_hot_reload))]
@@ -631,6 +633,7 @@ fn prepaint_view(
                     && element_state.cache_key.text_style == text_style
                     && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
                     && element_state.cache_key.deferred_priority == window.deferred_priority
+                    && element_state.cache_key.outlines == (window.outlines, window.inert)
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                     && element_state.frame.is_some_and(|frame| frame + 1 == window.frame_number)
@@ -695,6 +698,7 @@ fn prepaint_view(
                             opacity,
                             deferred_priority: window.deferred_priority.clone(),
                             tall,
+                            outlines: (window.outlines, window.inert),
                         },
                     },
                 )

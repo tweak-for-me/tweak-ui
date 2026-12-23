@@ -17,18 +17,16 @@ use gpui_kit::{
 };
 
 use crate::{
-    motion::{present, slide},
     tokens,
     widgets::{
         Callback, Dismiss, KEY_CONTEXT, Press, Side,
         control::{Focus, id_of},
+        entrance::Entrance,
         forward::element,
-        place::{Over, beside, pop_beside, seen, watch},
+        place::{Over, pop_beside, seen, watch},
     },
 };
 
-/// How far a popover rises into its place as it opens.
-const RISE: Pixels = px(6.);
 const WIDTH: Pixels = px(288.);
 
 /// An open popover's, to close it from its content.
@@ -156,12 +154,12 @@ impl RenderOnce for Popover {
         let Self { name, root: mut trigger, content, side, align, width, tight, open: owned, on_open_change, at, within } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
-        if let Some(open) = owned {
+        if let Some(open) = owned.filter(|_| !Over::goes_back()) {
             state.update(cx, |state, cx| state.sync_open(open, window, cx));
         }
-        let open = state.read(cx).is_open();
-        let shown = present((id.clone(), "present"), open, window, cx);
-        if !open && !shown.should_render() {
+        let entrance = Entrance::of(id.clone(), state.read(cx).is_open(), window, cx);
+        let open = entrance.open();
+        if !entrance.shows() {
             if at.is_some() {
                 return trigger;
             }
@@ -179,7 +177,6 @@ impl RenderOnce for Popover {
                 .on_prepaint(watch(&seen, None));
         }
         state.update(cx, |state, _| state.set_on_open_change(on_open_change));
-        let rise = slide((id.clone(), "rise"), open, window, cx);
 
         let handle = PopoverHandle(state.clone());
         let toggle = state.clone();
@@ -199,11 +196,11 @@ impl RenderOnce for Popover {
                 (trigger, seen.read(cx).bounds())
             }
         };
-        let Some(target) = target.filter(|_| shown.should_render()) else { return trigger };
+        let Some(target) = target else { return trigger };
 
         let over = Over::default();
-        over.opened_from(within);
-        let content = over.building(|| content(&handle, window, cx));
+        over.opened_from(within, entrance.leaving());
+        let content = over.content(|| content(&handle, window, cx));
         let t = tokens(cx);
         let (pop, gap) = pop_beside(target, cx);
         let focus = state.read(cx).focus_handle(cx);
@@ -216,11 +213,11 @@ impl RenderOnce for Popover {
             .track_focus(&focus)
             .w(width)
             .p(t.u(if tight { 1. } else { 3. }))
-            .opacity(shown.progress)
-            .child(over.content(content));
-        // The popover comes out of its trigger: it starts a little nearer it.
-        let popup = beside(target, side, align, gap - RISE * (1. - rise), over.mark(body));
+            .child(content);
+        let popup = entrance.beside(target, side, align, gap, over.mark(body));
         let dismiss = close.clone();
-        over.outside(trigger, close).on_action(move |_: &Dismiss, window, cx| dismiss(window, cx)).child(popup)
+        let trigger =
+            trigger.when(open, |trigger| over.outside(trigger, close).on_action(move |_: &Dismiss, window, cx| dismiss(window, cx)));
+        trigger.child(popup)
     }
 }

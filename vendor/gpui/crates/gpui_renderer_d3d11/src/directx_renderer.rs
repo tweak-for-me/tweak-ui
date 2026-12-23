@@ -1,6 +1,7 @@
 mod backdrop;
 // Fork: procedural layers.
 mod effect;
+mod morph;
 // Fork: retained sprite buffers belong to their view, not to the renderer.
 mod sprite_buffer;
 
@@ -193,6 +194,7 @@ struct DirectXRenderPipelines {
     sprite_program: std::sync::Weak<sprite_buffer::Program>,
     effects: std::cell::OnceCell<Option<effect::Program>>, // Fork: made on the first one drawn
     backdrops: backdrop::Backdrops, // Fork: backdrop-filter passes
+    morphs: morph::Morphs,          // Fork: popups growing out of their triggers
 }
 
 struct DirectXGlobalElements {
@@ -661,6 +663,7 @@ impl D3D11Renderer {
                     self.draw_surfaces(range.start, &scene.surfaces[range])
                 }
                 PrimitiveBatch::Backdrops(range) => self.draw_backdrops(&scene.backdrops[range]),
+                PrimitiveBatch::Morph(index) => self.draw_morph(&scene.morphs[index]),
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }
@@ -678,6 +681,9 @@ impl D3D11Renderer {
                     scene.surfaces.len(),
                 )
             })?;
+        }
+        if scene.morphs.is_empty() {
+            self.pipelines.morphs.rest();
         }
         self.discard_depth_buffer();
         Ok(())
@@ -1306,6 +1312,7 @@ impl DirectXRenderPipelines {
             sprite_program: Default::default(),
             effects: Default::default(),
             backdrops: backdrop::Backdrops::new(device)?,
+            morphs: Default::default(),
         })
     }
 }
@@ -2089,6 +2096,7 @@ pub(crate) mod shader_resources {
         BackdropDownsample,
         BackdropBlur,
         BackdropComposite,
+        Morph,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -2161,6 +2169,8 @@ pub(crate) mod shader_resources {
             (ShaderModule::BackdropComposite, ShaderStage::Fragment) => {
                 compiled_shader!("backdrop_composite_ps")
             }
+            (ShaderModule::Morph, ShaderStage::Vertex) => compiled_shader!("morph_vs"),
+            (ShaderModule::Morph, ShaderStage::Fragment) => compiled_shader!("morph_ps"),
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(

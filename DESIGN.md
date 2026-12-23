@@ -80,6 +80,7 @@ replacement. Setting an equal defaults patch publishes nothing; a different one 
 | `caps` | `all`, `captions`: a `hud` with only its captions in capitals sets names bold in sentence case; a page's own list's group titles (`Text::Group`) keep them | new |
 | `motion` | `none`, `reduced`, `full`: what moves (see Motion) | new |
 | `nose` | `true`, `false`: a pop points at its target with a nose (see Noses) | done |
+| `popup` | `fade`, `rise`, `pour`: how a popup comes out of what it was opened from, at full motion (see Popups in Motion) | done |
 
 `style` resolves to a struct (`Character`): the text roles' table, the controls' heights and captions by size, a
 filled or washed pick, pills or squares, ticks for a stepped slider, a featured panel's brackets. Only `style` is in
@@ -181,7 +182,7 @@ sends commands back, nothing else.
    while `open`; the menu makes it a button of its own name. `ContextMenu::new(name, area, |cx| items)` opens at a right press on `area`, with a backdrop over it: a
    press beside the menu closes it and goes no further. Both keep whether they are open themselves (gpui-base's
    `PopoverState`) and make the items only then; `.open(open, on_open)` hands that to the caller, who closes it or draws
-   by it. A list, a branch's too, shows whole where the window has the room. The first item takes the focus; Escape, Tab,
+   by it. A menu's list shows whole where the window has the room, a branch's scrolls past 300 px. The first item takes the focus; Escape, Tab,
    a press outside and a pick close the menu and give the focus back before the pick runs, and a closed menu takes no
    second one. An item is `.checked(on)` (a checkbox), `.current(..)`
    (one of a few), `.danger()`, `.disabled(..)`, has an `.icon`, words at its end (`.meta`), and starts a group with a
@@ -486,14 +487,12 @@ frame it is shown. The focus goes into the content on open and back to where it 
   innermost open pop around the focus closes first (a list open in a popover before the popover). A press on neither the
   trigger nor the content closes it, and so does the trigger scrolled out of sight. Tab goes on through the page: it is
   no trap.
-- Motion: the pop fades by `present` and is drawn until its exit ends, and rises 6 px out of the trigger by `slide` (its
-  gap shrinks while it is closed); `reduced` only fades, `none` snaps.
+- Motion: the theme's `popup` (see Popups in Motion).
 - The dropdown's list is placed by the same function: below its trigger, above it where it does not fit below.
 - `.open(bool)` and `.on_open_change(..)`: its owner may say whether it is open, from anywhere; a press on the trigger,
   Escape, a press outside and `handle.close` only ask, and an owner that does not follow what is asked keeps it as it was.
   The focus goes into it as it opens, also when the owner opens it.
-- Limits: no tour anchor; the focus leaving it does not close it; the content of one that is leaving still takes presses
-  for its 120 ms; a hover card is not one.
+- Limits: no tour anchor; the focus leaving it does not close it; a hover card is not one.
 
 ## Noses
 
@@ -538,10 +537,10 @@ chevron turns; dialogs, popovers, toasts and the tour enter and leave.
 Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transition`, `Presence`, `MotionReveal`):
 
 - `motion` knob: `none` snaps everything, `reduced` keeps fades and snaps what travels (as the system's reduce-motion
+  does), `full` moves all. The system's setting is gpui-base's, read into `App::reduce_motion`; the stricter wins.
 - The wheel glides in every scroll area of the window at full motion: the theme puts it in force as it is set, an app
   gives only the user's strength (`motion::set_glide`, zero for none). A multi-line field scrolls by gpui-base's own
   handler and does not glide.
-  does), `full` moves all. The system's setting is gpui-base's, read into `App::reduce_motion`; the stricter wins.
 - `fade` / `slide` (toward a state, keyed under the element), `fade_in` / `slide_in` (from the first frame): the one way
   a control animates. A fade is 120 ms ease-out, a move 180 ms ease-in-out. `mix` blends two colors through RGB.
 - The mark on the one picked of a row is one primitive, `widgets/mark`: a segment's fill, a tab's line (a boxed one's
@@ -554,11 +553,27 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   in a clip of the height it had the frame before, only while it moves, and is out of the tree once closed
   (gpui-base's `MotionReveal` measures itself in its own prepaint: a body starting to close was zero tall for a frame);
   a tooltip fades in, and one that takes over within the grace period glides in from where the last one stood (the
-  placed origin, flips and clamps included, kept by `Glide`); a popover fades and rises out of its trigger and leaves
-  the same way; dialogs enter and stack (see Dialogs); an edge toast comes in from its edge slowing to a stop and leaves
+  placed origin, flips and clamps included, kept by `Glide`); dialogs enter and stack (see Dialogs); an edge toast comes in from its edge slowing to a stop and leaves
   speeding up, quicker (`motion::arrive`), its stripe growing down as it lands, the others sliding to their places.
-- Not yet: hover, press and focus fades (a control's `.hover(..)` switches at once), the HUD switch's cells, a segmented
-  pick's slide, a chevron's turn, a tooltip's exit, toasts and the tour. A loop (`motion::cycle`, over gpui-base's `Timing` with infinite iterations) runs in
+- Popups (menus, a branch's list, dropdowns, popovers) come and go by one primitive, `widgets/entrance`: a popup says that
+  it is open and what it comes out of, and never which effect it takes. The theme's `popup` names it: `fade`; `rise` (6 px
+  out of the trigger, the gap shrinking); `pour` (the default: the trigger swells into a drop that becomes the popup,
+  400 ms, 280 ms back, drawn by the fork's `paint_morph`). Below full motion all of them fade; `pour` rises where the
+  renderer cannot draw it. A new effect is a variant of `Popup` and a file in that folder, its timing and shape in it.
+- A branch's list opened while another is there takes it over (`entrance/swap`), as a tip does: one box runs from where it
+  stood to its own row and size, the edges that go outward in 170 ms, the others in 260 ms, the old rows fading out of it
+  and the new ones in. Below full motion it is just there.
+- A popup on its way back is only a picture: no hitbox, no tab stop, no listener, and the page under it has the pointer
+  at once. It goes back by the effect it came by, whatever the theme says by then. One
+  made in a popover goes back with it. A dropdown keeps what it showed last for that, as an owner may give its options
+  only while it is open.
+- A dialog takes `pour` alone, out of the control clicked, by a press or a key on it (`Window::clicked_on`): too far off for a neck,
+  the drop breaks off, flies and spreads out. Opened by a shortcut, by code or after a wait, the drop wells up in the middle of
+  the card and spreads there, 300 ms, 220 ms back.
+- The drop wears the popup's own edge from the start: the outline keeps its width whatever the shape, and the shadow and
+  the snow on top grow as its side straightens. So nothing appears at the end.
+- Tips and toasts are not popups of this kind: a tip comes too often for a show, a toast comes out of nothing.
+- Not yet: hover, press and focus fades (a control's `.hover(..)` switches at once), a chevron's turn, a tooltip's exit, toasts and the tour. A loop (`motion::cycle`, over gpui-base's `Timing` with infinite iterations) runs in
   full motion only: an indeterminate `progress` crosses its track to and fro, and rests in the middle otherwise.
 
 ## Dialogs

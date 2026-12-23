@@ -147,7 +147,7 @@ pub fn edit(current: &mut Knobs, next: &Knobs) -> Patch {
     }
     check!(
         accent, mode, contrast, ground, lift, tint, surface, veil, frost, lens, pop_veil, pop_frost, pop_lift, density, radius, text, font,
-        mono, fallbacks, style, caps, stage, decor, media, blur, dim, art_blur, art_dim, fps, nose, motion,
+        mono, fallbacks, style, caps, stage, decor, media, blur, dim, art_blur, art_dim, fps, nose, popup, motion,
     );
     delta
 }
@@ -206,7 +206,7 @@ mod tests {
     use crate::{
         accent::Accent,
         color::Oklch,
-        knobs::{Caps, Choices, Density, Mode, Motion, Stage, Style, Surface},
+        knobs::{Caps, Choices, Density, Mode, Motion, Popup, Stage, Style, Surface},
     };
 
     fn knobs(json: &str) -> Knobs {
@@ -316,6 +316,13 @@ mod tests {
         assert_eq!(knobs(r#"{ "motion": "reduced" }"#).motion, Motion::Reduced);
         assert_eq!(knobs(r#"{ "motion": "none" }"#).motion, Motion::None);
         assert_eq!(knobs(r#"{ "motion": "wild" }"#).motion, Motion::Full);
+    }
+
+    #[test]
+    fn a_popup_pours_unless_the_file_names_another_way() {
+        assert_eq!(knobs("{}").popup, Popup::Pour);
+        assert_eq!(knobs(r#"{ "popup": "fade" }"#).popup, Popup::Fade);
+        assert_eq!(knobs(r#"{ "popup": "explode" }"#).popup, Popup::Pour);
     }
 
     #[test]
@@ -470,6 +477,7 @@ mod tests {
                 }
                 _ => {
                     candidate.nose = next_u64(&mut rng).is_multiple_of(2);
+                    candidate.popup = Popup::ALL[next_u64(&mut rng) as usize % Popup::ALL.len()];
                     candidate.motion = Motion::ALL[next_u64(&mut rng) as usize % Motion::ALL.len()];
                 }
             }
