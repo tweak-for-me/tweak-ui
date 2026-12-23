@@ -1643,4 +1643,65 @@ mod tests {
             taffy::style::LengthPercentage::length(2.0)
         );
     }
+
+    /// `perf/audit-tools`: where every element of a page landed, asked once each as prepaint does.
+    /// `cargo test --release -p gpui --lib taffy::tests::audit_bounds -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn audit_bounds() {
+        let mut engine = TaffyLayoutEngine::new();
+        let (style, scope) = (Style::default(), PathHash::EMPTY);
+        let mut order = Vec::new();
+        let rows: Vec<_> = (0..120)
+            .map(|_| {
+                let cells: Vec<_> = (0..4)
+                    .map(|_| {
+                        let texts: Vec<_> = (0..3)
+                            .map(|_| engine.request_layout(scope, &style, px(16.), 1., &[]))
+                            .collect();
+                        let cell = engine.request_layout(scope, &style, px(16.), 1., &texts);
+                        order.push((cell, texts));
+                        cell
+                    })
+                    .collect();
+                engine.request_layout(scope, &style, px(16.), 1., &cells)
+            })
+            .collect();
+        let page = engine.request_layout(scope, &style, px(16.), 1., &rows);
+        let ids: Vec<_> = std::iter::once(page)
+            .chain(rows)
+            .chain(
+                order
+                    .into_iter()
+                    .flat_map(|(cell, texts)| std::iter::once(cell).chain(texts)),
+            )
+            .collect();
+        engine
+            .taffy
+            .compute_layout(
+                page.into(),
+                taffy::geometry::Size {
+                    width: taffy::style::AvailableSpace::MaxContent,
+                    height: taffy::style::AvailableSpace::MaxContent,
+                },
+            )
+            .unwrap();
+        let mut times: Vec<_> = (0..2000)
+            .map(|_| {
+                engine.absolute_layouts.clear();
+                let start = std::time::Instant::now();
+                for id in &ids {
+                    std::hint::black_box(engine.layout_bounds(*id, 1.25));
+                }
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "{} elements: median {:?}, best {:?}",
+            ids.len(),
+            times[1000],
+            times[0]
+        );
+    }
 }

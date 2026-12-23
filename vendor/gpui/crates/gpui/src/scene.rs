@@ -2084,4 +2084,110 @@ mod tests {
         assert_eq!(nested.underlines.len(), first.underlines.len());
         assert_eq!(nested.native_views.len(), first.native_views.len());
     }
+
+    /// `perf/audit-tools`: a page of text and boxes replayed as a cached view, as each frame beside a moving view does.
+    /// `cargo test --release -p gpui --lib scene::tests::audit_replay -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn audit_replay() {
+        let glyph = |x: f32| MonochromeSprite {
+            order: 0,
+            animation: SpriteAnimationId::NONE,
+            bounds: square(x),
+            content_mask: ContentMask { bounds: square(x) },
+            color: Hsla::default(),
+            tile: AtlasTile {
+                texture_id: AtlasTextureId {
+                    index: 0,
+                    kind: AtlasTextureKind::Monochrome,
+                },
+                tile_id: TileId(0),
+                padding: 0,
+                bounds: Bounds::default(),
+            },
+            transformation: TransformationMatrix::unit(),
+        };
+        let mut page = Scene::default();
+        for row in 0..60 {
+            let y = row as f32 * 40.;
+            page.insert_primitive(quad(y));
+            for line in 0..3 {
+                page.push_layer();
+                for at in 0..24 {
+                    page.insert_primitive(glyph(y + line as f32 * 11. + at as f32 * 0.1));
+                }
+                page.pop_layer();
+            }
+        }
+        page.finish();
+        let mut next = Scene::default();
+        let mut times: Vec<_> = (0..2000)
+            .map(|_| {
+                next.clear();
+                let start = std::time::Instant::now();
+                next.replay(0..page.len(), &page);
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        next.finish();
+        assert_eq!(next.monochrome_sprites.len(), page.monochrome_sprites.len());
+        println!(
+            "{} operations, replay median {:?}, p95 {:?}",
+            page.len(),
+            times[1000],
+            times[1900]
+        );
+    }
+
+    /// `perf/audit-tools`: what a dotted background of one quad per dot costs each frame it is replayed.
+    /// `cargo test --release -p gpui --lib scene::tests::audit_dots -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn audit_dots() {
+        for (width, height) in [(1280, 800), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let mut page = Scene::default();
+            page.push_layer();
+            for y in (10..height).step_by(22) {
+                for x in (10..width).step_by(22) {
+                    let bounds = Bounds::new(
+                        point(ScaledPixels(x as f32), ScaledPixels(y as f32)),
+                        size(ScaledPixels(2.), ScaledPixels(2.)),
+                    );
+                    page.insert_primitive(Quad {
+                        bounds,
+                        content_mask: ContentMask { bounds },
+                        ..Default::default()
+                    });
+                }
+            }
+            page.pop_layer();
+            page.finish();
+            let mut next = Scene::default();
+            let mut upload = vec![Quad::default(); page.quads.len()];
+            let mut times: Vec<_> = (0..1000)
+                .map(|_| {
+                    next.clear();
+                    let start = std::time::Instant::now();
+                    next.replay(0..page.len(), &page);
+                    next.finish();
+                    upload.copy_from_slice(&next.quads);
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            std::hint::black_box(&upload);
+            let scenes = 2
+                * (next.quads.capacity() * size_of::<Quad>()
+                    + next.paint_operations.capacity() * size_of::<PaintOperation>());
+            println!(
+                "{width}x{height}: {} dots, replay + finish + copy median {:?}, p95 {:?}, {} KB of instances a frame, {} KB in the two scenes",
+                page.quads.len(),
+                times[500],
+                times[950],
+                page.quads.len() * size_of::<Quad>() / 1024,
+                scenes / 1024
+            );
+        }
+    }
 }
