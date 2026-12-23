@@ -1,11 +1,17 @@
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, Context, IntoElement, ListAlignment, ListState, PlatformInput, Render, ScrollDelta, ScrollEvent, ScrollHandle,
-    TestAppContext, Window, div, list, point, prelude::*, px,
+    AnyWindowHandle, App, Context, IntoElement, ListAlignment, ListState, PlatformInput, Render, ScrollDelta, ScrollEvent, ScrollHandle,
+    SharedString, TestAppContext, UniformListScrollHandle, Window, div, list, point, prelude::*, px,
 };
 
-use crate::testing::{app, draw, hover, window_of};
+use tweak_theme::{Knobs, Motion};
+
+use crate::{
+    motion,
+    testing::{app, click, draw, hover, set_knobs, window_of},
+    widgets::{Dropdown, MenuEvent, list_option, long_list, navigable},
+};
 
 #[derive(Clone)]
 struct Page {
@@ -40,6 +46,7 @@ struct Run {
 impl Run {
     fn new(x: f32) -> Self {
         let mut cx = app();
+        cx.update(|cx| motion::set_glide(Duration::ZERO, cx));
         let page = Page {
             scroll: ScrollHandle::new(),
             list: ListState::new(0, ListAlignment::Bottom, px(100.)),
@@ -291,5 +298,106 @@ fn retained_handles_do_not_restart_a_glide_after_unmount() {
         assert_eq!(run.frame(300), 0);
         assert_eq!(run.frame(16), 0);
         assert_eq!(at, (run.page.scroll.offset(), run.page.list.scroll_px_offset_for_scrollbar()));
+    }
+}
+
+#[test]
+fn the_wheel_glides_at_full_motion_as_softly_as_the_user_asks() {
+    let asked = Duration::from_millis(100);
+    let publish = |level, cx: &mut App| set_knobs(cx, Knobs { motion: level, ..Knobs::default() });
+    TestAppContext::single().update(|cx| {
+        gpui_kit::init(cx);
+        motion::set_glide(asked, cx);
+        publish(Motion::Full, cx);
+        assert_eq!(cx.smooth_wheel(), asked, "asked before the first theme");
+    });
+    app().update(|cx| {
+        assert_eq!(cx.smooth_wheel(), Duration::from_millis(70), "with nothing asked");
+        cx.set_reduce_motion(true);
+        motion::set_glide(asked, cx);
+        for (level, glide) in [(Motion::Reduced, Duration::ZERO), (Motion::None, Duration::ZERO), (Motion::Full, asked)] {
+            publish(level, cx);
+            assert_eq!(cx.smooth_wheel(), Duration::ZERO, "the system asks for less");
+            cx.set_reduce_motion(false);
+            assert_eq!(cx.smooth_wheel(), glide, "{level:?}");
+            cx.set_reduce_motion(true);
+        }
+    });
+}
+
+/// A dropdown's long list, or a list of its own.
+struct Lists {
+    dropdown: bool,
+    open: bool,
+    names: Rc<[SharedString]>,
+    scroll: UniformListScrollHandle,
+    /// The last row drawn, but for the very last, which a dropdown keeps mounted.
+    last: Rc<Cell<usize>>,
+}
+
+impl Render for Lists {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (view, last) = (cx.weak_entity(), self.last.clone());
+        last.set(0);
+        let end = self.names.len() - 1;
+        let seen = move |at: usize| last.set(last.get().max(if at == end { 0 } else { at }));
+        let on = move |event, _: &mut Window, cx: &mut App| {
+            let MenuEvent::Open(open) = event else { return };
+            view.update(cx, |view, cx| {
+                view.open = open;
+                cx.notify();
+            })
+            .ok();
+        };
+        let list = if self.dropdown {
+            let face = |label| div().id("pick").w(px(200.)).h(px(30.)).child(label);
+            let menu = Dropdown::windowed(face, "Names", self.names.clone(), 0, px(200.), on).open(self.open);
+            menu.details(move |at, _| {
+                seen(at);
+                ("".into(), Vec::new())
+            })
+            .into_any_element()
+        } else {
+            let rows = move |range: Range<usize>, _: &mut Window, cx: &mut App| {
+                seen(range.end);
+                range.map(|at| list_option(("row", at), "Row", false, cx).h(px(30.))).collect::<Vec<_>>()
+            };
+            long_list(div().id("long").size(px(300.)), "Rows", 500, None, &self.scroll, rows).into_any_element()
+        };
+        navigable(div().size_full()).child(list)
+    }
+}
+
+/// The last row drawn as a notch comes, a frame later and once it has come to rest.
+fn scrolled(dropdown: bool, glide: Duration) -> [usize; 3] {
+    let mut cx = app();
+    cx.update(|cx| motion::set_glide(glide, cx));
+    let last = Rc::new(Cell::new(0));
+    let (names, seen) = ((0..60).map(|at| format!("Name {at}").into()).collect(), last.clone());
+    let window = window_of(&mut cx, move |_| Lists { dropdown, open: false, names, scroll: UniformListScrollHandle::new(), last: seen });
+    let wait = |cx: &mut TestAppContext, millis| {
+        cx.executor().advance_clock(Duration::from_millis(millis));
+        draw(cx, window);
+    };
+    draw(&mut cx, window);
+    if dropdown {
+        click(&mut cx, window, 50., 15.);
+        wait(&mut cx, 1000);
+    }
+    hover(&mut cx, window, 50., 150.);
+    let event = ScrollEvent { position: point(px(50.), px(150.)), delta: ScrollDelta::Lines(point(0., -20.)), ..Default::default() };
+    cx.update_window(window, |_, w, cx| w.dispatch_event(PlatformInput::Scroll(event), cx)).unwrap();
+    [0, 16, 1000].map(|millis| {
+        wait(&mut cx, millis);
+        last.get()
+    })
+}
+
+#[test]
+fn a_notch_glides_in_a_popups_list_and_in_a_long_one() {
+    for dropdown in [true, false] {
+        let (soft, hard) = (scrolled(dropdown, Duration::from_millis(100)), scrolled(dropdown, Duration::ZERO));
+        assert!(hard[0] == hard[2] && soft[2] == hard[2], "both get there: {soft:?} {hard:?}");
+        assert!(soft[0] <= soft[1] && soft[1] < soft[2], "one in time: {soft:?} {hard:?}");
     }
 }

@@ -538,6 +538,9 @@ chevron turns; dialogs, popovers, toasts and the tour enter and leave.
 Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transition`, `Presence`, `MotionReveal`):
 
 - `motion` knob: `none` snaps everything, `reduced` keeps fades and snaps what travels (as the system's reduce-motion
+- The wheel glides in every scroll area of the window at full motion: the theme puts it in force as it is set, an app
+  gives only the user's strength (`motion::set_glide`, zero for none). A multi-line field scrolls by gpui-base's own
+  handler and does not glide.
   does), `full` moves all. The system's setting is gpui-base's, read into `App::reduce_motion`; the stricter wins.
 - `fade` / `slide` (toward a state, keyed under the element), `fade_in` / `slide_in` (from the first frame): the one way
   a control animates. A fade is 120 ms ease-out, a move 180 ms ease-in-out. `mix` blends two colors through RGB.

@@ -54,6 +54,7 @@ pub(crate) fn set(cx: &mut App, theme: &tweak_theme::Theme) {
         Some(Stock::of(&tokens))
     };
     cx.set_global(Current(tokens));
+    motion::glide(cx);
     if let Some(s) = next_stock {
         stock(&s, cx);
     } else {

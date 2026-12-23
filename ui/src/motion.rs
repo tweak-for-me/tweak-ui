@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    App, Hsla, Rgba, Window,
+    App, Global, Hsla, Rgba, Window,
     base::{
         Easing, IterationCount, MotionStatus, Presence, PresencePhase, PresenceSample, ReducedMotion, Timing, Transition, TransitionId,
         transition,
@@ -13,11 +13,12 @@ use gpui_kit::{
 };
 use tweak_theme::Motion;
 
-use crate::tokens;
+use crate::{Current, tokens};
 
 const FADE: Duration = Duration::from_millis(120);
 const SLIDE: Duration = Duration::from_millis(180);
 const ARRIVE: Duration = Duration::from_millis(220);
+const GLIDE: Duration = Duration::from_millis(70);
 /// `arrive`'s exit: what waits for it to end waits this long.
 pub(crate) const LEAVE: Duration = Duration::from_millis(160);
 
@@ -70,6 +71,24 @@ pub fn slide_in(id: impl Into<TransitionId>, window: &mut Window, cx: &mut App) 
 /// Whether motion is at its full level and the system asks for no less: what a loop or a timed stack needs to run.
 pub fn full(cx: &App) -> bool {
     tokens(cx).motion == Motion::Full && !cx.reduce_motion()
+}
+
+struct Glide(Duration);
+
+impl Global for Glide {}
+
+/// How softly a wheel's notch comes to rest, in every scroll area (`App::set_smooth_wheel`): the user's choice, zero for
+/// at once. In force at full motion only; the kit has a default of its own.
+pub fn set_glide(strength: Duration, cx: &mut App) {
+    cx.set_global(Glide(strength));
+    glide(cx);
+}
+
+/// Puts the wheel's glide in force under the theme's level, once there is one. The system's reduced motion is GPUI's to add.
+pub(crate) fn glide(cx: &mut App) {
+    let Some(level) = cx.try_global::<Current>().map(|current| current.0.motion) else { return };
+    let strength = cx.try_global::<Glide>().map_or(GLIDE, |glide| glide.0);
+    cx.set_smooth_wheel(if level == Motion::Full { strength } else { Duration::ZERO });
 }
 
 /// Where a loop is (0 to 1, easing in and out) while something waits on an unknown end, as an indeterminate bar does,
