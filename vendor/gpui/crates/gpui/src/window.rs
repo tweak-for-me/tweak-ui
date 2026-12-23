@@ -2963,6 +2963,13 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            // Fork: megabytes nobody needs until the next draw, which builds them anew.
+            if !visibility.is_visible() {
+                self.layout_engine = Some(TaffyLayoutEngine::new());
+                self.rendered_frame.scene = Scene::default();
+                self.next_frame.scene = Scene::default();
+                self.refresh();
+            }
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -9890,9 +9897,10 @@ mod tests {
             })
             .unwrap();
         let test_window = cx.test_window(window.into());
-        let frame_wake_count = test_window.frame_wake_count();
 
         test_window.simulate_visibility_change(WindowVisibility::Hidden);
+        // Fork: counted from here, as a window just hidden asks for its next draw.
+        let frame_wake_count = test_window.frame_wake_count();
         assert_eq!(*observed.borrow(), [WindowVisibility::Hidden]);
         window
             .update(cx, |_, window, _| assert!(!window.is_visible()))
@@ -9911,6 +9919,44 @@ mod tests {
             .update(cx, |_, window, _| assert!(window.is_visible()))
             .unwrap();
         assert_eq!(test_window.frame_wake_count(), frame_wake_count);
+    }
+
+    #[gpui::test]
+    fn a_hidden_window_keeps_no_frame_and_draws_the_next_whole(cx: &mut TestAppContext) {
+        struct Filled;
+
+        impl Render for Filled {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().bg(crate::red())
+            }
+        }
+
+        let kept = |window: &Window| {
+            let nodes = window.layout_engine.as_ref().unwrap().node_count();
+            (nodes, window.rendered_frame.scene.len())
+        };
+        let window = cx.add_window(|_, _| Filled);
+        let hidden = Rc::new(Cell::new(None));
+        let drawn = window
+            .update(cx, |_, window, _| {
+                let hidden = hidden.clone();
+                window
+                    .observe_window_visibility(move |_, window, cx| {
+                        let hidden = hidden.clone();
+                        // A test app draws a dirty window as the update ends: seen before.
+                        window.defer(cx, move |window, _| hidden.set(Some(kept(window))));
+                    })
+                    .detach();
+                kept(window)
+            })
+            .unwrap();
+        assert!(drawn.0 > 0 && drawn.1 > 0);
+
+        cx.test_window(window.into())
+            .simulate_visibility_change(crate::WindowVisibility::Hidden);
+        assert_eq!(hidden.get(), Some((0, 0)));
+        let next = window.update(cx, |_, window, _| kept(window)).unwrap();
+        assert_eq!(next, drawn);
     }
 
     /// App learns display state from the platform's display notifications,
