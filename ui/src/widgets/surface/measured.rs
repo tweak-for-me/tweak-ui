@@ -48,7 +48,7 @@ impl Rows {
             return self;
         }
         let id = id.into();
-        self.rows.push(Row(Box::new(move |place, window| {
+        self.rows.push(Row(Box::new(move |place, window, _| {
             let last = place.last + count - 1;
             let heights = window.with_global_id(id.clone(), |global, window| {
                 window.with_element_state(global, |old: Option<Rc<RefCell<Heights>>>, _| {
@@ -86,9 +86,8 @@ impl Rows {
                         next = if bounds.top() + top - shift < clip.bottom() { i + 1 } else { count };
                     }
                     frame.mount(i, (frame.key)(i, cx), window, cx, |window, cx| {
-                        let Row(body) = make(i, window, cx);
-                        let body = body(Place { at: place.at + i, last, ..place }, window);
-                        let mut row = div().flex().flex_col().w(width).child(body).into_any_element();
+                        let Row(row) = make(i, window, cx);
+                        let mut row = row(Place { at: place.at + i, last, width: Some(width), ..place }, window, cx);
                         let measured = row.layout_as_root(space, window, cx).height;
                         let delta = heights.set(i, window.pixel_snap(measured));
                         changed |= delta != px(0.);

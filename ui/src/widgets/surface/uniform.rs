@@ -18,7 +18,7 @@ impl Rows {
             return self;
         }
         let id = id.into();
-        self.rows.push(Row(Box::new(move |place, window| {
+        self.rows.push(Row(Box::new(move |place, window, _| {
             let divider = window.pixel_snap(DIVIDER);
             let pitch = window.pixel_snap(height) + divider;
             let skip = if place.at == 0 { divider } else { px(0.) };
