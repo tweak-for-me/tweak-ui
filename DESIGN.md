@@ -555,6 +555,12 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   a tooltip fades in, and one that takes over within the grace period glides in from where the last one stood (the
   placed origin, flips and clamps included, kept by `Glide`); dialogs enter and stack (see Dialogs); an edge toast comes in from its edge slowing to a stop and leaves
   speeding up, quicker (`motion::arrive`), its stripe growing down as it lands, the others sliding to their places.
+- Pages that take one another's place turn by one primitive, `widgets/pages`: the new one comes from the side it stands on
+  among them, the old one goes off the other, by now only a picture of what it painted last (the fork's
+  `Window::picture`): it keeps no data, runs no layout and takes no input. By a page's whole length in 380 ms, with no
+  fade, as two on one strip; by a step (`.by(..)`) in 240 ms, one gone before the other is all there, for what is
+  leafed through. A page asked for in the first half of the way takes the place of the one coming, so a held key does
+  not start it over. Below full motion it is just there.
 - Popups (menus, a branch's list, dropdowns, popovers) come and go by one primitive, `widgets/entrance`: a popup says that
   it is open and what it comes out of, and never which effect it takes. The theme's `popup` names it: `fade`; `rise` (6 px
   out of the trigger, the gap shrinking); `pour` (the default: the trigger swells into a drop that becomes the popup,

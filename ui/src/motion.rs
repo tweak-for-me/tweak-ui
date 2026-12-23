@@ -155,6 +155,12 @@ fn transition_of(level: Motion, kind: Kind) -> Transition {
     }
 }
 
+/// 0 to 1 along `at`, held at both ends, with no jolt at either.
+pub(crate) fn smooth(at: f32) -> f32 {
+    let at = at.clamp(0., 1.);
+    at * at * (3. - 2. * at)
+}
+
 /// `from` toward `to` by `progress`, through RGB: a hue's linear mix would pass through other hues between a grey and
 /// an accent.
 pub fn mix(from: Hsla, to: Hsla, progress: f32) -> Hsla {

@@ -8,7 +8,11 @@ use gpui_kit::{
     point, px, size,
 };
 
-use crate::{Radius, motion::full, tokens};
+use crate::{
+    Radius,
+    motion::{full, smooth},
+    tokens,
+};
 
 /// How long a pour takes, in and back.
 pub(super) const WAY: [Duration; 2] = [Duration::from_millis(400), Duration::from_millis(280)];
@@ -47,11 +51,6 @@ pub(super) fn progress(
 /// How far the popup itself has taken over from the drop.
 pub(super) fn settled(t: f32) -> f32 {
     smooth((t - 0.86) / 0.14)
-}
-
-fn smooth(at: f32) -> f32 {
-    let at = at.clamp(0., 1.);
-    at * at * (3. - 2. * at)
 }
 
 /// Goes a little past its end and comes back.

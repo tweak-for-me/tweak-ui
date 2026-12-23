@@ -67,7 +67,8 @@ impl Rows {
                 let width = bounds.size.width;
                 let space = size(width.into(), AvailableSpace::MinContent);
                 let clip = bounds.intersect(&window.content_mask().bounds);
-                let start = clip.top() - bounds.top();
+                // From where the page scrolls: one turned in (`pages`) may be cut below that.
+                let start = (run.scroll.bounds().top() - bounds.top()).max(px(0.));
                 let first = lower_bound(count, |i| heights.top(i + 1) > start);
                 let mut next = if clip.is_empty() { count } else { first.saturating_sub(1) };
                 run.pinned(frame.focus);

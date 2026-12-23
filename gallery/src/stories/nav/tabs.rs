@@ -1,7 +1,7 @@
-use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
+use gpui_kit::{AnyView, App, Axis, Context, IntoElement, Render, Window, prelude::*, px};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, badge, button, hint, separator, tabs, text, toolbar},
+    widgets::{Press, Size, Variant, badge, button, hint, pages, separator, tabs, text, toolbar},
 };
 
 use crate::stories::{page, section, setter, view};
@@ -36,7 +36,12 @@ impl Render for Pages {
         page(cx)
             .child(
                 section("TABS", cx).child(tabs("pages", "Pages", PAGES, self.top, setter(cx, |this: &mut Self, at| this.top = at))).child(
-                    hint(format!("The {} page: the panel is the caller's, by the current index.", PAGES[self.top].to_lowercase()), cx),
+                    pages(
+                        "page",
+                        self.top,
+                        Axis::Horizontal,
+                        hint(format!("The {} page: the panel is the caller's, by the current index, in `pages`.", PAGES[self.top].to_lowercase()), cx),
+                    ),
                 ),
             )
             .child(

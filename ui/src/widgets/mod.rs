@@ -22,6 +22,7 @@ mod mark;
 mod menu;
 mod nav;
 mod pager;
+mod pages;
 mod place;
 mod popover;
 mod roving;
@@ -68,6 +69,7 @@ pub use menu::{
 };
 pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
+pub use pages::{Pages, pages};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
 pub use side::Side;
 pub use surface::{
