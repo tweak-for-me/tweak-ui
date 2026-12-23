@@ -18,6 +18,7 @@ mod hosts;
 #[cfg(test)]
 mod key_tests;
 mod menu;
+mod mark;
 mod nav;
 mod pager;
 mod place;

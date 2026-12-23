@@ -2,17 +2,22 @@ use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Orientation, Role as Aria, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px,
+    AnyElement, App, Axis, BorderStyle, Corners, Div, Edges, ElementId, Orientation, Role as Aria, ScrollHandle, SharedString, Stateful,
+    Window, div, prelude::*, px, quad, transparent_black,
 };
 
 use crate::{
-    Radius, Text, tokens,
+    Radius, Text,
+    motion::mix,
+    tokens,
     widgets::{
         Handler, Size, clipped,
         control::control,
         dot,
         forward::{bare, element},
-        icon, roving,
+        icon,
+        mark::Mark,
+        roving,
         text::styled,
         tip::{WithTip, tip},
     },
@@ -156,6 +161,8 @@ impl RenderOnce for Tabs {
                 })
             }
         };
+        let axis = if rail { Axis::Vertical } else { Axis::Horizontal };
+        let mark = Mark::of(&id, current, labels.len(), axis, window, cx);
         let handles = roving::stops(id.clone(), labels.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let mut by_tab = if badges.is_empty() {
             Vec::new()
@@ -181,8 +188,9 @@ impl RenderOnce for Tabs {
             (false, false) => (Text::Label, 3., sizing.height),
         };
         let last = labels.len().saturating_sub(1);
+        let line = px(UNDERLINE);
         // The frame clips square: the picked tab's wash rounds its own outer corners, inside the frame's hairline.
-        let inner = t.radius(Radius::Base) - px(1.);
+        let inner = (t.radius(Radius::Base) - px(1.)).max(px(0.));
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
             let picked = index == current;
             let badge = by_tab.get_mut(index).and_then(Option::take);
@@ -193,13 +201,9 @@ impl RenderOnce for Tabs {
                 (false, false) => c.text_2,
             };
             let leading = lock.map(|(_, glyph, _)| *glyph).or_else(|| icons.get(index).copied());
-            let ink = if picked && rail {
-                c.accent.ink
-            } else if picked {
-                c.text_1
-            } else {
-                rest
-            };
+            // The mark runs over a locked tab without lighting it.
+            let covered = if picked || lock.is_none() { mark.covers(index) } else { 0. };
+            let ink = mix(rest, if rail { c.accent.ink } else { c.text_1 }, covered);
             let tab = styled(div(), role, t)
                 .id(label.clone())
                 .flex()
@@ -209,7 +213,6 @@ impl RenderOnce for Tabs {
                 .px(t.u(pad))
                 .when(!compact, |tab| tab.text_size(t.text(sizing.text)))
                 .when(lock.is_none(), |tab| tab.cursor_pointer())
-                .border_color(if picked && !boxed { c.accent.base } else { c.accent.base.opacity(0.) })
                 .text_color(ink)
                 .when(!picked && lock.is_none(), |tab| {
                     tab.hover(move |style| {
@@ -219,24 +222,16 @@ impl RenderOnce for Tabs {
                 })
                 .map(|tab| match (boxed, vertical, fill) {
                     (true, ..) => tab
-                        .relative()
                         .when(index > 0, |tab| tab.border_l_1().border_color(c.stroke_2))
-                        .when(picked, |tab| {
-                            // The underline is the wash's bottom border, so it follows those corners.
-                            let wash = div().absolute().inset_0().bg(c.selected).border_b(px(UNDERLINE)).border_color(c.accent.base);
-                            tab.child(wash.when(index == 0, |wash| wash.rounded_l(inner)).when(index == last, |wash| wash.rounded_r(inner)))
-                        })
                         // A corner rounds by at most half its box: an outer tab is never narrower than its corners.
                         .when(index == 0 || index == last, |tab| tab.min_w(inner * 2.)),
-                    (false, true, _) => tab
-                        .h(px(height) + t.u(2.))
-                        .min_h(px(sizing.height))
-                        .gap(t.u(2.5))
-                        .rounded(t.radius(Radius::Sm))
-                        .border_l_2()
-                        .when(picked, |tab| tab.bg(c.accent.soft)),
-                    (false, false, true) => tab.flex_1().min_w_0().justify_center().border_b_2(),
-                    (false, false, false) => tab.border_b_2(),
+                    // Padded by the mark's line.
+                    (false, true, _) => {
+                        let tab = tab.h(px(height) + t.u(2.)).min_h(px(sizing.height)).gap(t.u(2.5));
+                        tab.rounded(t.radius(Radius::Sm)).pl(t.u(pad) + line)
+                    }
+                    (false, false, true) => tab.flex_1().min_w_0().justify_center().pb(line),
+                    (false, false, false) => tab.pb(line),
                 })
                 .when(live.contains(&index), |tab| tab.child(dot(c.accent.base, f32::from(t.u(1.5)), cx)))
                 .when_some(leading, |tab, glyph| tab.child(icon(glyph, if rail { 16. } else { GLYPH }, ink)));
@@ -253,7 +248,7 @@ impl RenderOnce for Tabs {
                 Some((_, badge)) => tab.child(badge),
                 None => tab,
             };
-            let tab = control(tab, Aria::Tab, label, cx).aria_selected(picked);
+            let tab = control(mark.item(index, tab), Aria::Tab, label, cx).aria_selected(picked);
             let tab = match description {
                 Some(description) => tab.aria_description(description),
                 None => tab,
@@ -266,6 +261,7 @@ impl RenderOnce for Tabs {
         });
         // Made before the scroll state takes the context the theme is read from.
         let tabs: Vec<_> = tabs.collect();
+        let accent = c.accent.base;
         // The hairline is the first child, so the picked tab's mark paints over it: a border would paint after them.
         let hairline = div().absolute().bg(c.stroke_1);
         if boxed {
@@ -279,12 +275,24 @@ impl RenderOnce for Tabs {
                 .rounded(t.radius(Radius::Base))
                 .when(media, |frame| frame.bg(c.scrim))
                 .overflow_hidden();
-            return roving::pick_keys(frame.refine_style(&style).children(tabs), handles, on_pick);
+            let (near, far, wash) = (inner * mark.covers(0), inner * mark.covers(last), c.selected);
+            // The underline is the wash's bottom border, so it follows the frame's corners.
+            let mark = mark.drawn(px(0.), move |at| {
+                let corners = Corners { top_left: near, bottom_left: near, top_right: far, bottom_right: far };
+                let under = Edges { bottom: line, ..Default::default() };
+                quad(at, corners, wash, under, accent, BorderStyle::Solid)
+            });
+            return roving::pick_keys(frame.refine_style(&style).child(mark).children(tabs), handles, on_pick);
         }
         let gap = t.u(1.);
         if vertical {
             let strip = root.flex().flex_col().gap(gap).overflow_y_scroll();
-            return roving::pick_keys(strip.refine_style(&style).children(tabs), handles, on_pick);
+            let (radius, wash) = (t.radius(Radius::Sm), c.accent.soft);
+            let mark = mark.drawn(px(0.), move |at| {
+                let side = Edges { left: line, ..Default::default() };
+                quad(at, radius, wash, side, accent, BorderStyle::Solid)
+            });
+            return roving::pick_keys(strip.refine_style(&style).child(mark).children(tabs), handles, on_pick);
         }
         // The hairline stays put while the tabs scroll under it.
         let scroller = div().id((id.clone(), "scroll")).flex().flex_1().min_w_0().gap(gap);
@@ -292,23 +300,30 @@ impl RenderOnce for Tabs {
         let scroller = match fill {
             true => scroller,
             false => {
-                let handle = scroll_to(&id, current, window, cx);
+                let handle = scroll_to(&id, Some(current).filter(|at| *at <= last), window, cx);
                 scroller.overflow_x_scroll().track_scroll(&handle)
             }
         };
-        let strip = root.relative().flex().child(hairline.left_0().right_0().bottom_0().h(px(1.))).child(scroller.children(tabs));
+        let mark = mark.drawn(px(0.), move |at| {
+            let under = Edges { bottom: line, ..Default::default() };
+            quad(at, px(0.), transparent_black(), under, accent, BorderStyle::Solid)
+        });
+        let strip =
+            root.relative().flex().child(hairline.left_0().right_0().bottom_0().h(px(1.))).child(scroller.children(tabs).child(mark));
         roving::pick_keys(strip.refine_style(&style), handles, on_pick)
     }
 }
 
 /// The scroll handle of strip `id`, asked to reveal tab `current` the first time and whenever the pick changes: a drag
 /// away from an unchanged pick is left alone.
-fn scroll_to(id: &ElementId, current: usize, window: &mut Window, cx: &mut App) -> ScrollHandle {
-    let state = window.use_keyed_state((id.clone(), "scroll"), cx, |_, _| (ScrollHandle::new(), usize::MAX));
+fn scroll_to(id: &ElementId, current: Option<usize>, window: &mut Window, cx: &mut App) -> ScrollHandle {
+    let state = window.use_keyed_state((id.clone(), "scroll"), cx, |_, _| (ScrollHandle::new(), None));
     state.update(cx, |(handle, seen), _| {
         if *seen != current {
             *seen = current;
-            handle.scroll_to_item(current);
+            if let Some(at) = current {
+                handle.scroll_to_item(at);
+            }
         }
         handle.clone()
     })

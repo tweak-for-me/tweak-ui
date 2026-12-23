@@ -1,16 +1,20 @@
 use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Div, ElementId, Hsla, Pixels, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Axis, BorderStyle, Div, ElementId, Pixels, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px, quad};
 
 use super::choice::{cell, cell_box, sized};
 use crate::{
-    Radius, Text, Tokens, tokens,
+    Radius, Text, Tokens,
+    motion::mix,
+    tokens,
     widgets::{
         Handler, Size,
         control::{control, ring},
         forward::{bare, element},
-        icon, roving,
+        icon,
+        mark::Mark,
+        roving,
         text::styled,
         tip::{WithTip, tip},
     },
@@ -130,20 +134,25 @@ impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { id, options, current, look, size, horizontal, divided, icons, hints, on_pick, root } = self;
         let (root, style) = bare(root);
+        let across = look == RadioLook::Segmented || (look == RadioLook::Circles && horizontal);
+        let axis = if across { Axis::Horizontal } else { Axis::Vertical };
+        let mark = Mark::of(&id, current, options.len(), axis, window, cx);
         let handles = roving::stops(id, options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
         let (height, least) = sized(size, t);
+        let solid = t.character.solid_pick;
         let items = options.into_iter().zip(&handles).enumerate().map(|(index, (option, handle))| {
             let picked = index == current;
             let glyph = icons.get(index).copied().filter(|_| look == RadioLook::Segmented);
             let hint = hints.get(index).filter(|_| look == RadioLook::Rows);
             let item = match look {
-                RadioLook::Circles => circle(&option, picked, t),
                 RadioLook::Segmented => {
-                    let line = divided && index > 0 && t.character.solid_pick;
-                    segment(&option, glyph, picked, least, t).when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1))
+                    let line = divided && index > 0 && solid;
+                    let cell = segment(&option, glyph, mark.covers(index), least, t);
+                    mark.item(index, cell.when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1)))
                 }
-                RadioLook::Rows => row(&option, hint, picked, t),
+                RadioLook::Rows => row(&option, hint, socket(&mark, index, Some(&option), t), t),
+                RadioLook::Circles => circle(&option, picked, mark.covers(index), socket(&mark, index, None, t), t),
             };
             let item = control(item.id(option.clone()), Aria::RadioButton, option.clone(), cx).aria_toggled(picked.into());
             // Rows touch: the ring stays inside its own, and the hint is said with the label.
@@ -161,22 +170,40 @@ impl RenderOnce for RadioGroup {
             RadioLook::Segmented => track(root, height, t),
             RadioLook::Rows => root.flex().flex_col(),
         };
-        roving::pick_keys(group.refine_style(&style).children(items), handles, on_pick)
+        let shown = if look == RadioLook::Segmented { filled(&mark, t).into_any_element() } else { dot(&mark, t).into_any_element() };
+        roving::pick_keys(group.refine_style(&style).child(shown).children(items), handles, on_pick)
     }
 }
 
-/// An option's mark: the theme's full radius (square where corners are square), a thick accent edge while picked.
-fn mark(picked: bool, t: &Tokens) -> Div {
+/// The mark of cells: the picked one's fill, thinner on its way where there is a well around it.
+fn filled(mark: &Mark, t: &Tokens) -> impl IntoElement {
+    let radius = t.radius(Radius::Sm);
+    let (color, thinner) = if t.character.solid_pick { (t.color.accent.base, 0.) } else { (t.color.accent.soft, 1.5) };
+    mark.drawn(px(thinner), move |at| quad(at, radius, color, px(0.), color, BorderStyle::Solid))
+}
+
+/// The mark of circles: a thick accent edge, which closes up and draws out to a thread on its way.
+fn dot(mark: &Mark, t: &Tokens) -> impl IntoElement {
+    let (radius, accent) = (t.radius(Radius::Full), t.color.accent.base);
+    let closed = accent.opacity((mark.stretch() * 4.).min(1.));
+    mark.drawn(px(SIDE * 0.36), move |at| {
+        let edge = px(PICKED_EDGE).min(at.size.width.min(at.size.height) / 2.);
+        quad(at, radius, closed, edge, accent, BorderStyle::Solid)
+    })
+}
+
+/// Where option `at`'s mark sits: a hairline in the theme's full radius (square where corners are square), gone under it,
+/// lit with the group `lit` under the pointer.
+fn socket(mark: &Mark, at: usize, lit: Option<&SharedString>, t: &Tokens) -> Div {
     let c = t.color;
-    let mark = div().size(px(SIDE)).flex_none().rounded(t.radius(Radius::Full));
-    match picked {
-        true => mark.border(px(PICKED_EDGE)).border_color(c.accent.base),
-        false => mark.border_1().border_color(c.stroke_3),
-    }
+    let bare = 1. - mark.covers(at);
+    let line = div().size_full().rounded(t.radius(Radius::Full)).border_1().border_color(c.stroke_3.opacity(bare));
+    let line = line.when_some(lit.cloned(), |line, group| line.group_hover(group, move |style| style.border_color(c.text_3.opacity(bare))));
+    mark.item(at, div().size(px(SIDE)).flex_none()).child(line)
 }
 
 /// An option as its mark and label.
-fn circle(option: &SharedString, picked: bool, t: &Tokens) -> Div {
+fn circle(option: &SharedString, picked: bool, covered: f32, socket: Div, t: &Tokens) -> Div {
     let c = t.color;
     styled(div(), Text::Label, t)
         .flex()
@@ -185,14 +212,14 @@ fn circle(option: &SharedString, picked: bool, t: &Tokens) -> Div {
         .py(px(2.))
         .rounded(t.radius(Radius::Sm))
         .cursor_pointer()
-        .text_color(if picked { c.text_1 } else { c.text_2 })
+        .text_color(mix(c.text_2, c.text_1, covered))
         .when(!picked, |row| row.hover(move |style| style.text_color(c.text_1)))
-        .child(mark(picked, t))
+        .child(socket)
         .child(option.clone())
 }
 
-/// An option as a dialog's row: its mark, its label over its hint, a hairline under; the mark lights under the pointer.
-fn row(option: &SharedString, hint: Option<&SharedString>, picked: bool, t: &Tokens) -> Div {
+/// An option as a dialog's row: its mark, its label over its hint, a hairline under.
+fn row(option: &SharedString, hint: Option<&SharedString>, socket: Div, t: &Tokens) -> Div {
     let c = t.color;
     let words = div()
         .flex()
@@ -202,7 +229,6 @@ fn row(option: &SharedString, hint: Option<&SharedString>, picked: bool, t: &Tok
         .gap(px(2.))
         .child(styled(div(), Text::Name, t).text_color(c.text_1).child(option.clone()))
         .children(hint.map(|hint| styled(div(), Text::Hint, t).text_color(c.text_3).child(hint.clone())));
-    let mark = mark(picked, t).when(!picked, |mark| mark.group_hover(option.clone(), move |style| style.border_color(c.text_3)));
     div()
         .group(option.clone())
         .flex()
@@ -213,32 +239,25 @@ fn row(option: &SharedString, hint: Option<&SharedString>, picked: bool, t: &Tok
         .border_b_1()
         .border_color(c.stroke_1)
         .cursor_pointer()
-        .child(mark)
+        .child(socket)
         .child(words)
 }
 
-/// A cell of the track, as tall as it: its label, or its glyph when given, lit under the pointer while not picked.
-fn segment(option: &SharedString, glyph: Option<&'static str>, picked: bool, least: Pixels, t: &Tokens) -> Div {
+/// A cell of the track, as tall as it: its label, or its glyph when given, lit under the pointer;
+/// `covered`, how much of it is under the mark.
+fn segment(option: &SharedString, glyph: Option<&'static str>, covered: f32, least: Pixels, t: &Tokens) -> Div {
     let c = t.color;
-    let (lit, rest) = inks(picked, t);
+    let (rest, lit) = if t.character.solid_pick { (c.text_3, c.accent.fg) } else { (c.text_2, c.accent.ink) };
+    let (ink, hovered) = (mix(rest, lit, covered), mix(c.text_1, lit, covered));
     let cell = match glyph {
-        None => cell(option.clone(), lit, rest, t).when(!picked, |cell| cell.hover(move |style| style.text_color(c.text_1))),
+        None => cell(option.clone(), ink, t).hover(move |style| style.text_color(hovered)),
         Some(path) => {
             // An icon takes no color from its parent: it lights with the cell, as a label would.
-            let mark = icon(path, GLYPH, lit.map_or(rest, |(_, ink)| ink))
-                .when(!picked, |mark| mark.group_hover(option.clone(), move |style| style.text_color(c.text_1)));
-            cell_box(div().group(option.clone()), lit.map(|(fill, _)| fill), t).px(t.u(1.5)).child(mark)
+            let mark = icon(path, GLYPH, ink).group_hover(option.clone(), move |style| style.text_color(hovered));
+            cell_box(div().group(option.clone())).px(t.u(1.5)).child(mark)
         }
     };
     cell.flex_grow(1.).min_w(least).h_full().cursor_pointer()
-}
-
-/// A cell's fill and ink while picked, and its ink at rest.
-fn inks(picked: bool, t: &Tokens) -> (Option<(Hsla, Hsla)>, Hsla) {
-    let c = t.color;
-    let solid = t.character.solid_pick;
-    let lit = picked.then_some(if solid { (c.accent.base, c.accent.fg) } else { (c.accent.soft, c.accent.ink) });
-    (lit, if solid { c.text_3 } else { c.text_2 })
 }
 
 /// The cells' row: a hairline frame for a solid pick, else a well.

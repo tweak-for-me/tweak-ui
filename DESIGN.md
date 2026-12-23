@@ -525,8 +525,8 @@ chevron turns; dialogs, popovers, toasts and the tour enter and leave.
   GPUI's `set_reduce_motion` and every scheduler of ours (controls, stage, video).
 - Durations and curves are tokens, scaled by the policy; `none` snaps.
 - A control keeps its transitions (`from`, `to`, start) under its own id, made once. GPUI's `.hover(style)` switches
-  at once, so an animated control tracks hover itself (`on_hover`). A pick that slides keeps its options' bounds of
-  the last frame.
+  at once, so an animated control tracks hover itself (`on_hover`). A pick that runs from
+  one option to another is a `Mark` (see In use).
 - While any transition runs, its owning view asks for one frame for all of them; a settled control asks for none. In a
   frame that is drawn anyway, a settled transition still looks its state up and allocates for it (about 5 allocations a
   call, measured over 20 rows), except at `none`, where `motion` skips the engine and keeps no state: a level that snaps
@@ -544,7 +544,13 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   does), `full` moves all. The system's setting is gpui-base's, read into `App::reduce_motion`; the stricter wins.
 - `fade` / `slide` (toward a state, keyed under the element), `fade_in` / `slide_in` (from the first frame): the one way
   a control animates. A fade is 120 ms ease-out, a move 180 ms ease-in-out. `mix` blends two colors through RGB.
-- In use: a soft switch's thumb slides and its track fades; a collapsible's body (and a callout's) grows and shrinks
+- The mark on the one picked of a row is one primitive, `widgets/mark`: a segment's fill, a tab's line (a boxed one's
+  wash, a rail's), a radio's dot, both switches. It runs from the item it was on to the one picked now as a drop would:
+  the edge in front in 190 ms, the one behind in 340 ms and a little too far; an item takes its ink as far as it is
+  covered. Its edges are counted in items, not pixels, and set on the boxes of the frame it is drawn in, so a resize or a
+  scroll moves it at once. Plain quads, so every renderer draws it. Below full motion, from none picked, and when the
+  number of items changes, it is just there.
+- In use: a soft switch's track fills behind its thumb; a collapsible's body (and a callout's) grows and shrinks
   in a clip of the height it had the frame before, only while it moves, and is out of the tree once closed
   (gpui-base's `MotionReveal` measures itself in its own prepaint: a body starting to close was zero tall for a frame);
   a tooltip fades in, and one that takes over within the grace period glides in from where the last one stood (the
