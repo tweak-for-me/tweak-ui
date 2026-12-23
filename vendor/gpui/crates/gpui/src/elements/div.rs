@@ -4801,7 +4801,7 @@ impl ScrollHandle {
 mod tests {
     use super::*;
     use crate::{
-        AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
+        AnyView, AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, IntoElement,
         Keystroke, Modifiers, MouseMoveEvent, ScrollDelta, ScrollWheelEvent, TestAppContext,
         TouchEvent, TouchId, VisualTestContext, canvas, util::FluentBuilder as _,
     };
@@ -6319,26 +6319,48 @@ mod tests {
     }
 
     #[crate::test]
-    fn capture_focus_lists_the_handles_a_prepaint_tracks(cx: &mut TestAppContext) {
-        struct Pair(FocusHandle, FocusHandle);
+    fn capture_focus_lists_the_handles_a_prepaint_tracks_or_replays(cx: &mut TestAppContext) {
+        struct Pair(FocusHandle, FocusHandle, usize);
 
         impl Render for Pair {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.2 += 1;
                 div()
                     .child(div().track_focus(&self.0))
                     .child(div().track_focus(&self.1))
             }
         }
 
+        struct Host(Entity<Pair>, Rc<RefCell<Vec<FocusHandle>>>);
+
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let (pair, captured) = (AnyView::from(self.0.clone()), self.1.clone());
+                canvas(
+                    move |bounds, window, cx| {
+                        let style = StyleRefinement::default().size_full();
+                        let mut pair = pair.cached(style).into_any_element();
+                        let (_, handles) = window.capture_focus(cx, |window, cx| {
+                            pair.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx)
+                        });
+                        captured.replace(handles);
+                        pair
+                    },
+                    |_, mut pair, window, cx| pair.paint(window, cx),
+                )
+                .size_full()
+            }
+        }
+
         let (first, second) = cx.update(|cx| (cx.focus_handle(), cx.focus_handle()));
-        let window = cx.add_window({
-            let (first, second) = (first.clone(), second.clone());
-            move |_, _| Pair(first, second)
-        });
-        let cx = &mut VisualTestContext::from_window(window.into(), cx);
-        let (_, captured) =
-            cx.update(|window, cx| window.capture_focus(|window| window.draw(cx).clear(cx)));
-        assert_eq!(captured, [first, second]);
+        let pair = cx.new(|_| Pair(first.clone(), second.clone(), 0));
+        let captured = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window(|_, _| Host(pair.clone(), captured.clone()));
+        for _ in 0..2 {
+            assert_eq!(captured.take(), [first.clone(), second.clone()]);
+            window.update(cx, |_, _, cx| cx.notify()).unwrap();
+        }
+        assert_eq!(pair.read_with(cx, |pair, _| pair.2), 1);
     }
 
     #[crate::test]

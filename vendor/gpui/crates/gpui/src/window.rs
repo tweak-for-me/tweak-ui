@@ -75,6 +75,7 @@ pub(crate) mod a11y;
 mod effect;
 mod native_view;
 mod prompts;
+mod replay;
 mod sprite_buffer;
 mod sprites;
 
@@ -1183,7 +1184,12 @@ impl Frame {
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
-        self.readers.clear();
+        // A list read last frame keeps its room: most are read again.
+        self.readers.retain(|_, readers| {
+            let read = !readers.is_empty();
+            readers.clear();
+            read
+        });
         self.focus = None;
 
         #[cfg(any(test, feature = "test-support"))]
@@ -1637,8 +1643,6 @@ pub struct Window {
     pub(crate) uncached: bool,
     /// Fork: no `on_mouse_down_out` listener runs (`hold_outside`).
     pub(crate) outside_held: bool,
-    /// Fork: while `capture_focus` runs, the focus handles tracked in it.
-    focus_capture: Option<Vec<FocusHandle>>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2862,7 +2866,6 @@ impl Window {
             revealing: false,
             uncached: false,
             outside_held: false,
-            focus_capture: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -2962,6 +2965,13 @@ impl Window {
             self.visibility_observers
                 .clone()
                 .retain(|callback| callback(visibility, self, cx));
+            // Fork: megabytes nobody needs until the next draw, which builds them anew.
+            if !visibility.is_visible() {
+                self.layout_engine = Some(TaffyLayoutEngine::new());
+                self.rendered_frame.scene = Scene::default();
+                self.next_frame.scene = Scene::default();
+                self.refresh();
+            }
         }
         #[cfg(feature = "profiler")]
         if self.invalidator.is_dirty() || self.needs_present.get() {
@@ -3762,15 +3772,17 @@ impl Window {
         self.outside_held = hold;
     }
 
-    /// Fork: runs `f`, a prepaint, and the focus handles its elements tracked, in order.
-    pub fn capture_focus<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<FocusHandle>) {
-        let outer = self.focus_capture.replace(Vec::new());
-        let result = f(self);
-        let captured = mem::replace(&mut self.focus_capture, outer).unwrap_or_default();
-        if let Some(outer) = &mut self.focus_capture {
-            outer.extend(captured.iter().cloned());
-        }
-        (result, captured)
+    /// Fork: runs `f`, a prepaint, and the focus handles tracked in it, in order, a replayed view's too.
+    pub fn capture_focus<R>(
+        &mut self,
+        cx: &mut App,
+        f: impl FnOnce(&mut Self, &mut App) -> R,
+    ) -> (R, Vec<FocusHandle>) {
+        let start = self.next_frame.dispatch_tree.len();
+        let result = f(self, cx);
+        let ids = self.next_frame.dispatch_tree.focus_ids(start);
+        let handles = ids.filter_map(|id| FocusHandle::for_id(id, &cx.focus_handles));
+        (result, handles.collect())
     }
 
     /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
@@ -6769,9 +6781,6 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
-        if let Some(captured) = &mut self.focus_capture {
-            captured.push(focus_handle.clone());
-        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }
@@ -9889,9 +9898,10 @@ mod tests {
             })
             .unwrap();
         let test_window = cx.test_window(window.into());
-        let frame_wake_count = test_window.frame_wake_count();
 
         test_window.simulate_visibility_change(WindowVisibility::Hidden);
+        // Fork: counted from here, as a window just hidden asks for its next draw.
+        let frame_wake_count = test_window.frame_wake_count();
         assert_eq!(*observed.borrow(), [WindowVisibility::Hidden]);
         window
             .update(cx, |_, window, _| assert!(!window.is_visible()))
@@ -9910,6 +9920,44 @@ mod tests {
             .update(cx, |_, window, _| assert!(window.is_visible()))
             .unwrap();
         assert_eq!(test_window.frame_wake_count(), frame_wake_count);
+    }
+
+    #[gpui::test]
+    fn a_hidden_window_keeps_no_frame_and_draws_the_next_whole(cx: &mut TestAppContext) {
+        struct Filled;
+
+        impl Render for Filled {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().bg(crate::red())
+            }
+        }
+
+        let kept = |window: &Window| {
+            let nodes = window.layout_engine.as_ref().unwrap().node_count();
+            (nodes, window.rendered_frame.scene.len())
+        };
+        let window = cx.add_window(|_, _| Filled);
+        let hidden = Rc::new(Cell::new(None));
+        let drawn = window
+            .update(cx, |_, window, _| {
+                let hidden = hidden.clone();
+                window
+                    .observe_window_visibility(move |_, window, cx| {
+                        let hidden = hidden.clone();
+                        // A test app draws a dirty window as the update ends: seen before.
+                        window.defer(cx, move |window, _| hidden.set(Some(kept(window))));
+                    })
+                    .detach();
+                kept(window)
+            })
+            .unwrap();
+        assert!(drawn.0 > 0 && drawn.1 > 0);
+
+        cx.test_window(window.into())
+            .simulate_visibility_change(crate::WindowVisibility::Hidden);
+        assert_eq!(hidden.get(), Some((0, 0)));
+        let next = window.update(cx, |_, window, _| kept(window)).unwrap();
+        assert_eq!(next, drawn);
     }
 
     /// App learns display state from the platform's display notifications,

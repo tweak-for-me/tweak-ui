@@ -725,6 +725,18 @@ pub(crate) struct LineLayoutIndex {
     wrapped_lines_index: usize,
 }
 
+impl LineLayoutIndex {
+    /// Fork: this index of a range that began at `from`, in its copy that begins at `to`.
+    pub(crate) fn moved(&self, from: &Self, to: &Self) -> Self {
+        Self {
+            font_generation: self.font_generation,
+            lines_index: self.lines_index - from.lines_index + to.lines_index,
+            wrapped_lines_index: self.wrapped_lines_index - from.wrapped_lines_index
+                + to.wrapped_lines_index,
+        }
+    }
+}
+
 impl LineLayoutCache {
     pub fn new(
         platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -778,6 +790,17 @@ impl LineLayoutCache {
                 current_frame.wrapped_lines.insert(key, line);
             }
             current_frame.used_wrapped_lines.push(key.clone());
+        }
+    }
+
+    /// Fork: see `WindowTextSystem::use_layouts_again`.
+    pub fn use_layouts_again(&self, start: &LineLayoutIndex) {
+        if self.clear_if_font_generation_changed() == start.font_generation {
+            let frame = &mut self.state.borrow_mut().current_frame;
+            frame.used_lines.extend_from_within(start.lines_index..);
+            frame
+                .used_wrapped_lines
+                .extend_from_within(start.wrapped_lines_index..);
         }
     }
 

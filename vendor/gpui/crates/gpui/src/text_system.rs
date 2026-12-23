@@ -787,6 +787,11 @@ impl WindowTextSystem {
         self.line_layout_cache.truncate_layouts(index)
     }
 
+    /// Fork: the lines used since `start` count as used again from here on.
+    pub(crate) fn use_layouts_again(&self, start: &LineLayoutIndex) {
+        self.line_layout_cache.use_layouts_again(start)
+    }
+
     #[cfg(test)]
     pub(crate) fn last_frame_wrapped_line_count(&self) -> usize {
         self.line_layout_cache.last_frame_wrapped_line_count()

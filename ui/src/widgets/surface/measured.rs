@@ -85,7 +85,7 @@ impl Rows {
                     if next == i {
                         next = if bounds.top() + top - shift < clip.bottom() { i + 1 } else { count };
                     }
-                    frame.mount(i, (frame.key)(i, cx), window, |window| {
+                    frame.mount(i, (frame.key)(i, cx), window, cx, |window, cx| {
                         let Row(body) = make(i, window, cx);
                         let body = body(Place { at: place.at + i, last, ..place }, window);
                         let mut row = div().flex().flex_col().w(width).child(body).into_any_element();
@@ -100,8 +100,7 @@ impl Rows {
                             shift -= (clipped - measured + px(1.)).max(px(0.));
                         }
                         let origin = point(bounds.left(), bounds.top() + window.pixel_snap(top - shift));
-                        let focus = row.prepaint_at(origin, window, cx);
-                        if focus.is_some() {
+                        if row.prepaint_at(origin, window, cx).is_some() {
                             // Tab may first reveal an estimate. Carry the control's bounds through destination reflow.
                             if let Some(mut target) = window.take_autoscroll() {
                                 window.request_autoscroll(target);
@@ -116,7 +115,7 @@ impl Rows {
                                 window.request_autoscroll(target);
                             }
                         }
-                        (row, focus)
+                        row
                     });
                 }
                 if changed {

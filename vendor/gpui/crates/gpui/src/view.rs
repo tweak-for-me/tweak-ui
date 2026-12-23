@@ -2,7 +2,7 @@ use crate::{
     AnyElement, AnyEntity, AnyWeakEntity, App, AvailableSpace, Bounds, ContentMask, Context,
     Element, ElementId, Entity, EntityId, GlobalElementId, InspectorElementId, IntoElement,
     LayoutId, PaintIndex, Pixels, PrepaintStateIndex, Render, RenderOnce, Size, Style,
-    StyleRefinement, TextStyle, WeakEntity,
+    StyleRefinement, TextStyle, WeakEntity, size,
 };
 use crate::{Empty, Window};
 use anyhow::Result;
@@ -267,11 +267,22 @@ pub struct ViewElement<V: View> {
     view: Option<V>,
     entity_id: Option<EntityId>,
     cached_style: Option<StyleRefinement>,
+    tall: Option<Tall>,
     #[cfg(feature = "profiler")]
     view_type_name: &'static str,
     #[cfg(debug_assertions)]
     source: &'static core::panic::Location<'static>,
 }
+
+/// Fork: how a view cached as tall as its content is laid out.
+struct Tall {
+    key: TallKey,
+    /// What its layout read and used.
+    reads: FxHashSet<EntityId>,
+    used: Range<PrepaintStateIndex>,
+}
+
+type TallKey = (Pixels, u64);
 
 impl<V: View> ViewElement<V> {
     /// Wrap a [`View`] as an element.
@@ -289,6 +300,7 @@ impl<V: View> ViewElement<V> {
         ViewElement {
             entity_id,
             cached_style: None,
+            tall: None,
             #[cfg(feature = "profiler")]
             view_type_name,
             view: Some(view),
@@ -310,18 +322,30 @@ impl<V: View> ViewElement<V> {
         self.cached_style = Some(style);
         self
     }
+
+    /// Fork: caching for a view as tall as its content in the `width` it is given. `revision` stands for
+    /// what it shows besides the entities it reads: another one draws it again.
+    pub fn cached_tall(mut self, width: Pixels, revision: u64) -> Self {
+        self.tall = Some(Tall {
+            key: (width, revision),
+            reads: FxHashSet::default(),
+            used: Range::default(),
+        });
+        self
+    }
 }
 
-struct ViewElementState {
-    prepaint_range: Range<PrepaintStateIndex>,
-    paint_range: Range<PaintIndex>,
+pub(crate) struct ViewElementState {
+    pub(crate) prepaint_range: Range<PrepaintStateIndex>,
+    pub(crate) paint_range: Range<PaintIndex>,
+    /// Fork: where the prepaint it replayed last began in the frame before.
+    replayed_from: PrepaintStateIndex,
     cache_key: ViewElementCacheKey,
     /// The entities the view accessed while it was last drawn, in any phase,
     /// restored when its prepaint is reused so the window stays subscribed.
-    accessed_entities: FxHashSet<EntityId>,
-    /// Fork: the frame its ranges index, once painted; one replayed inside a reused ancestor
-    /// keeps an older one.
-    frame: Option<u64>,
+    pub(crate) accessed_entities: FxHashSet<EntityId>,
+    /// Fork: the frame its ranges index, once painted.
+    pub(crate) frame: Option<u64>,
 }
 
 struct ViewElementCacheKey {
@@ -331,6 +355,8 @@ struct ViewElementCacheKey {
     opacity: f32,
     /// Fork: the outlines inside take it.
     deferred_priority: Option<crate::window::StackKey>,
+    /// Fork: of a view as tall as its content.
+    tall: Option<TallKey>,
 }
 
 #[cfg(not(gpui_hot_reload))]
@@ -369,7 +395,7 @@ impl<V: View> Element for ViewElement<V> {
 
     fn request_layout(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
@@ -382,6 +408,7 @@ impl<V: View> Element for ViewElement<V> {
             let layout = request_layout_view(
                 entity_id,
                 self.cached_style.as_ref(),
+                self.tall.as_mut().zip(id),
                 window,
                 cx,
                 &mut |window, cx| render_view(view.take().unwrap(), window, cx),
@@ -419,6 +446,7 @@ impl<V: View> Element for ViewElement<V> {
                 global_id,
                 bounds,
                 element,
+                self.tall.as_mut(),
                 window,
                 cx,
                 &mut |window, cx| render_view(self.view.take().unwrap(), window, cx),
@@ -452,7 +480,7 @@ impl<V: View> Element for ViewElement<V> {
             let start = window.window_profiler.begin_view();
             paint_view(
                 entity_id,
-                self.cached_style.is_some(),
+                self.cached_style.is_some() || self.tall.is_some(),
                 global_id,
                 element,
                 window,
@@ -484,12 +512,31 @@ impl Render for EmptyView {
 fn request_layout_view(
     entity_id: EntityId,
     cached_style: Option<&StyleRefinement>,
+    tall: Option<(&mut Tall, &GlobalElementId)>,
     window: &mut Window,
     cx: &mut App,
     render: &mut dyn FnMut(&mut Window, &mut App) -> AnyElement,
 ) -> (LayoutId, Option<AnyElement>) {
     window.with_rendered_view(entity_id, |window| {
         let caching_disabled = window.is_inspector_picking(cx);
+        // Fork: at the size it had while what it drew holds, else at its content's.
+        if let Some((tall, id)) = tall
+            && !caching_disabled
+        {
+            if let Some(held) = window.held_size(entity_id, id, tall.key) {
+                let mut style = Style::default();
+                style.size = size(held.width.into(), held.height.into());
+                style.flex_shrink = 0.;
+                return (window.request_layout(style, None, cx), None);
+            }
+            let start = window.prepaint_index();
+            let (laid_out, reads) = cx.detect_accessed_entities(|cx| {
+                let mut element = render(window, cx);
+                (element.request_layout(window, cx), Some(element))
+            });
+            (tall.reads, tall.used) = (reads, start..window.prepaint_index());
+            return laid_out;
+        }
         match cached_style {
             Some(style) if !caching_disabled => {
                 let mut root_style = Style::default();
@@ -504,6 +551,30 @@ fn request_layout_view(
             }
         }
     })
+}
+
+impl Window {
+    /// Fork: the size of a view cached as tall as its content, while what it drew last frame holds.
+    fn held_size(
+        &self,
+        view: EntityId,
+        id: &GlobalElementId,
+        tall: TallKey,
+    ) -> Option<Size<Pixels>> {
+        let id = (id.clone(), TypeId::of::<ViewElementState>());
+        let state = &self.rendered_frame.element_states.get(&id)?.inner;
+        let state = state.downcast_ref::<Option<ViewElementState>>()?.as_ref()?;
+        (state.cache_key.tall == Some(tall)
+            && state.cache_key.text_style == self.text_style()
+            && !self.dirty_views.contains(&view)
+            && !self.refreshing
+            && state
+                .frame
+                .is_some_and(|frame| frame + 1 == self.frame_number)
+            && !self.is_a11y_active()
+            && !self.uncached)
+            .then_some(state.cache_key.bounds.size)
+    }
 }
 
 #[inline(never)]
@@ -526,13 +597,19 @@ fn prepaint_view(
     global_id: Option<&GlobalElementId>,
     bounds: Bounds<Pixels>,
     element: &mut Option<AnyElement>,
+    tall: Option<&mut Tall>,
     window: &mut Window,
     cx: &mut App,
     render: &mut dyn FnMut(&mut Window, &mut App) -> AnyElement,
 ) -> Option<AnyElement> {
     window.set_view_id(entity_id);
     window.with_rendered_view(entity_id, |window| {
-        if let Some(mut element) = element.take() {
+        // Fork: a view as tall as its content is drawn from what was laid out, and kept like any other.
+        let tall = tall.filter(|_| !window.is_inspector_picking(cx));
+        let mut laid_out = element.take();
+        if tall.is_none()
+            && let Some(mut element) = laid_out.take()
+        {
             element.prepaint(window, cx);
             return Some(element);
         }
@@ -546,7 +623,8 @@ fn prepaint_view(
 
                 // Opacity is compared by bits so that a NaN opacity still matches itself
                 // and the view keeps using its cache.
-                if let Some(mut element_state) = element_state
+                if laid_out.is_none()
+                    && let Some(mut element_state) = element_state
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
@@ -564,7 +642,11 @@ fn prepaint_view(
                     cx.entities
                         .extend_accessed(element_state.accessed_entities.iter().copied());
                     let prepaint_end = window.prepaint_index();
-                    element_state.prepaint_range = prepaint_start..prepaint_end;
+                    let replayed = mem::replace(
+                        &mut element_state.prepaint_range,
+                        prepaint_start..prepaint_end,
+                    );
+                    element_state.replayed_from = replayed.start;
                     // Fork: of the frame being built, so a retried prepaint cannot replay it.
                     element_state.frame = None;
 
@@ -574,11 +656,25 @@ fn prepaint_view(
                 // Fork: no `refreshing` for the views inside; `frame` above already refuses
                 // ranges a frame behind, so one painted last frame replays here too.
                 let prepaint_start = window.prepaint_index();
-                let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
+                if laid_out.is_some()
+                    && let Some(tall) = &tall
+                {
+                    window.use_layout_again(&tall.used);
+                }
+                let (element, mut accessed_entities) = cx.detect_accessed_entities(|cx| {
+                    if let Some(mut element) = laid_out.take() {
+                        element.prepaint(window, cx);
+                        return element;
+                    }
                     let mut element = render(window, cx);
                     element.layout_as_root(Size::<AvailableSpace>::from(bounds.size), window, cx);
                     element.prepaint_at(bounds.origin, window, cx);
                     element
+                });
+
+                let tall = tall.map(|tall| {
+                    accessed_entities.extend(tall.reads.drain());
+                    tall.key
                 });
 
                 let prepaint_end = window.prepaint_index();
@@ -590,12 +686,14 @@ fn prepaint_view(
                         frame: None,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
+                        replayed_from: PrepaintStateIndex::default(),
                         cache_key: ViewElementCacheKey {
                             bounds,
                             content_mask,
                             text_style,
                             opacity,
                             deferred_priority: window.deferred_priority.clone(),
+                            tall,
                         },
                     },
                 )
@@ -651,6 +749,14 @@ fn paint_view(
                         element_state.cache_key.opacity = opacity;
                     } else {
                         window.reuse_paint(element_state.paint_range.clone());
+                        window.carry_cached_views(
+                            element_state.paint_range.clone(),
+                            &paint_start,
+                            (
+                                &element_state.replayed_from,
+                                &element_state.prepaint_range.start,
+                            ),
+                        );
                         if element_state.cache_key.opacity.to_bits() != opacity.to_bits() {
                             window.request_animation_frame();
                         }
@@ -689,8 +795,9 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use crate::{
-        AnyView, AppContext as _, Context, IntoElement, ParentElement as _, Render,
-        StyleRefinement, Styled as _, TestAppContext, Window, div, px, size,
+        AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+        ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+        TestAppContext, ViewElement, VisualTestContext, Window, div, point, px, size,
     };
 
     struct Leaf(Rc<Cell<usize>>);
@@ -729,10 +836,162 @@ mod tests {
         parent.update(cx, |_, cx| cx.notify());
         assert_eq!(renders.get(), 1, "the leaf painted last frame replays");
 
-        // The parent replays whole, so the leaf's ranges stay a frame behind.
         root.update(cx, |_, _, cx| cx.notify()).unwrap();
         parent.update(cx, |_, cx| cx.notify());
-        assert_eq!(renders.get(), 2, "a leaf a frame behind renders again");
+        assert_eq!(renders.get(), 1, "a parent that replays carries the leaf");
+    }
+
+    /// Adds to every list of the frame before the views after it.
+    struct Boxes(usize);
+
+    impl Render for Boxes {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(10.)).children((0..self.0).map(|ix| {
+                div()
+                    .id(ix)
+                    .size_full()
+                    .bg(crate::red())
+                    .cursor_pointer()
+                    .on_click(|_, _, _| {})
+                    .child("box")
+            }))
+        }
+    }
+
+    struct Counter {
+        count: Entity<usize>,
+        renders: usize,
+    }
+
+    impl Render for Counter {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            let count = self.count.clone();
+            div()
+                .id("counter")
+                .size_full()
+                .bg(crate::blue())
+                .on_click(move |_, _, cx| count.update(cx, |count, _| *count += 1))
+                .child(self.count.read(cx).to_string())
+        }
+    }
+
+    struct Column(Vec<AnyView>);
+
+    impl Render for Column {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let style = StyleRefinement::default().w_full().h(px(50.));
+            div()
+                .size_full()
+                .children(self.0.iter().map(|view| view.clone().cached(style.clone())))
+        }
+    }
+
+    #[crate::test]
+    fn a_carried_view_replays_from_where_its_ancestor_put_it(cx: &mut TestAppContext) {
+        let count = cx.new(|_| 0);
+        let boxes = cx.new(|_| Boxes(1));
+        let counter = cx.new(|_| Counter {
+            count: count.clone(),
+            renders: 0,
+        });
+        let parent = cx.new(|_| Holder(counter.clone().into()));
+        let views = vec![boxes.clone().into(), parent.clone().into()];
+        let window = cx.open_window(size(px(100.), px(100.)), |_, _| Column(views));
+        let renders = |cx: &TestAppContext| counter.read_with(cx, |counter, _| counter.renders);
+        let painted = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |_, window, _| {
+                    format!("{:?}", window.rendered_frame.scene.quads)
+                })
+                .unwrap()
+        };
+
+        let set_boxes = |count, cx: &mut TestAppContext| {
+            boxes.update(cx, |boxes, cx| {
+                boxes.0 = count;
+                cx.notify();
+            })
+        };
+
+        for boxes_before in [5, 2] {
+            set_boxes(boxes_before, cx);
+            parent.update(cx, |_, cx| cx.notify());
+        }
+        assert_eq!(renders(cx), 1);
+        let carried = painted(cx);
+        window.update(cx, |_, window, _| window.refresh()).unwrap();
+        assert_eq!((renders(cx), painted(cx)), (2, carried));
+
+        for boxes_before in [5, 2] {
+            set_boxes(boxes_before, cx);
+            parent.update(cx, |_, cx| cx.notify());
+        }
+        VisualTestContext::from_window(window.into(), cx)
+            .simulate_click(point(px(50.), px(75.)), Modifiers::none());
+        assert_eq!(count.read_with(cx, |count, _| *count), 1);
+
+        // The counter alone reads it, and the last frame only replayed the counter.
+        set_boxes(3, cx);
+        let before = renders(cx);
+        count.update(cx, |_, cx| cx.notify());
+        assert_eq!(renders(cx), before + 1);
+    }
+
+    struct Lines {
+        count: Entity<usize>,
+        renders: usize,
+        states: usize,
+    }
+
+    impl Render for Lines {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            window.use_keyed_state("state", cx, |_, _| self.states += 1);
+            div()
+                .w_full()
+                .h(px(10. * *self.count.read(cx) as f32))
+                .child("a line")
+        }
+    }
+
+    struct Over(Entity<Lines>, f32, u64);
+
+    impl Render for Over {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let lines = ViewElement::new(self.0.clone()).cached_tall(px(self.1), self.2);
+            let under = div().h(px(10.)).debug_selector(|| "under".into());
+            div().flex().flex_col().child(lines).child(under)
+        }
+    }
+
+    #[crate::test]
+    fn a_view_as_tall_as_its_content_replays_until_what_it_shows_changes(cx: &mut TestAppContext) {
+        let count = cx.new(|_| 2);
+        let lines = cx.new(|_| Lines {
+            count: count.clone(),
+            renders: 0,
+            states: 0,
+        });
+        let window = cx.open_window(size(px(100.), px(100.)), |_, _| Over(lines.clone(), 50., 0));
+        let check = |renders, top, cx: &mut TestAppContext| {
+            window.update(cx, |_, _, cx| cx.notify()).unwrap();
+            let drawn = lines.read_with(cx, |lines, _| (lines.renders, lines.states));
+            assert_eq!(drawn, (renders, 1));
+            let under = VisualTestContext::from_window(window.into(), cx).debug_bounds("under");
+            assert_eq!(under.unwrap().top(), px(top));
+        };
+        check(1, 20., cx);
+        count.update(cx, |count, cx| {
+            *count = 3;
+            cx.notify();
+        });
+        check(2, 30., cx);
+        window.update(cx, |over, _, _| over.1 = 60.).unwrap();
+        check(3, 30., cx);
+        window.update(cx, |over, _, _| over.2 = 1).unwrap();
+        check(4, 30., cx);
+        check(4, 30., cx);
     }
 
     #[crate::test]
