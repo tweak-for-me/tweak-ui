@@ -288,7 +288,7 @@ impl Element for AnchorNode {
             self.element.prepaint(window, cx);
             return washed(window, cx);
         };
-        let (_, focus) = window.capture_focus(|window| self.element.prepaint(window, cx));
+        let (_, focus) = window.capture_focus(cx, |window, cx| self.element.prepaint(window, cx));
         let mut target = target.borrow_mut();
         if mem::take(&mut target.reveal) {
             window.request_autoscroll(bounds);

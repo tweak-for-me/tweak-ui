@@ -54,6 +54,18 @@ impl PaintIndex {
 }
 
 impl Window {
+    /// What `layout`, earlier in this frame, used counts as used from here on too: a view replays with its prepaint
+    /// alone, and keeps by it the state and the lines its layout made.
+    pub(crate) fn use_layout_again(&mut self, layout: &Range<PrepaintStateIndex>) {
+        let states =
+            layout.start.accessed_element_states_index..layout.end.accessed_element_states_index;
+        self.next_frame
+            .accessed_element_states
+            .extend_from_within(states);
+        self.text_system
+            .use_layouts_again(&layout.start.line_layout_index);
+    }
+
     /// A view replayed what it painted in the last frame, `painted`, as `prepaint` and `paint` (each: from, to) say.
     /// The views cached inside it moved with it: they can replay in the next frame, and what they read still redraws
     /// them.

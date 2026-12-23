@@ -1184,7 +1184,12 @@ impl Frame {
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
-        self.readers.clear();
+        // A list read last frame keeps its room: most are read again.
+        self.readers.retain(|_, readers| {
+            let read = !readers.is_empty();
+            readers.clear();
+            read
+        });
         self.focus = None;
 
         #[cfg(any(test, feature = "test-support"))]
@@ -1638,8 +1643,6 @@ pub struct Window {
     pub(crate) uncached: bool,
     /// Fork: no `on_mouse_down_out` listener runs (`hold_outside`).
     pub(crate) outside_held: bool,
-    /// Fork: while `capture_focus` runs, the focus handles tracked in it.
-    focus_capture: Option<Vec<FocusHandle>>,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2863,7 +2866,6 @@ impl Window {
             revealing: false,
             uncached: false,
             outside_held: false,
-            focus_capture: None,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3770,15 +3772,17 @@ impl Window {
         self.outside_held = hold;
     }
 
-    /// Fork: runs `f`, a prepaint, and the focus handles its elements tracked, in order.
-    pub fn capture_focus<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<FocusHandle>) {
-        let outer = self.focus_capture.replace(Vec::new());
-        let result = f(self);
-        let captured = mem::replace(&mut self.focus_capture, outer).unwrap_or_default();
-        if let Some(outer) = &mut self.focus_capture {
-            outer.extend(captured.iter().cloned());
-        }
-        (result, captured)
+    /// Fork: runs `f`, a prepaint, and the focus handles tracked in it, in order, a replayed view's too.
+    pub fn capture_focus<R>(
+        &mut self,
+        cx: &mut App,
+        f: impl FnOnce(&mut Self, &mut App) -> R,
+    ) -> (R, Vec<FocusHandle>) {
+        let start = self.next_frame.dispatch_tree.len();
+        let result = f(self, cx);
+        let ids = self.next_frame.dispatch_tree.focus_ids(start);
+        let handles = ids.filter_map(|id| FocusHandle::for_id(id, &cx.focus_handles));
+        (result, handles.collect())
     }
 
     /// Fork: counts the window as active while `held`, as if the system said so: its keys come from elsewhere
@@ -6777,9 +6781,6 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
-        if let Some(captured) = &mut self.focus_capture {
-            captured.push(focus_handle.clone());
-        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }

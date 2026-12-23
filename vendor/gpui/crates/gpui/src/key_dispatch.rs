@@ -217,6 +217,11 @@ impl DispatchTree {
         self.context_stack.push(context);
     }
 
+    /// Fork: the focus ids of the nodes from `start` on.
+    pub fn focus_ids(&self, start: usize) -> impl Iterator<Item = FocusId> {
+        self.nodes[start..].iter().filter_map(|node| node.focus_id)
+    }
+
     pub fn set_focus_id(&mut self, focus_id: FocusId) {
         let node_id = *self.node_stack.last().unwrap();
         self.nodes[node_id.0].focus_id = Some(focus_id);

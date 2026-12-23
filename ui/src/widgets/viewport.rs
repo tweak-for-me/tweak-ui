@@ -34,15 +34,10 @@ impl Frame<'_> {
         at: usize,
         key: ElementId,
         window: &mut Window,
-        draw: impl FnOnce(&mut Window) -> (AnyElement, Option<FocusHandle>),
+        cx: &mut App,
+        draw: impl FnOnce(&mut Window, &mut App) -> AnyElement,
     ) {
-        let ((row, focused), mut handles) = window.capture_focus(|window| window.with_id(key.clone(), draw));
-        // Cached views replay dispatch focus without registering their handles again.
-        if let Some(focused) = focused
-            && !handles.contains(&focused)
-        {
-            handles.push(focused);
-        }
+        let (row, handles) = window.capture_focus(cx, |window, cx| window.with_id(key.clone(), |window| draw(window, cx)));
         self.stops.push(Stops { at, key: key.clone(), handles });
         self.rows.push((key, row));
     }
@@ -121,10 +116,10 @@ where
             // Rounding heights independently would leave gaps between fractional edges.
             let top = window.pixel_snap(offset(i));
             let size = size(bounds.size.width, window.pixel_snap(offset(i + 1)) - top);
-            frame.mount(i, key, window, |window| {
+            frame.mount(i, key, window, cx, |window, cx| {
                 let mut row = make(slot, i, window, cx).w(size.width).h(size.height).into_any_element();
-                let focus = row.prepaint_as_root(point(bounds.left(), bounds.top() + top), size.into(), window, cx);
-                (row, focus)
+                row.prepaint_as_root(point(bounds.left(), bounds.top() + top), size.into(), window, cx);
+                row
             });
         }
     })

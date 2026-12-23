@@ -793,6 +793,17 @@ impl LineLayoutCache {
         }
     }
 
+    /// Fork: see `WindowTextSystem::use_layouts_again`.
+    pub fn use_layouts_again(&self, start: &LineLayoutIndex) {
+        if self.clear_if_font_generation_changed() == start.font_generation {
+            let frame = &mut self.state.borrow_mut().current_frame;
+            frame.used_lines.extend_from_within(start.lines_index..);
+            frame
+                .used_wrapped_lines
+                .extend_from_within(start.wrapped_lines_index..);
+        }
+    }
+
     pub fn truncate_layouts(&self, index: LineLayoutIndex) {
         let font_generation = self.clear_if_font_generation_changed();
         if index.font_generation != font_generation {
