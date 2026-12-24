@@ -240,3 +240,40 @@ fn near_the_windows_bottom_it_opens_above_the_point() {
     run.click(210., at - 28.);
     assert_eq!(run.picked(), [3]);
 }
+
+/// An area with a menu, in another with one.
+struct Nested {
+    root: FocusHandle,
+    picked: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Render for Nested {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut items = noted([Item::new("Outer"), Item::new("Inner")], &self.picked);
+        let (outer, inner) = (items.next(), items.next());
+        let inner = ContextMenu::new("Inner", div().id("inner").w(px(100.)).h(px(100.)), move |_| inner);
+        let outer = ContextMenu::new("Outer", div().id("outer").size_full().child(inner), move |_| outer);
+        navigable(div().size_full()).track_focus(&self.root).child(outer)
+    }
+}
+
+#[test]
+fn of_areas_one_in_another_the_innermost_opens() {
+    let mut cx = app();
+    cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+    let picked = Rc::new(RefCell::new(Vec::new()));
+    let window = window_of(&mut cx, {
+        let picked = picked.clone();
+        move |root| Nested { root, picked }
+    });
+    draw(&mut cx, window);
+    for (x, menus) in [(50., vec![1]), (300., vec![1, 0])] {
+        right_click(&mut cx, window, x, 50.);
+        draw(&mut cx, window);
+        press(&mut cx, window, "enter");
+        draw(&mut cx, window);
+        assert_eq!(*picked.borrow(), menus);
+        press(&mut cx, window, "escape");
+        draw(&mut cx, window);
+    }
+}

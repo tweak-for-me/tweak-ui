@@ -1,5 +1,6 @@
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful,
+    Window,
     component::input::{MoveDown, MoveUp},
     div,
     prelude::*,
@@ -257,9 +258,8 @@ pub(super) fn check(cx: &App) -> gpui_kit::Svg {
     icon(glyph::CHECK, CHECK, tokens(cx).color.accent.ink)
 }
 
-pub(super) fn menu_icon(path: &'static str, danger: bool, cx: &App) -> gpui_kit::Svg {
-    let c = &tokens(cx).color;
-    icon(path, 14., if danger { c.danger.ink } else { c.text_3 })
+pub(super) fn menu_icon(path: &'static str, ink: Option<Hsla>, cx: &App) -> gpui_kit::Svg {
+    icon(path, 14., ink.unwrap_or(tokens(cx).color.text_3))
 }
 
 pub(super) fn menu_item(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {

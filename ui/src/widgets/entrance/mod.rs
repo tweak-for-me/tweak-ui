@@ -7,10 +7,10 @@ mod swap;
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Deferred, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement,
-    Pixels, Styled, Window,
+    AnyElement, App, Bounds, Deferred, Element, ElementId, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    ParentElement, Picture, Pixels, Style, Window,
     base::{Align, motion::TransitionState},
-    div, px,
+    px,
 };
 
 pub(crate) use swap::Stand;
@@ -51,6 +51,8 @@ struct Held {
 /// Where a popup is on its way, this frame.
 #[derive(Clone, Copy)]
 pub(crate) struct Entrance {
+    /// What its picture is kept under.
+    id: EntityId,
     open: bool,
     effect: Popup,
     /// It is drawn: open, or on its way back.
@@ -96,7 +98,7 @@ impl Entrance {
         if keeps != came_by {
             held.update(cx, |held, _| held.effect = keeps);
         }
-        Self { open, effect, shows, progress, risen, from: None, square: false, swap: None }
+        Self { id: held.entity_id(), open, effect, shows, progress, risen, from: None, square: false, swap: None }
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -126,20 +128,18 @@ impl Entrance {
         Self { from: Some(swap.out_of), swap: Some(swap), ..self }
     }
 
-    /// `popup` as `place::beside` puts it, on its way. Closed, it leaves the pointer to the page at once.
+    /// `popup` as `place::beside` puts it, on its way. Closed, it leaves the pointer to the page at once and goes back as
+    /// it was painted last, whatever `popup` is by then: its owner may have dropped what it showed.
     pub(crate) fn beside(self, target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, popup: impl IntoElement) -> Deferred {
         let place = positioner(target, side, align, gap - RISE * (1. - self.risen));
         let place = if self.leaving() || self.swap.is_some() { place } else { place.occlude() };
-        let popup = match self.effect {
-            Popup::Pour => popup.into_any_element(),
-            Popup::Fade | Popup::Rise => div().opacity(self.opacity()).child(popup).into_any_element(),
-        };
-        overlay(place.child(self.out_of(self.from.unwrap_or(target)).draws(popup)))
+        let entrance = self.out_of(self.from.unwrap_or(target));
+        overlay(place.child(OnItsWay { entrance, popup: popup.into_any_element(), beside: true, last: None }))
     }
 
     /// `popup` on its way, where it is laid out: its opacity is the caller's to give it.
     pub(crate) fn draws(self, popup: impl IntoElement) -> impl IntoElement {
-        OnItsWay { entrance: self, popup: popup.into_any_element() }
+        OnItsWay { entrance: self, popup: popup.into_any_element(), beside: false, last: None }
     }
 
     pub(crate) fn opacity(&self) -> f32 {
@@ -154,12 +154,19 @@ impl Entrance {
 struct OnItsWay {
     entrance: Entrance,
     popup: AnyElement,
+    /// Its opacity and its picture are its own (`Entrance::beside`).
+    beside: bool,
+    /// Going back, what it painted last.
+    last: Option<Picture>,
 }
 
 impl OnItsWay {
     fn within<R>(&mut self, window: &mut Window, draw: impl FnOnce(&mut Self, &mut Window) -> R) -> R {
         let outlines = if self.entrance.pours() { pour::settled(self.entrance.progress) } else { 1. };
-        window.with_inert(self.entrance.leaving(), |window| window.with_outlines(outlines, |window| draw(self, window)))
+        let opacity = self.beside.then(|| self.entrance.opacity());
+        window.with_inert(self.entrance.leaving(), |window| {
+            window.with_outlines(outlines, |window| window.with_element_opacity(opacity, |window| draw(self, window)))
+        })
     }
 }
 
@@ -182,7 +189,12 @@ impl Element for OnItsWay {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        (self.popup.request_layout(window, cx), ())
+        // Laid out all the same: a popup made in it goes back on its own.
+        let popup = self.popup.request_layout(window, cx);
+        self.last = (self.beside && self.entrance.leaving()).then(|| window.picture(self.entrance.id)).flatten();
+        let Some(last) = &self.last else { return (popup, ()) };
+        let style = Style { size: last.bounds().size.map(Into::into), flex_shrink: 0., ..Style::default() };
+        (window.request_layout(style, [popup], cx), ())
     }
 
     fn prepaint(
@@ -207,14 +219,22 @@ impl Element for OnItsWay {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.within(window, |way, window| match way.entrance.pours() {
-            true => {
-                let to = way.entrance.swap.map_or(to, |swap| swap.popup(to));
-                let radius = if way.entrance.square { px(0.) } else { tokens(cx).radius(Radius::Lg) };
-                let frame = pour::frame(way.entrance.from, to, radius, way.entrance.progress, cx);
-                window.paint_morph(frame, |window| way.popup.paint(window, cx));
+        self.within(window, |Self { entrance, popup, last, .. }, window| {
+            let morph = entrance.pours().then(|| {
+                let to = entrance.swap.map_or(to, |swap| swap.popup(to));
+                let radius = if entrance.square { px(0.) } else { tokens(cx).radius(Radius::Lg) };
+                pour::frame(entrance.from, to, radius, entrance.progress, cx)
+            });
+            let mut paint = |window: &mut Window| {
+                window.with_picture(entrance.id, to, |window| match last {
+                    Some(last) => window.paint_picture(last, to.origin, 1.),
+                    None => popup.paint(window, cx),
+                });
+            };
+            match morph {
+                Some(morph) => window.paint_morph(morph, paint),
+                None => paint(window),
             }
-            false => way.popup.paint(window, cx),
         });
     }
 }

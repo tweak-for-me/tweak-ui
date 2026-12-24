@@ -75,12 +75,16 @@ pub struct Palette<C = Rgba> {
     pub sunken: C,
     /// Told apart, none standing for anything: a chart's series, a storage bar's kinds. As light as each other.
     pub series: [C; SERIES],
+    /// What a user marks things with, by place: a hue each, the same under any accent. As light as each other.
+    pub hues: [C; HUES],
     /// A switch's or slider's knob.
     pub thumb: C,
 }
 
 /// How many colors `Palette::series` has.
 pub const SERIES: usize = 8;
+/// How many colors `Palette::hues` has.
+pub const HUES: usize = 10;
 
 impl<C: Copy> Palette<C> {
     pub fn tone(&self, role: Role) -> Tone<C> {
@@ -116,6 +120,7 @@ impl<C: Copy> Palette<C> {
             selected: f(self.selected),
             sunken: f(self.sunken),
             series: self.series.map(&f),
+            hues: self.hues.map(&f),
             thumb: f(self.thumb),
         }
     }

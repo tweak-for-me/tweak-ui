@@ -18,10 +18,11 @@ struct Menus {
     sort: usize,
     columns: [bool; COLUMNS.len()],
     wrap: bool,
+    marked: bool,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Menus { last: "Nothing picked yet", sort: 0, columns: [true, false, true], wrap: true })
+    view(cx, |_| Menus { last: "Nothing picked yet", sort: 0, columns: [true, false, true], wrap: true, marked: false })
 }
 
 /// `item`, whose pick is `set`.
@@ -47,6 +48,9 @@ fn items(this: &Entity<Menus>, cx: &App) -> Vec<Item> {
         Item::new("Sort by").group("View").icon("icons/sort-ascending.svg").meta(SORTS[menus.sort]).branch(sorts),
         Item::new("Columns").icon("icons/settings-2.svg").meta(format!("{shown} / {}", COLUMNS.len())).branch(columns),
         picks(&this, Item::new("Wrap lines").icon("icons/menu.svg").checked(menus.wrap), |menus| menus.wrap ^= true),
+        picks(&this, Item::new("Marked").icon("icons/star.svg").tint(tokens(cx).color.hues[0]).checked(menus.marked).stays(), |menus| {
+            menus.marked ^= true
+        }),
         picks(&this, Item::new("Delete").icon("icons/delete.svg").danger().rule(), |menus| menus.last = "Delete"),
     ]
 }
@@ -72,7 +76,7 @@ impl Render for Menus {
             .child(
                 section("A MENU IN GROUPS", cx).child(more.width(px(280.)).tipped()).child(text(Text::Body, self.last, cx)).child(
                     hint(
-                        "Each item has its own action. The kit keeps the menu open or closed and tells the button, lit here meanwhile. Columns' checkboxes leave the menu open for the next pick.",
+                        "Each item has its own action. The kit keeps the menu open or closed and tells the button, lit here meanwhile. Columns' checkboxes leave the menu open for the next pick, and so does Marked.",
                         cx,
                     ),
                 ),

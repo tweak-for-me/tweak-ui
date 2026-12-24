@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Deferred, Div, Element, ElementId, Entity, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, LayoutId, ParentElement, Pixels, Stateful, Window,
+    Along, AnyElement, App, Axis, Bounds, Deferred, Div, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Stateful, Window,
     base::{Align, ElementExt, Positioner},
     div, px,
 };
@@ -17,7 +17,7 @@ use gpui_kit::{
 use super::{
     Callback,
     side::Side,
-    surface::{overlay, pop_toward},
+    surface::{nose_room, overlay, pop_toward},
 };
 use crate::tokens;
 
@@ -40,6 +40,18 @@ pub(crate) fn positioner(target: Bounds<Pixels>, side: Side, align: Align, gap: 
 pub(crate) fn pop_beside(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
     let (pop, gap) = pop_toward(target, cx);
     (pop, if tokens(cx).nose { gap + AIR } else { gap })
+}
+
+/// What to place a popup with a nose by, for one aligned to `target`'s start or end: as wide as the nose needs to stand
+/// on the middle of a `target` smaller than a corner and half a nose.
+pub(crate) fn nosed(target: Bounds<Pixels>, side: Side, cx: &App) -> Bounds<Pixels> {
+    let axis = if side.vertical() { Axis::Horizontal } else { Axis::Vertical };
+    let short = nose_room(cx) - target.size.along(axis) / 2.;
+    if !tokens(cx).nose || short <= px(0.) {
+        return target;
+    }
+    let origin = target.origin.apply_along(axis, |at| at - short);
+    Bounds { origin, size: target.size.apply_along(axis, |length| length + short * 2.) }
 }
 
 /// Where a trigger was drawn last: none until it has been.
@@ -238,10 +250,36 @@ impl Element for Content {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AppContext, Context, Render, Styled};
+    use gpui_kit::{AppContext, Context, Corners, Render, Styled, point, size};
+    use tweak_theme::{Knobs, Surface};
 
     use super::*;
-    use crate::testing::{app, draw, window_of};
+    use crate::{
+        Radius,
+        testing::{app, draw, set_knobs, window_of},
+    };
+
+    #[test]
+    fn a_pop_aligned_to_a_small_trigger_reaches_past_it_for_its_nose_to_stand_on_its_middle() {
+        let cx = app();
+        let small = Bounds::new(point(px(400.), px(100.)), size(px(24.), px(24.)));
+        let wide = Bounds::new(small.origin, size(px(200.), px(24.)));
+        for (radius, surface) in [(0., Surface::Flat), (16., Surface::Flat), (16., Surface::Glass)] {
+            cx.update(|cx| {
+                set_knobs(cx, Knobs { radius, surface, ..Knobs::default() });
+                let place = nosed(small, Side::Bottom, cx);
+                assert_eq!((place.top(), place.bottom()), (small.top(), small.bottom()));
+                let corners = Corners::all(tokens(cx).radius(Radius::Lg));
+                let nose = pop_beside(small, cx).0.style().nose.unwrap();
+                for left in [place.left(), place.right() - px(300.)] {
+                    let body = Bounds::new(point(left, px(136.)), size(px(300.), px(80.)));
+                    let at = left + px(nose.shape(body, corners).at);
+                    assert!((at - small.center().x).abs() < px(0.01), "{radius} {surface:?}: {at:?}");
+                }
+                assert_eq!(nosed(wide, Side::Bottom, cx), wide);
+            });
+        }
+    }
 
     /// A trigger `x` px in, its popup open or not.
     struct Trigger {

@@ -28,6 +28,8 @@ pub enum Edge {
 
 const PANEL: Radius = Radius::Xl;
 const POP: Radius = Radius::Lg;
+/// How far a nose stands out, in units.
+const NOSE: f32 = 2.5;
 /// A face's border.
 pub(super) const EDGE: Pixels = px(1.);
 const DIVIDER: Pixels = px(1.);
@@ -194,15 +196,28 @@ pub(crate) fn pop_bare(cx: &App) -> (Div, Pixels) {
 }
 
 /// A `pop` for `target`, and the gap to leave between them. It points at the target with a nose on the side that
-/// faces it, unless the theme has noses off. A theme with no rounding gets a sharp wedge, as square as the rest.
+/// faces it, unless the theme has noses off: a sharp wedge, a soft one on rounded glass, whose bevel would fold at a tip.
 pub fn pop_toward(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
     let t = tokens(cx);
     if !t.nose {
         return pop_bare(cx);
     }
-    let height = t.u(2.5);
-    let (tip, blend) = if t.radius(POP) > px(0.) { (t.u(1.5), t.u(1.25)) } else { (px(0.), px(0.)) };
-    (pop(cx).nose(Nose::toward(target, t.u(7.), height, tip, blend)), height)
+    let height = t.u(NOSE);
+    let (width, tip, blend) = nose(cx);
+    (pop(cx).nose(Nose::toward(target, width, height, tip, blend)), height)
+}
+
+/// Its width, and the radius of its tip and of the bend to the box.
+fn nose(cx: &App) -> (Pixels, Pixels, Pixels) {
+    let t = tokens(cx);
+    let bends = t.material.pop.backdrop.is_some_and(|filter| filter.refraction > px(0.));
+    if bends && t.radius(POP) > px(0.) { (t.u(7.), t.u(1.5), t.u(1.25)) } else { (t.u(5.), px(0.), px(0.)) }
+}
+
+/// How far from a pop's corner its nose's axis can stand.
+pub(crate) fn nose_room(cx: &App) -> Pixels {
+    let (width, _, blend) = nose(cx);
+    tokens(cx).radius(POP) + (width + blend) / 2.
 }
 
 /// What opens over the page: drawn after it, its focus rings included, with its own rings over it.
@@ -366,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nose_is_sharp_where_the_theme_has_no_rounding_glass_included_and_soft_otherwise() {
+    fn a_nose_is_sharp_and_soft_only_on_rounded_glass() {
         let cx = app();
         let above = target(130., 40., 40., 30.);
         let nose = |knobs: Knobs| {
@@ -375,11 +390,11 @@ mod tests {
                 pop_toward(above, cx).0.style().nose.unwrap()
             })
         };
-        let soft = nose(Knobs { radius: 8., ..Knobs::default() });
+        let soft = nose(Knobs { radius: 8., surface: Surface::Glass, ..Knobs::default() });
         assert!(soft.tip > px(0.) && soft.blend > px(0.));
-        for surface in [Surface::Flat, Surface::Glass] {
-            let sharp = nose(Knobs { radius: 0., surface, ..Knobs::default() });
-            assert_eq!((sharp.tip, sharp.blend), (px(0.), px(0.)), "{surface:?}");
+        for (radius, surface) in [(8., Surface::Flat), (8., Surface::Subtle), (0., Surface::Flat), (0., Surface::Glass)] {
+            let sharp = nose(Knobs { radius, surface, ..Knobs::default() });
+            assert_eq!((sharp.tip, sharp.blend), (px(0.), px(0.)), "{radius} {surface:?}");
         }
     }
 }

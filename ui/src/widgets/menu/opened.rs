@@ -62,7 +62,7 @@ impl Opened {
         let role = if on.is_some() { Aria::MenuItemCheckBox } else { Aria::ListBoxOption };
         let row = control(menu_item(("option", at), here, cx), role, option, cx)
             .when_some(on, |row, on| row.aria_toggled(on.into()))
-            .when_some(glyph, |row, path| row.child(menu_icon(path, false, cx)))
+            .when_some(glyph, |row, path| row.child(menu_icon(path, None, cx)))
             .child(label.min_w_0().flex_1())
             .when_some(meta, |row, meta| row.child(under(menu_meta(meta, cx), acts)))
             .when(here, |row| row.child(under(div().flex_none().child(check(cx)), acts)))

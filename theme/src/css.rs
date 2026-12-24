@@ -49,6 +49,9 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
     for (i, color) in p.series.into_iter().enumerate() {
         put(&format!("--series-{}", i + 1), hex(color));
     }
+    for (i, color) in p.hues.into_iter().enumerate() {
+        put(&format!("--hue-{}", i + 1), hex(color));
+    }
 
     let faces = [("panel", &theme.material.panel), ("pop", &theme.material.pop), ("bar", &theme.material.bar)];
     for (name, face) in faces {

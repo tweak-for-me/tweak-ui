@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, IntoElement, Pixels, Render, ScrollHandle, SharedString,
-    TestAppContext, Window, base::ElementExt as _, div, prelude::*, px,
+    TestAppContext, Window, base::ElementExt as _, canvas, div, prelude::*, px,
 };
 use tweak_theme::{Choices, Knobs, Motion, Popup};
 
@@ -145,6 +145,46 @@ fn a_list_goes_back_as_it_was_and_leaves_the_page_to_the_pointer_and_to_tab() {
     assert!(run.seen.list.get().is_some(), "still on its way");
     let page = run.page.clone();
     assert!(run.cx.update_window(run.window, |_, window, _| page.is_focused(window)).unwrap());
+}
+
+#[test]
+fn a_popup_whose_owner_drops_its_content_goes_back_with_it() {
+    /// Whether it is open; its way, and how often its content was painted.
+    struct Dropped(bool, Option<Entrance>, Rc<Cell<usize>>);
+    impl Render for Dropped {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entrance = Entrance::of("way", self.0, window, cx);
+            self.1 = Some(entrance);
+            let painted = self.2.clone();
+            let content = canvas(|_, _, _| (), move |_, _, _, _| painted.set(painted.get() + 1)).size(px(80.));
+            let popup = div().children(self.0.then_some(content));
+            div().children(entrance.shows().then(|| entrance.beside(Bounds::default(), Side::Bottom, Align::Start, px(4.), popup)))
+        }
+    }
+    for &popup in Popup::ALL {
+        let mut cx = app();
+        cx.update(|cx| set_knobs(cx, Knobs { popup, ..Knobs::default() }));
+        let painted = Rc::new(Cell::new(0));
+        let count = painted.clone();
+        let window = window_of(&mut cx, |_| Dropped(true, None, count));
+        let view = window.downcast::<Dropped>().unwrap();
+        let mut at = |on, millis| {
+            cx.executor().advance_clock(Duration::from_millis(millis));
+            view.update(&mut cx, |view, _, cx| (view.0 = on, cx.notify())).unwrap();
+            draw(&mut cx, window);
+            let id = view.read_with(&cx, |view, _| view.1.unwrap().id).unwrap();
+            cx.update_window(window, |_, window, _| window.picture(id).map(|picture| picture.bounds().size)).unwrap()
+        };
+        at(true, 0);
+        let whole = Some(gpui_kit::size(px(80.), px(80.)));
+        assert_eq!(at(true, 1000), whole);
+        let before = painted.get();
+        assert!([0, 30, 30].into_iter().all(|millis| at(false, millis) == whole), "{popup:?}: as large as it was");
+        assert_eq!(painted.get(), before, "and only its picture");
+        assert!(at(true, 0) == whole && painted.get() > before, "open again, it is itself");
+        at(false, 0);
+        assert_eq!(at(false, 1000), None);
+    }
 }
 
 #[test]

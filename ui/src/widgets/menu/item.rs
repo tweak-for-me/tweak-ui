@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, Context, Div, ElementId, Role as Aria, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px};
+use gpui_kit::{App, Context, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px};
 
 use super::list::{CHECK, check, menu_head, menu_icon, menu_item, menu_meta};
 use crate::{
@@ -14,9 +14,11 @@ use crate::{
 pub struct Item {
     pub(super) label: SharedString,
     icon: Option<&'static str>,
+    tint: Option<Hsla>,
     meta: Option<SharedString>,
     mark: Option<Mark>,
     danger: bool,
+    pub(super) stays: bool,
     pub(super) disabled: bool,
     group: Option<Group>,
     pub(super) branch: Vec<Item>,
@@ -44,9 +46,11 @@ impl Item {
         Self {
             label: label.into(),
             icon: None,
+            tint: None,
             meta: None,
             mark: None,
             danger: false,
+            stays: false,
             disabled: false,
             group: None,
             branch: Vec::new(),
@@ -54,8 +58,8 @@ impl Item {
         }
     }
 
-    /// What it does. The menu closes first, the focus back where it was; a `checked` item of a branch leaves both, for the
-    /// next pick.
+    /// What it does. The menu closes first, the focus back where it was; a `checked` item of a branch, and one that `stays`,
+    /// leaves both for the next pick.
     pub fn on_pick(mut self, pick: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.pick = Some(Rc::new(pick));
         self
@@ -83,6 +87,18 @@ impl Item {
 
     pub fn icon(mut self, path: &'static str) -> Self {
         self.icon = Some(path);
+        self
+    }
+
+    /// Its icon in `color`: what it stands for is told by its color elsewhere too.
+    pub fn tint(mut self, color: impl Into<Hsla>) -> Self {
+        self.tint = Some(color.into());
+        self
+    }
+
+    /// The menu stays open after its pick, for the next one: a list of checks that is a menu of its own.
+    pub fn stays(mut self) -> Self {
+        self.stays = true;
         self
     }
 
@@ -157,7 +173,7 @@ impl Item {
         control(menu_item(id, on == Some(true), cx), role, self.label.clone(), cx)
             .when_some(on, |row, on| row.aria_toggled(on.into()))
             .when(self.danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
-            .when_some(self.icon, |row, path| row.child(menu_icon(path, self.danger, cx)))
+            .when_some(self.icon, |row, path| row.child(menu_icon(path, self.tint.or(self.danger.then_some(tone.ink)), cx)))
             .child(caption("label", self.label.clone(), Size::Md, cx).min_w_0().flex_1())
             .when_some(self.meta.clone(), |row, meta| row.child(menu_meta(meta, cx)))
             // Off, the check's place is kept: the metas of a list of marks line up.

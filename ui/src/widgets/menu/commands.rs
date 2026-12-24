@@ -156,7 +156,7 @@ impl Commands {
             rows.push(if !item.opens() {
                 let held = self.held.clone();
                 // Another row under the pointer takes the open branch away.
-                self.answers(row, item, false).when(branch.is_some(), |row| {
+                self.answers(row, item, item.stays).when(branch.is_some(), |row| {
                     row.on_hover(move |hovered, window, cx| {
                         if *hovered {
                             close_branch(&held, window, cx);
@@ -244,8 +244,12 @@ impl Commands {
                 "right" => cx.stop_propagation(),
                 _ => {}
             });
-        let rows =
-            item.branch.iter().enumerate().map(|(n, item)| self.answers(item.row(("item", n), cx), item, item.is_checkbox())).collect();
+        let rows = item
+            .branch
+            .iter()
+            .enumerate()
+            .map(|(n, item)| self.answers(item.row(("item", n), cx), item, item.stays || item.is_checkbox()))
+            .collect();
         let list = ListBox::new(list, item.label.clone(), item.branch.iter().position(Item::is_current));
         // Under an id of its own: two scrollbars are drawn while one list takes over from another.
         let list = scrolled(with_heads(list, &item.branch, rows, cx).in_pop(enter), &scroll);

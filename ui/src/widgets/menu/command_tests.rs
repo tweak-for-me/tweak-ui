@@ -28,6 +28,8 @@ enum Kind {
     Long,
     /// C has a branch too, of one.
     Two,
+    /// C stays.
+    Stays,
 }
 
 /// A button with a menu of A, B with x, y and z beside it, and C, and an area under it with the same menu; what was
@@ -56,11 +58,15 @@ fn items(kind: Kind, log: Log) -> impl FnOnce(&App) -> [Item; 3] {
         };
         let names = if kind == Kind::Long { [["x"; 11].as_slice(), &["z"]].concat() } else { vec!["x", "y", "z"] };
         let branch = names.into_iter().map(|name| match kind {
-            Kind::Plain | Kind::Long | Kind::Two => item(name),
+            Kind::Plain | Kind::Long | Kind::Two | Kind::Stays => item(name),
             Kind::Checked => item(name).checked(name != "y").meta("3"),
             Kind::Current => item(name).current(name == "y"),
         });
-        let last = if kind == Kind::Two { Item::new("C").branch([item("c")]) } else { item("C").group("Group") };
+        let last = match kind {
+            Kind::Two => Item::new("C").branch([item("c")]),
+            Kind::Stays => item("C").checked(true).stays(),
+            _ => item("C").group("Group"),
+        };
         [item("A"), Item::new("B").branch(branch), last]
     }
 }
@@ -378,6 +384,14 @@ fn a_branchs_checkboxes_keep_the_menu_and_the_focus_for_the_next_pick() {
     assert_eq!(run.picked(), ["x", "y", "z"]);
     run.press("escape escape");
     assert!(!run.is_open());
+}
+
+#[test]
+fn a_command_that_stays_keeps_the_menu_for_the_next_pick() {
+    let mut run = Run::opened(Kind::Stays);
+    run.press("end enter enter");
+    assert_eq!(run.picked(), ["C", "C"]);
+    assert!(run.is_open());
 }
 
 #[test]

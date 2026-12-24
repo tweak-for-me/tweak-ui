@@ -6,8 +6,11 @@ use crate::{
     color::{BLACK, Oklch, Rgba, WHITE},
     knobs::{BLUR, CONTRAST, FPS, FROST, GROUND, Knobs, LENS, LIFT, Mode, Overrides, Stage, Surface, VEIL},
     style::Character,
-    theme::{Backdrop, Blob, Face, Material, Media, Metrics, Palette, Pattern, SERIES, Shadow, StageLook, Theme, Tone},
+    theme::{Backdrop, Blob, Face, HUES, Material, Media, Metrics, Palette, Pattern, SERIES, Shadow, StageLook, Theme, Tone},
 };
+
+/// `Palette::hues`, around the wheel from red.
+const HUE: [f32; HUES] = [22., 52., 85., 130., 160., 195., 235., 268., 305., 345.];
 
 /// `picked`: what the stage's media suggested for `accent: auto`.
 pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) -> Theme {
@@ -85,6 +88,7 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         series: std::array::from_fn(|at| {
             Oklch::new(if dark { 0.72 } else { 0.6 }, 0.13, (accent.h + 360. / SERIES as f32 * at as f32 + 40.) % 360.).into()
         }),
+        hues: HUE.map(|hue| Oklch::new(if dark { 0.74 } else { 0.6 }, 0.15, hue).into()),
         thumb: WHITE.into(),
     };
     // Depth: light panels lift off the page instead of resting on a hairline; glass floats.
@@ -260,6 +264,18 @@ mod tests {
             for (at, color) in c.series.iter().enumerate() {
                 assert!(c.series[at + 1..].iter().all(|other| other != color), "{mode:?}: {at} repeats");
             }
+        }
+    }
+
+    #[test]
+    fn the_hues_are_told_apart_and_stay_with_another_accent() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let of = |accent| resolve(&Knobs { mode, accent, ..Knobs::default() }, &Overrides::default(), None).palette.hues;
+            let hues = of(Knobs::default().accent);
+            for (at, color) in hues.iter().enumerate() {
+                assert!(hues[at + 1..].iter().all(|other| other != color), "{mode:?}: {at} repeats");
+            }
+            assert_eq!(hues, of(Accent::Set(Oklch::new(0.7, 0.2, 300.))));
         }
     }
 

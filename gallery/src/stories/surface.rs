@@ -1,4 +1,4 @@
-use gpui_kit::{AnyView, App, Context, Div, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
+use gpui_kit::{AnyView, App, Context, Div, Hsla, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
 use tweak_ui::{
     Text,
     effects::{garland, snowfall},
@@ -25,6 +25,9 @@ fn sample(face: Div, caption: &'static str, width: f32, height: f32, cx: &App) -
 impl Render for Surfaces {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
+        let swatches = |colors: &[Hsla]| {
+            row(cx).children(colors.iter().map(|&color| div().size(px(36.)).rounded(t.radius(tweak_ui::Radius::Base)).bg(color)))
+        };
         let line = |label: &'static str| div().h(px(40.)).px(t.u(3.)).flex().items_center().child(text(Text::Body, label, cx));
         page(cx)
             .child(
@@ -48,10 +51,13 @@ impl Render for Surfaces {
             )
             .child(
                 section("SERIES", cx)
-                    .child(row(cx).children(
-                        t.color.series.iter().map(|&color| div().size(px(36.)).rounded(t.radius(tweak_ui::Radius::Base)).bg(color)),
-                    ))
+                    .child(swatches(&t.color.series))
                     .child(hint("Eight colors told apart, none standing for anything; as light as each other.", cx)),
+            )
+            .child(
+                section("HUES", cx)
+                    .child(swatches(&t.color.hues))
+                    .child(hint("Ten colors a user marks things with; another accent leaves them as they are.", cx)),
             )
             .child(
                 section("ROWS", cx).child(

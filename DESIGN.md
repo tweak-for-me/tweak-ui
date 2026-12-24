@@ -24,7 +24,7 @@ Done:
 - Per-frame costs: the fork's and the kit's hot paths, cached parts of a view (see Measured).
 - Stage `image` and `video`, `accent: auto` (see Stage).
 - Tours: the kit's runner, anchors and data; the gallery's Tour story (see Tours).
-- Noses: a pop points at its target with a soft nose (`pop_toward`), drawn as part of the pop's outline, so a flat,
+- Noses: a pop points at its target with a sharp nose (`pop_toward`), drawn as part of the pop's outline, so a flat,
   subtle or glass face has its fill, border, blur, edge and shadow clip follow it (see Noses).
 
 ## Theme file
@@ -180,12 +180,13 @@ sends commands back, nothing else.
    `Menu::new(name, |open, cx| trigger, |cx| items)` is a button's menu, under it and lined up with its start or end
    (`.align`, `.width`, `.disabled`, `.tip`, `.tipped`); its trigger is made by the caller, who styles it there and may light it
    while `open`; the menu makes it a button of its own name. `ContextMenu::new(name, area, |cx| items)` opens at a right press on `area`, with a backdrop over it: a
-   press beside the menu closes it and goes no further. Both keep whether they are open themselves (gpui-base's
+   press beside the menu closes it and goes no further. Of areas one in another the innermost opens. Both keep whether they are open themselves (gpui-base's
    `PopoverState`) and make the items only then; `.open(open, on_open)` hands that to the caller, who closes it or draws
    by it. A menu's list shows whole where the window has the room, a branch's scrolls past 300 px. The first item takes the focus; Escape, Tab,
    a press outside and a pick close the menu and give the focus back before the pick runs, and a closed menu takes no
    second one. An item is `.checked(on)` (a checkbox), `.current(..)`
-   (one of a few), `.danger()`, `.disabled(..)`, has an `.icon`, words at its end (`.meta`), and starts a group with a
+   (one of a few), `.danger()`, `.disabled(..)`, `.stays()` (the menu is left open by its pick), has an `.icon`, in a
+   color of its own with `.tint`, words at its end (`.meta`), and starts a group with a
    `.rule()` or under a head (`.group(head)`), neither ruled when first. `.branch(items)` opens a list beside the row (the
    pointer over it, Right or a press; Left and Escape go back to the row, another row takes it away) on its current item;
    a checkbox in it leaves the menu open and the focus on it, for the next pick. The keys pressed in a menu stay in it.
@@ -500,9 +501,11 @@ A popover's connector to its target. On the web a flat face can have one (a rota
 face cannot: the border, the blur's edge and the shadow keep the old outline, and the seam shows. Here the fill, the
 border, the backdrop (blur, bend, rim) and the shadow's clip take one outline from one SDF, so the nose goes in it.
 
-- Shape: a wedge with a rounded tip melted into the box by a smooth minimum, soft as Apple's, not a triangle. Sizes are
-  density units (the height 2.5, the width 7, the tip 1.5, the bend 1.25). A theme with no rounding (radius 0, as `hud`)
-  gets a sharp wedge (tip and bend 0), as square as the rest; glass too: its bevel runs into the wedge with no seam.
+- Shape: a sharp wedge, 5 units wide and 2.5 high. Rounded glass alone has a soft one, whose bevel would fold at a sharp
+  tip: 7 wide, a tip of 1.5 melted into the box by a smooth minimum (a bend of 1.25).
+- A pop aligned to the start or end of a trigger smaller than a corner and half a nose reaches past it (`place::nosed`),
+  so that the nose stands on the trigger's middle, not beside it.
+- `popover(..).bare()` has none: for one that comes out of what is gone by then, as a menu's item.
 - `pop_toward(target, cx)` is a `pop` with the nose and the gap to leave: the side that faces the target, its axis on the middle of what the
   target shares with that edge, clamped inside the corners; none where the target is beside no side, such as a lost
   tour tip. The nose lies outside the layout box: a consumer leaves that gap between the pop and its target.
@@ -571,8 +574,8 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   and the new ones in. Below full motion it is just there.
 - A popup on its way back is only a picture: no hitbox, no tab stop, no listener, and the page under it has the pointer
   at once. It goes back by the effect it came by, whatever the theme says by then. One
-  made in a popover goes back with it. A dropdown keeps what it showed last for that, as an owner may give its options
-  only while it is open.
+  made in a popover goes back with it. What is drawn is the popup's last picture (`Window::picture`), so an owner may drop
+  its content as it closes.
 - A dialog takes `pour` alone, out of the control clicked, by a press or a key on it (`Window::clicked_on`): too far off for a neck,
   the drop breaks off, flies and spreads out. Opened by a shortcut, by code or after a wait, the drop wells up in the middle of
   the card and spreads there, 300 ms, 220 ms back.
@@ -757,7 +760,7 @@ components only). Components follow the GPUI kit's look and behavior as web apps
   own.
 - **Names**, `<role>` is accent, neutral, success, warning, danger, info; `<face>` is panel, pop, bar:
   `--<role>-{base,hover,fg,ink,soft,soft-hover,edge}`; `--text-{1..4}`, `--stroke-{1..3}`, `--hover`, `--selected`,
-  `--sunken`, `--thumb`, `--scrim`, `--series-{1..8}`; `--<face>-{fill,stroke,shadow,backdrop}` (a shadow list or
+  `--sunken`, `--thumb`, `--scrim`, `--series-{1..8}`, `--hue-{1..10}`; `--<face>-{fill,stroke,shadow,backdrop}` (a shadow list or
   `none`; `blur(Npx) saturate(S)` or `none`), `--thumb-shadow`; `--stage-base`; `--unit`, `--body-size`,
   `--radius-{sm,md,lg,xl,full}`, `--control-h-{sm,md,lg,compact}`, `--control-text-{sm,md,lg}`;
   `--type-<role>-{size,weight,family,transform,tracking,leading}` for each text role; `--font-ui`, `--font-mono` (the

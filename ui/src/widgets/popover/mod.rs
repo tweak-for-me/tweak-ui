@@ -23,7 +23,8 @@ use crate::{
         control::{Focus, id_of},
         entrance::Entrance,
         forward::element,
-        place::{Over, pop_beside, seen, watch},
+        place::{Over, nosed, pop_beside, seen, watch},
+        surface::pop_bare,
     },
 };
 
@@ -57,6 +58,7 @@ pub struct Popover {
     align: Align,
     width: Pixels,
     tight: bool,
+    bare: bool,
     open: Option<bool>,
     on_open_change: Option<OnOpenChange>,
     /// Where it is for, when it has no trigger.
@@ -102,6 +104,7 @@ impl Popover {
             align: Align::Center,
             width: WIDTH,
             tight: false,
+            bare: false,
             open: None,
             on_open_change: None,
             at,
@@ -132,6 +135,12 @@ impl Popover {
         self
     }
 
+    /// No nose, whatever the theme: for one that comes out of what is gone by then, as a menu's item.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
     /// Whether it is open, said by its owner, who may open it from anywhere: its trigger's press, Escape, a press outside
     /// and `handle.close` only ask, through `on_open_change`. An owner that does not follow what is asked keeps it as it
     /// was. The focus goes into it as it opens.
@@ -151,7 +160,7 @@ element!(Popover, root, stateful);
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { name, root: mut trigger, content, side, align, width, tight, open: owned, on_open_change, at, within } = self;
+        let Self { name, root: mut trigger, content, side, align, width, tight, bare, open: owned, on_open_change, at, within } = self;
         let id = id_of(&mut trigger);
         let state = window.use_keyed_state((id.clone(), "state"), cx, |_, cx| PopoverState::new(false, cx));
         if let Some(open) = owned.filter(|_| !Over::goes_back()) {
@@ -202,7 +211,10 @@ impl RenderOnce for Popover {
         over.opened_from(within, entrance.leaving());
         let content = over.content(|| content(&handle, window, cx));
         let t = tokens(cx);
-        let (pop, gap) = pop_beside(target, cx);
+        let ((pop, gap), place) = match bare {
+            true => (pop_bare(cx), target),
+            false => (pop_beside(target, cx), if align == Align::Center { target } else { nosed(target, side, cx) }),
+        };
         let focus = state.read(cx).focus_handle(cx);
         let body = pop
             .id((id, "content"))
@@ -214,7 +226,7 @@ impl RenderOnce for Popover {
             .w(width)
             .p(t.u(if tight { 1. } else { 3. }))
             .child(content);
-        let popup = entrance.beside(target, side, align, gap, over.mark(body));
+        let popup = entrance.out_of(target).beside(place, side, align, gap, over.mark(body));
         let dismiss = close.clone();
         let trigger =
             trigger.when(open, |trigger| over.outside(trigger, close).on_action(move |_: &Dismiss, window, cx| dismiss(window, cx)));

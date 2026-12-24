@@ -12,7 +12,8 @@ use crate::widgets::{Side, control::id_of, forward::element, place::Over, surfac
 /// A menu of the commands `items` makes, at the point of a right press on `area`. The first command has the focus; the
 /// arrows, Home and End move it, Enter and Space pick, and so does a press. Escape, Tab, a press anywhere else and a pick
 /// close it, and give the focus back to where it was. The menu goes to the other side of the point, and is shifted, where
-/// the window has no room. `area` is its element: the caller's style, handlers and key context go to it.
+/// the window has no room. Of areas one in another the innermost opens its menu. `area` is its element: the caller's
+/// style, handlers and key context go to it.
 #[derive(IntoElement)]
 pub struct ContextMenu {
     name: SharedString,
@@ -58,6 +59,8 @@ impl RenderOnce for ContextMenu {
                 cx.notify();
             });
             opens(window, cx);
+            // Of an area in another's, the inner menu alone.
+            cx.stop_propagation();
         });
         let Some((over, list)) = menu.list(name, items, px(180.), window, cx) else { return area };
         over.opened_from(within, menu.entrance.leaving());
