@@ -87,18 +87,9 @@ float2 mo_dress(float2 at, float d) {
     return lerp(mo_popup.xy + own, mo_popup.xy + mo_popup.zw - own, along) + way * reach;
 }
 
-float4 morph_fragment(float4 position: SV_Position): SV_Target {
-    float2 at = position.xy;
+// Outside: the page, drawn in toward the edge as by surface tension, under the drop's shadow.
+float4 mo_outside(float2 at, float d, float2 normal) {
     float px = mo_scale;
-    float4 done = mo_tap(t_over, at);
-    if (mo_settle >= 1.) return done;
-
-    float d = mo_shape(at);
-    float2 normal = float2(mo_shape(at + float2(1., 0.)) - mo_shape(at - float2(1., 0.)),
-                           mo_shape(at + float2(0., 1.)) - mo_shape(at - float2(0., 1.)));
-    normal /= max(length(normal), 1e-4);
-
-    // Outside: the page, drawn in toward the edge as by surface tension, under the drop's shadow.
     float near = exp(-max(d, 0.) / (9. * px));
     float4 page = mo_tap(t_under, at - normal * near * 7. * px * mo_heat);
     float below = mo_shape(at - float2(0., 10. * px));
@@ -114,8 +105,12 @@ float4 morph_fragment(float4 position: SV_Position): SV_Target {
     page = page * lerp(1., min((with + 0.002) / (without + 0.002), 1.), kept) + max(with - without, 0.) * kept;
     // Premultiplied, as the glass below: snow over a clear part of the window covers it.
     page.a = max(page.a, max(page.r, max(page.g, page.b)));
+    return page;
+}
 
-    // Inside, as glass: a bevel bends the page, red least and blue most.
+float4 mo_inside(float2 at, float d, float2 normal) {
+    float px = mo_scale;
+    // As glass: a bevel bends the page, red least and blue most.
     float bevel = saturate(1. + d / (20. * px));
     float2 bend = normal * bevel * bevel * 16. * px * mo_heat;
     float4 glass = mo_tap(t_under, at - bend);
@@ -125,7 +120,7 @@ float4 morph_fragment(float4 position: SV_Position): SV_Target {
     glass = float4(red.r, glass.g, blue.b, max(glass.a, max(red.a, blue.a)));
     glass.rgb = glass.rgb * (1. - 0.1 * mo_heat) + mo_glow.rgb * 0.08 * mo_heat * glass.a;
 
-    // Inside, as the popup's face: its content stretched over the drop, coming into focus row by row.
+    // As the popup's face: its content stretched over the drop, coming into focus row by row.
     float2 u = (at - mo_drop.xy) / max(mo_drop.zw, 1.);
     float2 inset = min(MO_EDGE * px, mo_popup.zw * 0.25);
     float2 low = mo_popup.xy + inset;
@@ -135,14 +130,34 @@ float4 morph_fragment(float4 position: SV_Position): SV_Target {
     float row = saturate(abs(u.y - nearest) / max(nearest, 1. - nearest));
     float focus = smoothstep(0., 1., saturate(mo_reveal * 1.7 - row * 0.7));
     float4 plain = mo_tap(t_over, clamp(float2(low.x, from.y), low, high));
-    float4 face = lerp(plain, mo_focus(from, (1. - focus) * 13. * px, low, high), smoothstep(0., 0.6, focus));
+    // A row still out of focus is only plain.
+    float blur = focus > 0. ? (1. - focus) * 13. * px : 0.;
+    float4 face = lerp(plain, mo_focus(from, blur, low, high), smoothstep(0., 0.6, focus));
     float4 edge = mo_tap(t_over, mo_dress(at, min(d, -0.5)));
     face = lerp(edge, face, smoothstep(MO_EDGE * px - 1., MO_EDGE * px, -d));
 
     // What still sits on the root stays glass, for what is under it to show.
     float apart = mo_blend < 0.5 ? 1. : smoothstep(-5. * px, 7. * px, mo_box(at, mo_root, mo_root_radius));
-    float4 body = lerp(glass, face, mo_fill * apart);
+    return lerp(glass, face, mo_fill * apart);
+}
 
+float4 morph_fragment(float4 position: SV_Position): SV_Target {
+    float2 at = position.xy;
+    float4 done = mo_tap(t_over, at);
+    if (mo_settle >= 1.) return done;
+
+    float d = mo_shape(at);
+    float2 normal = float2(mo_shape(at + float2(1., 0.)) - mo_shape(at - float2(1., 0.)),
+                           mo_shape(at + float2(0., 1.)) - mo_shape(at - float2(0., 1.)));
+    normal /= max(length(normal), 1e-4);
+
+    // A pixel pays for the side it is on; the edge, a pixel wide, is of both.
+    float4 page = 0.;
+    [branch]
+    if (d > -0.5) page = mo_outside(at, d, normal);
+    float4 body = 0.;
+    [branch]
+    if (d < 0.5) body = mo_inside(at, d, normal);
     float4 drawn = lerp(page, body, saturate(0.5 - d));
     return lerp(saturate(drawn), done, mo_settle);
 }
