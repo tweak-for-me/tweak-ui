@@ -22,7 +22,7 @@ use crate::{
         button::{glyph, icon},
         control::{Dismiss, KEY_CONTEXT, Press},
         entrance::{Entrance, Stand},
-        place::{MARGIN, Over, Seen, seen, watch},
+        place::{Over, Seen, room, seen, watch},
         surface::{EDGE, pop},
     },
 };
@@ -314,11 +314,6 @@ fn close_branch(held: &Entity<Held>, window: &mut Window, cx: &mut App) {
     if closed {
         window.refresh();
     }
-}
-
-/// The most a list shows before it scrolls: all of it where the window has the room.
-fn room(window: &Window) -> Pixels {
-    window.viewport_size().height - MARGIN * 2.
 }
 
 /// `rows`, drawn from `items`, with the groups' heads and rules among them, as a menu.

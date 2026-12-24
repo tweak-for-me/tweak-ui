@@ -2,7 +2,7 @@ use std::{cell::Cell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
     AnyWindowHandle, App, Context, IntoElement, ListAlignment, ListState, PlatformInput, Render, ScrollDelta, ScrollEvent, ScrollHandle,
-    SharedString, TestAppContext, UniformListScrollHandle, Window, div, list, point, prelude::*, px,
+    SharedString, TestAppContext, UniformListScrollHandle, Window, base::ElementExt, div, list, point, prelude::*, px,
 };
 
 use tweak_theme::{Knobs, Motion};
@@ -10,7 +10,7 @@ use tweak_theme::{Knobs, Motion};
 use crate::{
     motion,
     testing::{app, click, draw, hover, set_knobs, window_of},
-    widgets::{Dropdown, MenuEvent, list_option, long_list, navigable},
+    widgets::{Dropdown, MenuEvent, list_option, long_list, navigable, scroll_area},
 };
 
 #[derive(Clone)]
@@ -399,5 +399,42 @@ fn a_notch_glides_in_a_popups_list_and_in_a_long_one() {
         let (soft, hard) = (scrolled(dropdown, Duration::from_millis(100)), scrolled(dropdown, Duration::ZERO));
         assert!(hard[0] == hard[2] && soft[2] == hard[2], "both get there: {soft:?} {hard:?}");
         assert!(soft[0] <= soft[1] && soft[1] < soft[2], "one in time: {soft:?} {hard:?}");
+    }
+}
+
+/// A box a hundred high, or at most that, over five hundred of content.
+struct Area {
+    most: bool,
+    top: Rc<Cell<f32>>,
+}
+
+impl Render for Area {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let top = self.top.clone();
+        let content = div().h(px(500.)).flex_none().on_prepaint(move |bounds, _, _| top.set(bounds.top().into()));
+        let area = scroll_area("area").w(px(100.)).child(content);
+        let area = if self.most { area.max_h(px(100.)) } else { area.flex_1() };
+        div().h(px(if self.most { 400. } else { 100. })).flex().flex_col().child(area)
+    }
+}
+
+#[test]
+fn a_notch_glides_in_a_scroll_area_to_its_end() {
+    for most in [true, false] {
+        let mut cx = app();
+        cx.update(|cx| motion::set_glide(Duration::from_millis(100), cx));
+        let top = Rc::new(Cell::new(0.));
+        let seen = top.clone();
+        let window = window_of(&mut cx, move |_| Area { most, top: seen });
+        draw(&mut cx, window);
+        hover(&mut cx, window, 50., 50.);
+        let event = ScrollEvent { position: point(px(50.), px(50.)), delta: ScrollDelta::Lines(point(0., -100.)), ..Default::default() };
+        cx.update_window(window, |_, w, cx| w.dispatch_event(PlatformInput::Scroll(event), cx)).unwrap();
+        let [now, soon, end] = [0, 16, 1000].map(|millis| {
+            cx.executor().advance_clock(Duration::from_millis(millis));
+            draw(&mut cx, window);
+            top.get()
+        });
+        assert!(now > soon && soon > -400. && end == -400., "{now} {soon} {end}");
     }
 }

@@ -23,7 +23,8 @@ use crate::{
         control::{Focus, id_of},
         entrance::Entrance,
         forward::element,
-        place::{Over, nosed, pop_beside, seen, watch},
+        place::{Over, nosed, pop_beside, room, seen, watch},
+        scroll::scroll_area,
         surface::pop_bare,
     },
 };
@@ -224,8 +225,11 @@ impl RenderOnce for Popover {
             .aria_label(name)
             .track_focus(&focus)
             .w(width)
-            .p(t.u(if tight { 1. } else { 3. }))
-            .child(content);
+            .max_h(room(window))
+            .flex()
+            .flex_col()
+            // The pad scrolls with the content: a focus ring at its edge is not cut.
+            .child(scroll_area("scroll").child(div().p(t.u(if tight { 1. } else { 3. })).child(content)));
         let popup = entrance.out_of(target).beside(place, side, align, gap, over.mark(body));
         let dismiss = close.clone();
         let trigger =

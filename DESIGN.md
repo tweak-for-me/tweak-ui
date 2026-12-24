@@ -489,6 +489,7 @@ frame it is shown. The focus goes into the content on open and back to where it 
   trigger nor the content closes it, and so does the trigger scrolled out of sight. Tab goes on through the page: it is
   no trap.
 - Motion: the theme's `popup` (see Popups in Motion).
+- One taller than the window scrolls, its pad with it.
 - The dropdown's list is placed by the same function: below its trigger, above it where it does not fit below.
 - `.open(bool)` and `.on_open_change(..)`: its owner may say whether it is open, from anywhere; a press on the trigger,
   Escape, a press outside and `handle.close` only ask, and an owner that does not follow what is asked keeps it as it was.
@@ -542,8 +543,9 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
 - `motion` knob: `none` snaps everything, `reduced` keeps fades and snaps what travels (as the system's reduce-motion
   does), `full` moves all. The system's setting is gpui-base's, read into `App::reduce_motion`; the stricter wins.
 - The wheel glides in every scroll area of the window at full motion: the theme puts it in force as it is set, an app
-  gives only the user's strength (`motion::set_glide`, zero for none). A multi-line field scrolls by gpui-base's own
-  handler and does not glide.
+  gives only the user's strength (`motion::set_glide`, zero for none). A column with a bar is `scroll_area`:
+  gpui-component's `overflow_*_scrollbar` takes the wheel itself, so clippy refuses it. A multi-line field scrolls by
+  gpui-base's own handler and does not glide.
 - `fade` / `slide` (toward a state, keyed under the element), `fade_in` / `slide_in` (from the first frame): the one way
   a control animates. A fade is 120 ms ease-out, a move 180 ms ease-in-out. `mix` blends two colors through RGB.
 - The mark on the one picked of a row is one primitive, `widgets/mark`: a segment's fill, a tab's line (a boxed one's

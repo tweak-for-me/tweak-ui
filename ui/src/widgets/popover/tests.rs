@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, Context, FocusHandle, IntoElement, KeyBinding, Pixels, Render, TestAppContext, Window, actions,
-    base::ElementExt, div, prelude::*, px,
+    AnyWindowHandle, App, Bounds, Context, FocusHandle, IntoElement, KeyBinding, Pixels, PlatformInput, Render, ScrollDelta, ScrollEvent,
+    TestAppContext, Window, actions, base::ElementExt, div, prelude::*, px,
 };
 use tweak_theme::{Knobs, Motion};
 
@@ -280,6 +280,7 @@ struct Item {
     open: Rc<Cell<bool>>,
     asked: Rc<RefCell<Vec<bool>>>,
     content: Rc<Cell<Option<Bounds<Pixels>>>>,
+    tall: f32,
 }
 
 impl Render for Item {
@@ -288,10 +289,12 @@ impl Render for Item {
         let (open, asked, this, content) = (self.open.clone(), self.asked.clone(), cx.weak_entity(), self.content.clone());
         content.set(None);
         let target = Bounds::new(gpui_kit::point(px(x), px(y)), gpui_kit::size(px(40.), px(20.)));
+        let tall = self.tall;
         let pin = popover_at("Pin", "pin", target, move |_, _, cx| {
             let content = content.clone();
             div()
                 .w_full()
+                .min_h(px(tall))
                 .child(button("go", "Go", Variant::Solid, Role::Accent, Size::Md, cx))
                 .on_prepaint(move |bounds, _, _| content.set(Some(bounds)))
         })
@@ -317,7 +320,7 @@ fn a_popover_for_a_measured_item_stands_by_it_follows_it_and_asks_to_close() {
             move |window, cx| {
                 let root = cx.focus_handle();
                 root.focus(window, cx);
-                Item { root, at, open, asked, content }
+                Item { root, at, open, asked, content, tall: 0. }
             }
         })
         .into();
@@ -344,6 +347,34 @@ fn a_popover_for_a_measured_item_stands_by_it_follows_it_and_asks_to_close() {
     draw(&mut cx, window);
     press(&mut cx, window, "escape");
     assert_eq!(*asked.borrow(), [false, false], "and so does Escape");
+}
+
+#[test]
+fn a_popover_taller_than_the_window_scrolls() {
+    let mut cx = app();
+    cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+    let content = Rc::new(Cell::new(None));
+    let window: AnyWindowHandle = cx
+        .add_window({
+            let content = content.clone();
+            move |_, cx| {
+                let (at, open) = (Rc::new(Cell::new((400., 100.))), Rc::new(Cell::new(true)));
+                Item { root: cx.focus_handle(), at, open, asked: Rc::default(), content, tall: 3000. }
+            }
+        })
+        .into();
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    let top = content.get().expect("open").top();
+    assert!(top >= px(8.), "it starts at its top: {top:?}");
+    cx.update_window(window, |_, window, cx| {
+        let position = gpui_kit::point(px(420.), px(300.));
+        let delta = ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-500.)));
+        window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position, delta, ..Default::default() }), cx);
+    })
+    .unwrap();
+    draw(&mut cx, window);
+    assert_eq!(content.get().expect("still open").top(), top - px(500.));
 }
 
 /// A popover whose trigger its caller took out of the tab order after and before it was made, then a stop.

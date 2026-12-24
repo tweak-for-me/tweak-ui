@@ -26,6 +26,11 @@ pub(crate) const MARGIN: Pixels = px(8.);
 /// Between a nose's tip and what it points at.
 const AIR: Pixels = px(2.);
 
+/// The most a popup shows before it scrolls: all of it where the window has the room.
+pub(crate) fn room(window: &Window) -> Pixels {
+    window.viewport_size().height - MARGIN * 2.
+}
+
 /// `content` over the page, `gap` off `target`.
 pub(crate) fn beside(target: Bounds<Pixels>, side: Side, align: Align, gap: Pixels, content: impl IntoElement) -> Deferred {
     overlay(positioner(target, side, align, gap).occlude().child(content))

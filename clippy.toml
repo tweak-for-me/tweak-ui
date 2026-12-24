@@ -2,3 +2,8 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = true
+disallowed-methods = [
+    { path = "gpui_component::scroll::ScrollableElement::overflow_y_scrollbar", reason = "takes the wheel itself, so it does not glide: `scroll_area`" },
+    { path = "gpui_component::scroll::ScrollableElement::overflow_x_scrollbar", reason = "takes the wheel itself, so it does not glide" },
+    { path = "gpui_component::scroll::ScrollableElement::overflow_scrollbar", reason = "takes the wheel itself, so it does not glide" },
+]

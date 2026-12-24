@@ -26,6 +26,7 @@ mod pages;
 mod place;
 mod popover;
 mod roving;
+mod scroll;
 mod side;
 mod surface;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
 pub use pages::{Pages, pages};
 pub use popover::{Popover, PopoverHandle, popover, popover_at};
+pub use scroll::{ScrollArea, scroll_area};
 pub use side::Side;
 pub use surface::{
     Edge, MeasuredRows, Row, Rows, bar, brackets, chrome, frame, grid, guides, indent, overlay, panel, panel_inner_radius, plate, pop,
