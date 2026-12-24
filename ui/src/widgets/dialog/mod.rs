@@ -3,8 +3,10 @@
 
 mod card;
 mod host;
+mod modal;
 #[cfg(test)]
 mod tests;
 
 pub use card::{DialogCard, dialog_card};
-pub use host::{Dialog, DialogHandle, Dialogs, dialog, dim};
+pub use host::{Dialog, DialogHandle, Dialogs, dialog};
+pub use modal::{Modal, modal};

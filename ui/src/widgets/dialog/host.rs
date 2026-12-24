@@ -25,7 +25,9 @@ const CONTROL: Size<Pixels> = Size { width: px(360.), height: px(96.) };
 /// What a card keeps of its opacity for each one above it; past `BEHIND` it is not painted.
 const COVERED: f32 = 0.6;
 const BEHIND: f32 = 2.;
-/// Under the cards, in `deferred`'s order: over the page, under gpui-base's dialog (10).
+/// Under the cards, in `deferred`'s order: over the page, under gpui-base's dialog (10). A `modal` is under them all.
+pub(super) const MODAL_SCRIM: usize = 6;
+pub(super) const MODAL: usize = 7;
 const SCRIM: usize = 8;
 const INERT: usize = 9;
 
@@ -276,7 +278,7 @@ fn placed<S: Styled>(host: S, top: Option<gpui_kit::Pixels>) -> S {
 
 /// `child` over the whole window, centered or from `top`, at `priority`: it paints after the page, and after the layers
 /// under it.
-fn layer(
+pub(super) fn layer(
     priority: usize,
     window: Size<gpui_kit::Pixels>,
     padding: gpui_kit::Pixels,
@@ -287,8 +289,8 @@ fn layer(
     deferred(anchored().position(point(px(0.), px(0.))).child(placed(host, top))).with_priority(priority).into_any_element()
 }
 
-/// What lies under a dialog: the page dimmed by black, as much as the mode asks. A caller's own modal takes it too.
-pub fn dim(cx: &App) -> Hsla {
+/// What lies under a dialog: the page dimmed by black, as much as the mode asks.
+pub(super) fn dim(cx: &App) -> Hsla {
     hsla(0., 0., 0., if tokens(cx).dark { 0.55 } else { 0.35 })
 }
 

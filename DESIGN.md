@@ -576,6 +576,7 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
 - A dialog takes `pour` alone, out of the control clicked, by a press or a key on it (`Window::clicked_on`): too far off for a neck,
   the drop breaks off, flies and spreads out. Opened by a shortcut, by code or after a wait, the drop wells up in the middle of
   the card and spreads there, 300 ms, 220 ms back.
+- A popup that comes to lie over its trigger grows out of the whole of it: no neck, nothing of the trigger left in it.
 - The drop wears the popup's own edge from the start: the outline keeps its width whatever the shape, and the shadow and
   the snow on top grow as its side straightens. So nothing appears at the end.
 - Tips and toasts are not popups of this kind: a tip comes too often for a show, a toast comes out of nothing.
@@ -626,6 +627,10 @@ callbacks, a focus trap and its role, one per window as far as input goes.
   pads and scrolls itself (tabs, lists); it has no description or actions. `.close_label` names the cross in the app's
   language. `Dialog::at_top()` hangs the card from a line 24 units down instead of centering it (a card that changes
   height, like tabs, then grows downward and does not jump); the covered cards under it keep the same line.
+- `modal(id, name, open, content)` is for a view its owner keeps and draws itself, a map or a viewer: the page dimmed, the
+  view over it `.inset` from the window's edges, in and back as a dialog (`.out_of` what was clicked). It lies under every
+  dialog, and is no part of their stack: its focus and Escape are the owner's, a press beside it asks through `.on_close`.
+  It is drawn closed too, for its way back, and `.on_gone` tells when what only its content needs can go.
 - Done: `Dialogs` (`open`, `any_open`, `refocus`, `DialogHandle::close` and `is_open`, `Dialogs::of`), `dialog(name,
   build)` with `.alert()`, `.persistent()` (neither Escape nor the scrim closes it: what must be answered), `.ignore_scrim()` (a form: the
   scrim leaves it open, Escape and × close it) and

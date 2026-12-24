@@ -1,12 +1,12 @@
 use gpui_kit::{
-    AnyView, App, AppContext, Context, Entity, IntoElement, Render, Window,
+    AnyView, App, AppContext, Bounds, Context, Entity, IntoElement, Pixels, Render, Window,
     component::{input::InputState, v_flex},
     prelude::*,
     px,
 };
 use tweak_ui::{
-    Role,
-    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint, select, text_field},
+    Role, tokens,
+    widgets::{Dialog, Dialogs, Dropdown, MenuEvent, Press, Size, Variant, button, dialog, dialog_card, hint, modal, select, text_field},
 };
 
 use super::{page, row, section, view};
@@ -23,12 +23,16 @@ struct Demo {
     pick: Entity<Pick>,
     /// The new folder's name, kept as the dialog is rebuilt.
     name: Entity<InputState>,
+    viewer: bool,
+    from: Option<Bounds<Pixels>>,
 }
 
 pub fn make(window: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |cx| Demo {
         pick: cx.new(|_| Pick { current: 0, open: false }),
         name: cx.new(|cx| InputState::new(window, cx).placeholder("Drafts")),
+        viewer: false,
+        from: None,
     })
 }
 
@@ -151,6 +155,26 @@ fn stacked(depth: usize) -> Dialog {
 impl Render for Demo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pick = self.pick.clone();
+        let view = cx.weak_entity();
+        let close = move |_: &mut Window, cx: &mut App| {
+            view.update(cx, |demo, cx| {
+                demo.viewer = false;
+                cx.notify();
+            })
+            .ok();
+        };
+        let closes = close.clone();
+        let body = v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(tokens(cx).u(3.))
+            .child(hint("As large as the window lets it.", cx))
+            .child(
+                button("viewer-close", "Close", Variant::Outline, Role::Neutral, Size::Md, cx)
+                    .on_press(move |_, window, cx| closes(window, cx)),
+            );
+        let viewer = modal("viewer-modal", "Viewer", self.viewer, body).inset(px(40.)).out_of(self.from).on_close(close);
         page(cx)
             .child(
                 section("DIALOG", cx)
@@ -223,6 +247,19 @@ impl Render for Demo {
                         ),
                     )
                     .child(hint("A dropdown in a dialog opens over it; it does not reach the tour.", cx)),
+            )
+            .child(
+                section("MODAL", cx)
+                    .child(
+                        row(cx).child(button("viewer", "Open a viewer", Variant::Outline, Role::Neutral, Size::Md, cx).on_press(
+                            cx.listener(|demo, _, window, cx| {
+                                (demo.viewer, demo.from) = (true, window.clicked_on());
+                                cx.notify();
+                            }),
+                        )),
+                    )
+                    .child(hint("A view its owner keeps and draws, over the page and under the dialogs. A press beside it closes it.", cx))
+                    .child(viewer),
             )
             .child(section("MOTION", cx).child(hint(
                 "Tweaks, Motion: full lifts and fades the dialogs under the top one, reduced only fades them, none snaps.",

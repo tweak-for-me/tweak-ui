@@ -22,6 +22,7 @@ use super::{
     surface::overlay,
 };
 use crate::{
+    Radius,
     motion::{full, present, slide},
     tokens,
 };
@@ -58,6 +59,8 @@ pub(crate) struct Entrance {
     progress: f32,
     risen: f32,
     from: Option<Bounds<Pixels>>,
+    /// The popup has no rounding, whatever the theme says.
+    square: bool,
     swap: Option<Swap>,
 }
 
@@ -93,7 +96,7 @@ impl Entrance {
         if keeps != came_by {
             held.update(cx, |held, _| held.effect = keeps);
         }
-        Self { open, effect, shows, progress, risen, from: None, swap: None }
+        Self { open, effect, shows, progress, risen, from: None, square: false, swap: None }
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -111,6 +114,10 @@ impl Entrance {
     /// It comes out of `from`, not of what it is placed beside.
     pub(crate) fn out_of(self, from: Bounds<Pixels>) -> Self {
         Self { from: Some(from), ..self }
+    }
+
+    pub(crate) fn square(self) -> Self {
+        Self { square: true, ..self }
     }
 
     /// It takes over from another as `swap` says (`Stand::popup`); its face keeps the pointer off what it is over, as it
@@ -203,7 +210,8 @@ impl Element for OnItsWay {
         self.within(window, |way, window| match way.entrance.pours() {
             true => {
                 let to = way.entrance.swap.map_or(to, |swap| swap.popup(to));
-                let frame = pour::frame(way.entrance.from, to, way.entrance.progress, cx);
+                let radius = if way.entrance.square { px(0.) } else { tokens(cx).radius(Radius::Lg) };
+                let frame = pour::frame(way.entrance.from, to, radius, way.entrance.progress, cx);
                 window.paint_morph(frame, |window| way.popup.paint(window, cx));
             }
             false => way.popup.paint(window, cx),

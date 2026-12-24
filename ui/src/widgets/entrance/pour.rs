@@ -23,6 +23,9 @@ pub(super) const IN_PLACE: [Duration; 2] = [Duration::from_millis(300), Duration
 const TOUCH: Pixels = px(14.);
 /// How far the root and the drop run together.
 const NECK: Pixels = px(40.);
+/// How far past its end a `spring` goes, of its way, and the most an edge may.
+const PAST: f32 = 0.059;
+const SPILL: Pixels = px(18.);
 /// A drop in flight, at least and at most, however large what it fell from.
 const BEAD: [Pixels; 2] = [px(44.), px(68.)];
 
@@ -64,6 +67,13 @@ fn between(from: Pixels, to: Pixels, at: f32) -> Pixels {
     from + (to - from) * at
 }
 
+/// `between` for an edge on a `spring`: a long way does not fling it far past its end.
+fn sprung(from: Pixels, to: Pixels, at: f32) -> Pixels {
+    let past = (to - from) * (at - 1.).max(0.);
+    let most = (to - from).abs() * PAST;
+    between(from, to, at.min(1.)) + past * if most > SPILL { SPILL / most } else { 1. }
+}
+
 /// Two edges no nearer than most of `least`: springing past their ends, those of a drop that shrinks would cross.
 fn kept(low: Pixels, high: Pixels, least: Pixels) -> (Pixels, Pixels) {
     let short = (least * 0.8 - (high - low)).max(px(0.)) / 2.;
@@ -89,8 +99,8 @@ fn near_end(mut from: Bounds<Pixels>, to: Bounds<Pixels>) -> Bounds<Pixels> {
 fn way(from: Bounds<Pixels>, to: Bounds<Pixels>, radii: [Pixels; 2], t: f32) -> Morph {
     let (lead, lag) = (spring(t / 0.84), spring((t - 0.12) / 0.74));
     // The edges that go outward pull the drop, those that follow them are pulled: it stretches, then catches up.
-    let low = |from: Pixels, to: Pixels| between(from, to, if to < from { lead } else { lag });
-    let high = |from: Pixels, to: Pixels| between(from, to, if to > from { lead } else { lag });
+    let low = |from: Pixels, to: Pixels| sprung(from, to, if to < from { lead } else { lag });
+    let high = |from: Pixels, to: Pixels| sprung(from, to, if to > from { lead } else { lag });
     let across = kept(low(from.left(), to.left()), high(from.right(), to.right()), from.size.width.min(to.size.width));
     let down = kept(low(from.top(), to.top()), high(from.bottom(), to.bottom()), from.size.height.min(to.size.height));
     let drop = Bounds::from_corners(point(across.0, down.0), point(across.1, down.1));
@@ -145,7 +155,7 @@ fn flight(from: Bounds<Pixels>, to: Bounds<Pixels>, radii: [Pixels; 2], t: f32) 
     let pull = 0.88 * gone * (1. - gone) * (1. - spread).clamp(0., 1.);
     let bead = from.size.width.min(from.size.height).max(BEAD[0]).min(BEAD[1]);
     let round = smooth(t / 0.24);
-    let along = |from: Pixels, to: Pixels, way: Pixels| between(between(from, bead, round), to, spread) + way.abs() * pull;
+    let along = |from: Pixels, to: Pixels, way: Pixels| sprung(between(from, bead, round), to, spread) + way.abs() * pull;
     let way = to.center() - from.center();
     let size = size(along(from.size.width, to.size.width, way.x), along(from.size.height, to.size.height, way.y));
     let drop = Bounds::centered_at(from.center() + way * (gone - pull / 2.), size);
@@ -171,7 +181,7 @@ fn flight(from: Bounds<Pixels>, to: Bounds<Pixels>, radii: [Pixels; 2], t: f32) 
 
 /// `way` with nothing to come out of: a drop wells up in the middle of `to` and spreads, sideways first.
 fn welling(to: Bounds<Pixels>, radius: Pixels, t: f32) -> Morph {
-    let size = size(to.size.width * spring(t / 0.72), to.size.height * spring(t / 0.86));
+    let size = size(sprung(px(0.), to.size.width, spring(t / 0.72)), sprung(px(0.), to.size.height, spring(t / 0.86)));
     let round = (size.width.min(size.height) / 2.).min(px(90.));
     Morph {
         root: Bounds::centered_at(to.center(), Size::default()),
@@ -187,10 +197,15 @@ fn welling(to: Bounds<Pixels>, radius: Pixels, t: f32) -> Morph {
     }
 }
 
-/// The frame `at` of the way from the trigger `from`, if there is one, to the popup `to`.
-pub(super) fn frame(from: Option<Bounds<Pixels>>, to: Bounds<Pixels>, at: f32, cx: &App) -> Morph {
+/// `morph` of a popup that comes to lie over its trigger: what is left of that would show in it as a hole.
+fn rootless(morph: Morph, from: Bounds<Pixels>) -> Morph {
+    Morph { root: Bounds::centered_at(from.center(), Size::default()), blend: px(0.), ..morph }
+}
+
+/// The frame `at` of the way from the trigger `from`, if there is one, to the popup `to`, whose corners are `pop`.
+pub(super) fn frame(from: Option<Bounds<Pixels>>, to: Bounds<Pixels>, pop: Pixels, at: f32, cx: &App) -> Morph {
     let t = tokens(cx);
-    let (base, pop, glow) = (t.radius(Radius::Base), t.radius(Radius::Lg), t.color.accent.base);
+    let (base, glow) = (t.radius(Radius::Base), t.color.accent.base);
     let Some(from) = from else { return Morph { glow, ..welling(to, pop, at) } };
     let point_like = from.size.width < TOUCH;
     let from = match from {
@@ -199,7 +214,8 @@ pub(super) fn frame(from: Option<Bounds<Pixels>>, to: Bounds<Pixels>, at: f32, c
         from => from,
     };
     let moves = if far(from, to) { flight } else { way };
-    Morph { glow, ..moves(from, to, [if point_like { TOUCH } else { base }, pop], at) }
+    let morph = moves(from, to, [if point_like { TOUCH } else { base }, pop], at);
+    Morph { glow, ..if !point_like && to.contains(&from.center()) { rootless(morph, from) } else { morph } }
 }
 
 #[cfg(test)]
@@ -244,6 +260,21 @@ mod tests {
             for step in 0..=100 {
                 let drop = way(from, to, [px(6.), px(10.)], step as f32 / 100.).drop;
                 assert!(drop.size.width > px(30.) && drop.size.height > px(20.), "{step}: {drop:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_popup_stays_by_its_edges_and_has_no_hole_where_its_trigger_was() {
+        let cx = crate::testing::app();
+        let picture = Bounds::new(point(px(1100.), px(300.)), size(px(280.), px(200.)));
+        let window = Bounds::new(point(px(40.), px(40.)), size(px(1360.), px(940.)));
+        for from in [Some(picture), None] {
+            for step in 0..=100 {
+                let morph = cx.update(|cx| frame(from, window, px(0.), step as f32 / 100., cx));
+                assert!(morph.blend == px(0.) && morph.root.size == Size::default(), "{step}: {morph:?}");
+                assert!(step > 0 || from.is_none_or(|from| morph.drop == from));
+                assert!(window.dilate(SPILL + px(1.)).contains(&morph.drop.origin), "{step}: {morph:?}");
             }
         }
     }
