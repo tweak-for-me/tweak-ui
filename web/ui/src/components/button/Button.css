@@ -45,6 +45,24 @@
         color: var(--accent-ink);
     }
 
+    /* An outline in a hue wears it on its glyph; a toggle that is on, on its face too. */
+    .tw-button[data-variant="outline"][data-tone^="hue-"] {
+        color: var(--text-2);
+
+        &:not([aria-pressed="true"]) {
+            box-shadow: inset 0 0 0 1px var(--neutral-edge);
+        }
+
+        &[aria-pressed="true"] {
+            background: var(--tone-soft);
+            color: var(--text-1);
+        }
+
+        & > .tw-icon:first-child {
+            color: var(--tone-ink);
+        }
+    }
+
     /* A touch screen has no hover: a tap would leave it lit. */
     @media (hover: hover) {
         .tw-button:hover:not(:disabled, [aria-disabled="true"]) {

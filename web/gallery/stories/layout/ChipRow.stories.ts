@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwChipRow } from '@tweak/ui'
+import { HUES, TwButton, TwChipRow } from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -15,6 +15,7 @@ export const Playground: Story = {
     render: () => ({
         components: { TwChipRow, TwButton },
         setup: () => ({
+            HUES,
             picked: ref('Drafts'),
             chips: [
                 'Drafts',
@@ -33,6 +34,18 @@ export const Playground: Story = {
                         :key="chip"
                         variant="soft"
                         size="sm"
+                        :pressed="picked === chip"
+                        :label="chip"
+                        @click="picked = chip" />
+                </TwChipRow>
+                <TwChipRow class="pt-u-2">
+                    <TwButton
+                        v-for="(chip, at) in chips"
+                        :key="chip"
+                        variant="outline"
+                        :tone="HUES[at]"
+                        icon="icon-[lucide--folder]"
+                        :solid="false"
                         :pressed="picked === chip"
                         :label="chip"
                         @click="picked = chip" />

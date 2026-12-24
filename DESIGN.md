@@ -732,7 +732,8 @@ components only). Components follow the GPUI kit's look and behavior as web apps
   `<style>`: a bundler emits those before Tailwind's layer order, under `base`. Tests in `web/ui/tests` hold that and
   the contract (no copy, colors, layers, timings, text sizes or glyphs as literals).
 - **Options** are one grammar. `tone` and `size` are the kit's `Tone` and `Size` (`options.ts`, the GPUI kit's `Role`
-  and `Size`, listed as `TONES` and `SIZES`), never a component's own list; a `tone` defaults to neutral, a control's
+  and `Size`, listed as `TONES` and `SIZES`), never a component's own list. A `tone` may also be one of the theme's hues
+  (`HUES`): an outline button wears it on its glyph, and on its face while pressed. A `tone` defaults to neutral, a control's
   size is its height (`--control-h-*`). `label` is a caption one sees, `title` a block's heading, `description` the line
   under either; a slot replaces the prop of its name, `icon` is a glyph (`TwIcon` alone takes `name`), `#leading`
   replaces the leading visual and `#actions` holds the buttons. A way to be drawn is `variant` on a button and `look`
@@ -760,7 +761,7 @@ components only). Components follow the GPUI kit's look and behavior as web apps
   own.
 - **Names**, `<role>` is accent, neutral, success, warning, danger, info; `<face>` is panel, pop, bar:
   `--<role>-{base,hover,fg,ink,soft,soft-hover,edge}`; `--text-{1..4}`, `--stroke-{1..3}`, `--hover`, `--selected`,
-  `--sunken`, `--thumb`, `--scrim`, `--series-{1..8}`, `--hue-{1..10}`; `--<face>-{fill,stroke,shadow,backdrop}` (a shadow list or
+  `--sunken`, `--thumb`, `--scrim`, `--series-{1..8}`, `--hue-{1..10}` with its `-soft` and `-edge`; `--<face>-{fill,stroke,shadow,backdrop}` (a shadow list or
   `none`; `blur(Npx) saturate(S)` or `none`), `--thumb-shadow`; `--stage-base`; `--unit`, `--body-size`,
   `--radius-{sm,md,lg,xl,full}`, `--control-h-{sm,md,lg,compact}`, `--control-text-{sm,md,lg}`;
   `--type-<role>-{size,weight,family,transform,tracking,leading}` for each text role; `--font-ui`, `--font-mono` (the

@@ -149,6 +149,74 @@
         --tone-edge: var(--info-edge);
     }
 
+    [data-tone="hue-1"] {
+        --tone-base: var(--hue-1);
+        --tone-soft: var(--hue-1-soft);
+        --tone-edge: var(--hue-1-edge);
+    }
+
+    [data-tone="hue-2"] {
+        --tone-base: var(--hue-2);
+        --tone-soft: var(--hue-2-soft);
+        --tone-edge: var(--hue-2-edge);
+    }
+
+    [data-tone="hue-3"] {
+        --tone-base: var(--hue-3);
+        --tone-soft: var(--hue-3-soft);
+        --tone-edge: var(--hue-3-edge);
+    }
+
+    [data-tone="hue-4"] {
+        --tone-base: var(--hue-4);
+        --tone-soft: var(--hue-4-soft);
+        --tone-edge: var(--hue-4-edge);
+    }
+
+    [data-tone="hue-5"] {
+        --tone-base: var(--hue-5);
+        --tone-soft: var(--hue-5-soft);
+        --tone-edge: var(--hue-5-edge);
+    }
+
+    [data-tone="hue-6"] {
+        --tone-base: var(--hue-6);
+        --tone-soft: var(--hue-6-soft);
+        --tone-edge: var(--hue-6-edge);
+    }
+
+    [data-tone="hue-7"] {
+        --tone-base: var(--hue-7);
+        --tone-soft: var(--hue-7-soft);
+        --tone-edge: var(--hue-7-edge);
+    }
+
+    [data-tone="hue-8"] {
+        --tone-base: var(--hue-8);
+        --tone-soft: var(--hue-8-soft);
+        --tone-edge: var(--hue-8-edge);
+    }
+
+    [data-tone="hue-9"] {
+        --tone-base: var(--hue-9);
+        --tone-soft: var(--hue-9-soft);
+        --tone-edge: var(--hue-9-edge);
+    }
+
+    [data-tone="hue-10"] {
+        --tone-base: var(--hue-10);
+        --tone-soft: var(--hue-10-soft);
+        --tone-edge: var(--hue-10-edge);
+    }
+
+    /* A hue is its own ink and has no hover of its own. */
+    [data-tone^="hue-"] {
+        --tone-hover: var(--tone-base);
+        --tone-fg: var(--stage-base);
+        --tone-ink: var(--tone-base);
+        --tone-soft-hover: var(--tone-soft);
+    }
+
     /* Preflight makes an svg a block; a glyph is a 1em box on the text's baseline. */
     .tw-icon {
         display: inline-block;

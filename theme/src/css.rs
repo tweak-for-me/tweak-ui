@@ -51,6 +51,8 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
     }
     for (i, color) in p.hues.into_iter().enumerate() {
         put(&format!("--hue-{}", i + 1), hex(color));
+        put(&format!("--hue-{}-soft", i + 1), hex(Rgba { a: 0.16, ..color }));
+        put(&format!("--hue-{}-edge", i + 1), hex(Rgba { a: 0.55, ..color }));
     }
 
     let faces = [("panel", &theme.material.panel), ("pop", &theme.material.pop), ("bar", &theme.material.bar)];

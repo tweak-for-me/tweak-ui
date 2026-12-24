@@ -8,7 +8,20 @@ export const TONES = [
     'danger',
     'info',
 ] as const
-export type Tone = (typeof TONES)[number]
+/** The theme's hues (`--hue-*`) as tones: what a user marks things with, standing for nothing. */
+export const HUES = [
+    'hue-1',
+    'hue-2',
+    'hue-3',
+    'hue-4',
+    'hue-5',
+    'hue-6',
+    'hue-7',
+    'hue-8',
+    'hue-9',
+    'hue-10',
+] as const
+export type Tone = (typeof TONES)[number] | (typeof HUES)[number]
 
 /** As the GPUI kit's `Size`: a control's height (`--control-h-*`, the style's), or a mark's own size. */
 export const SIZES = ['sm', 'md', 'lg'] as const

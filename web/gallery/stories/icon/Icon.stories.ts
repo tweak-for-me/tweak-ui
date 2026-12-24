@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { glyphs, TwIcon } from '@tweak/ui'
+import { glyphs, HUES, TwIcon } from '@tweak/ui'
 
 const meta = {
     title: 'Icon/Icon',
@@ -18,11 +18,12 @@ export const Playground: Story = {
     }),
 }
 
-/** A set's outline, and `solid`: its shapes filled (a play, a stop, a pressed toggle's). */
+/** A set's outline, `solid`: its shapes filled (a play, a stop, a pressed toggle's), and a `tone`, a hue here. */
 export const Variants: Story = {
     render: () => ({
         components: { TwIcon },
         setup: () => ({
+            HUES,
             NAMES: [
                 'icon-[lucide--play]',
                 'icon-[lucide--square]',
@@ -34,6 +35,7 @@ export const Variants: Story = {
             <div class="flex flex-col gap-u-3 text-fg-1">
                 <div class="flex gap-u-4"><TwIcon v-for="name in NAMES" :key="name" :name class="size-6" /></div>
                 <div class="flex gap-u-4"><TwIcon v-for="name in NAMES" :key="name" :name solid class="size-6" /></div>
+                <div class="flex gap-u-4"><TwIcon v-for="tone in HUES" :key="tone" name="icon-[lucide--star]" :tone class="size-6" /></div>
             </div>
         `,
     }),
