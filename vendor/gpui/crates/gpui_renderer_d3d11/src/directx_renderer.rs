@@ -663,7 +663,7 @@ impl D3D11Renderer {
                     self.draw_surfaces(range.start, &scene.surfaces[range])
                 }
                 PrimitiveBatch::Backdrops(range) => self.draw_backdrops(&scene.backdrops[range]),
-                PrimitiveBatch::Morph(index) => self.draw_morph(&scene.morphs[index]),
+                PrimitiveBatch::Morph(index) => self.draw_morph(&scene.morphs, index),
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }

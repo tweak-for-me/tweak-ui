@@ -17,6 +17,7 @@ cbuffer MorphParams: register(b2) {
     float mo_settle;
     float mo_scale;
     float3 mo_pad2;
+    float4 mo_kept; // the part of the frame the two below hold
 };
 
 Texture2D<float4> t_under: register(t6);
@@ -29,7 +30,7 @@ float4 morph_vertex(uint id: SV_VertexID): SV_Position {
 
 float4 mo_tap(Texture2D<float4> frame, float2 at) {
     at = clamp(at, mo_reach.xy + 0.5, mo_reach.xy + mo_reach.zw - 0.5);
-    return frame.SampleLevel(s_sprite, at / global_viewport_size, 0);
+    return frame.SampleLevel(s_sprite, (at - mo_kept.xy) / mo_kept.zw, 0);
 }
 
 float mo_box(float2 at, float4 box, float radius) {
