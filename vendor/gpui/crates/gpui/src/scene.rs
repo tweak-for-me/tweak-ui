@@ -169,6 +169,11 @@ impl Scene {
         self.paint_operations.len()
     }
 
+    /// Fork: sprite poses can advance without a new scene.
+    pub fn has_animated_sprites(&self) -> bool {
+        !self.animations.is_empty()
+    }
+
     /// Fork: how many `quads` come before the first backdrop in final batch order, 0 when that order
     /// cannot be proven (an unfinished or unsorted scene) or the depth encoding runs out.
     pub fn opaque_prefix_quad_count(&self) -> usize {

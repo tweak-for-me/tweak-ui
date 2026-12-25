@@ -6544,6 +6544,31 @@ impl Window {
         self.platform_window.mirror_frames(on_frame)
     }
 
+    /// Fork: copy device-pixel regions to separate shared textures, or the whole window for an
+    /// empty list. Skip Present only under an app cloak. One flush submits all copies, not a fence.
+    /// The callback receives every frame in order, or an empty slice on failure. Handles live until
+    /// resize, device loss or output replacement. Stop with `mirror_frames(None)` before revealing
+    /// the window, or refresh on reveal: an idle mirror doesn't poll the cloak every vsync.
+    #[cfg(target_os = "windows")]
+    pub fn mirror_regions(
+        &self,
+        regions: Vec<Bounds<DevicePixels>>,
+        on_frame: crate::MirrorCallback,
+    ) -> bool {
+        self.platform_window.mirror_regions(regions, on_frame)
+    }
+
+    /// Fork: replace `mirror_frames` with a draw-scoped output. `None` restores window drawing.
+    /// Returns false if unsupported. Request a refresh when a skipped frame needs a retry.
+    #[cfg(target_os = "windows")]
+    pub fn d3d11_output(&mut self, output: Option<crate::D3D11Output>) -> bool {
+        let supported = self.platform_window.d3d11_output(output);
+        if supported {
+            self.refresh();
+        }
+        supported
+    }
+
     /// Fork: calls `on_cursor` with the cursor the window wants whenever it changes, under the pointer or not,
     /// for a window shown elsewhere; `None` stops.
     pub fn mirror_cursor(&self, on_cursor: Option<Box<dyn FnMut(CursorStyle)>>) {

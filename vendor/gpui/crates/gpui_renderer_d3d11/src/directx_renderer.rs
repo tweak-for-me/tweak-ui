@@ -1,7 +1,13 @@
 mod backdrop;
+// Fork: clipped offscreen writes.
+mod damage;
 // Fork: procedural layers.
 mod effect;
+// Fork: shared textures for whole frames and crops.
+mod mirror;
 mod morph;
+// Fork: draw-scoped frame destinations.
+mod output;
 // Fork: retained sprite buffers belong to their view, not to the renderer.
 mod sprite_buffer;
 
@@ -30,7 +36,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Direct3D11::{D3D11_RLDO_DETAIL, ID3D11Debug};
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         Graphics::{
             Direct3D::{
                 D3D_PRIMITIVE_TOPOLOGY, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
@@ -53,9 +59,9 @@ use windows::{
                 D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
                 D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
                 ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
-                ID3D11DeviceContext1, ID3D11Multithread, ID3D11PixelShader, ID3D11RenderTargetView,
-                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
-                ID3DUserDefinedAnnotation,
+                ID3D11DeviceContext1, ID3D11Multithread, ID3D11PixelShader, ID3D11RasterizerState,
+                ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
+                ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
             },
             DirectComposition::{
                 DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
@@ -102,7 +108,9 @@ pub struct D3D11Renderer {
 
     /// Fork: set while frames are mirrored; the texture is made on the first frame and on a size change.
     mirroring: bool,
-    mirror: Option<Mirror>,
+    mirrors: Vec<Mirror>,
+    mirrors_done: Option<mirror::Done>,
+    replace_mirrors: bool,
     /// Fork: the last drawn frame's copy, until `take_mirrored`.
     mirrored: Option<MirrorFrame>,
 
@@ -125,51 +133,12 @@ pub(crate) struct DirectXRendererDevices {
     annotation: Option<ID3DUserDefinedAnnotation>,
 }
 
-/// Fork: the frame's copy that other processes open.
-struct Mirror {
-    texture: ID3D11Texture2D,
-    frame: MirrorFrame,
-}
-
-impl Mirror {
-    fn new(
-        device: &ID3D11Device,
-        adapter: &IDXGIAdapter1,
-        render_target: &ID3D11Texture2D,
-    ) -> Result<Self> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe { render_target.GetDesc(&mut desc) };
-        let desc = D3D11_TEXTURE2D_DESC {
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
-            MipLevels: 1,
-            ArraySize: 1,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            ..desc
-        };
-        let mut texture = None;
-        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
-        let texture = texture.context("creating the mirror texture")?;
-        let handle = unsafe { texture.cast::<IDXGIResource>()?.GetSharedHandle()? };
-        let adapter = unsafe { adapter.GetDesc1()? }.DeviceId;
-        let frame = MirrorFrame {
-            handle: handle.0 as usize,
-            width: desc.Width,
-            height: desc.Height,
-            adapter,
-        };
-        Ok(Self { texture, frame })
-    }
-}
+use mirror::Mirror;
 
 struct DirectXResources {
     // Direct3D rendering objects
     swap_chain: IDXGISwapChain1,
+    raster: ID3D11RasterizerState, // Fork: full writes must ignore an app's scissor.
     render_target: Option<ID3D11Texture2D>,
     render_target_view: Option<ID3D11RenderTargetView>,
     depth_stencil_texture: ID3D11Texture2D,
@@ -193,8 +162,10 @@ struct DirectXRenderPipelines {
     surfaces: PipelineState<SurfaceSprite>, // Fork: video surfaces
     sprite_program: std::sync::Weak<sprite_buffer::Program>,
     effects: std::cell::OnceCell<Option<effect::Program>>, // Fork: made on the first one drawn
-    backdrops: backdrop::Backdrops, // Fork: backdrop-filter passes
-    morphs: morph::Morphs,          // Fork: popups growing out of their triggers
+    backdrops: backdrop::Backdrops,                        // Fork: backdrop-filter passes
+    morphs: morph::Morphs, // Fork: popups growing out of their triggers
+    // Fork: only offscreen damage needs a scissor.
+    clip: std::cell::OnceCell<Option<ID3D11RasterizerState>>,
 }
 
 struct DirectXGlobalElements {
@@ -339,7 +310,9 @@ impl D3D11Renderer {
             width: 1,
             height: 1,
             mirroring: false,
-            mirror: None,
+            mirrors: Vec::new(),
+            mirrors_done: None,
+            replace_mirrors: false,
             mirrored: None,
             skip_draws: false,
         })
@@ -353,6 +326,7 @@ impl D3D11Renderer {
     fn pre_draw(
         &self,
         clear_color: &[f32; 4],
+        clip: Option<&damage::Scissor>,
         depth_scale: f32,
         opaque_quad_count: u32,
     ) -> Result<()> {
@@ -383,22 +357,21 @@ impl D3D11Renderer {
             }],
         )?;
         unsafe {
-            device_context.ClearRenderTargetView(
-                resources
-                    .render_target_view
-                    .as_ref()
-                    .context("missing render target view")?,
-                clear_color,
-            );
-            device_context.ClearDepthStencilView(
-                resources
-                    .depth_stencil_view
-                    .as_ref()
-                    .context("missing depth stencil view")?,
-                D3D11_CLEAR_DEPTH.0,
-                0.0,
-                0,
-            );
+            let target = resources
+                .render_target_view
+                .as_ref()
+                .context("missing render target view")?;
+            let depth = resources
+                .depth_stencil_view
+                .as_ref()
+                .context("missing depth stencil view")?;
+            // Fork: full clears ignore the scissor. Depth is scratch, discarded after each pass.
+            if let Some(clip) = clip {
+                clip.clear(target, clear_color);
+            } else {
+                device_context.ClearRenderTargetView(target, clear_color);
+            }
+            device_context.ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH.0, 0.0, 0);
             device_context.OMSetRenderTargets(
                 Some(slice::from_ref(&resources.render_target_view)),
                 resources.depth_stencil_view.as_ref(),
@@ -423,43 +396,12 @@ impl D3D11Renderer {
 
     /// Fork: starts or stops copying each drawn frame into the mirror texture.
     pub fn set_mirroring(&mut self, on: bool) {
-        self.mirroring = on;
-        // A frame not taken yet names the texture dropped here.
-        if !on {
-            self.mirror = None;
+        // Fork: a region reader must not see a later legacy registration's frames.
+        if !on || !self.mirroring {
+            self.mirrors.clear();
             self.mirrored = None;
         }
-    }
-
-    /// Fork: copies the frame just drawn into the mirror texture, made again when the size changes.
-    fn mirror(&mut self) -> Result<MirrorFrame> {
-        let devices = self.devices.as_ref().context("devices missing")?;
-        let render_target = self
-            .resources
-            .as_ref()
-            .and_then(|resources| resources.render_target.as_ref())
-            .context("render target missing")?;
-        let size = (self.width, self.height);
-        if self
-            .mirror
-            .as_ref()
-            .is_none_or(|mirror| (mirror.frame.width, mirror.frame.height) != size)
-        {
-            self.mirror = Some(Mirror::new(
-                &devices.device,
-                &devices.adapter,
-                render_target,
-            )?);
-        }
-        let mirror = self.mirror.as_ref().context("mirror missing")?;
-        // Flushed, so the other process's device sees the copy.
-        unsafe {
-            devices
-                .device_context
-                .CopyResource(&mirror.texture, render_target);
-            devices.device_context.Flush();
-        }
-        Ok(mirror.frame)
+        self.mirroring = on;
     }
 
     #[inline]
@@ -546,7 +488,8 @@ impl D3D11Renderer {
         self.pipelines = pipelines;
         self.direct_composition = direct_composition;
         // Fork: the old device's texture is gone; the next frame makes one with a new handle.
-        self.mirror = None;
+        self.mirrors.clear();
+        self.mirrors_done = None;
         self.mirrored = None;
         self.skip_draws = true;
         Ok(())
@@ -566,7 +509,10 @@ impl D3D11Renderer {
         self.render(scene, background_appearance)?;
         // Fork: a failed mirror still presents the window itself.
         if self.mirroring {
-            self.mirrored = self.mirror().log_err();
+            self.mirrored = self
+                .copy_regions(&[])
+                .log_err()
+                .map(|_| self.mirrors[0].frame);
         }
         self.present()
     }
@@ -586,6 +532,16 @@ impl D3D11Renderer {
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
+        self.render_pass(scene, background_appearance, None)
+    }
+
+    // Fork: the clipped pass uses the same viewport, depth order and shaders.
+    fn render_pass(
+        &mut self,
+        scene: &Scene,
+        background_appearance: WindowBackgroundAppearance,
+        clip: Option<&damage::Scissor>,
+    ) -> Result<()> {
         let depth_scale = quad_depth_scale(scene.quads.len());
         // Fork: the opaque pass and quad suppression cover the quads before the first backdrop only.
         let opaque_prefix_end = scene.opaque_prefix_quad_count();
@@ -594,6 +550,7 @@ impl D3D11Renderer {
                 WindowBackgroundAppearance::Opaque => [1.0f32; 4],
                 _ => [0.0f32; 4],
             },
+            clip,
             depth_scale,
             opaque_prefix_end as u32,
         )?;
@@ -814,6 +771,8 @@ impl D3D11Renderer {
         }
         self.width = width;
         self.height = height;
+        // Fork: crop boxes were validated against the previous target.
+        self.retire_regions();
 
         // Clear the render target before resizing
         let devices = self.devices.as_ref().context("devices missing")?;
@@ -1168,6 +1127,11 @@ impl D3D11Renderer {
         })
     }
 
+    /// Fork: a skipped draw during recovery cannot satisfy a pending reveal.
+    pub fn recovering(&self) -> bool {
+        self.skip_draws
+    }
+
     /// Resumes drawing after the scene has been rebuilt with the recovered device.
     pub fn mark_drawable(&mut self) {
         self.skip_draws = false;
@@ -1200,10 +1164,12 @@ impl DirectXResources {
             depth_stencil_view,
             viewport,
         ) = create_resources(devices, &swap_chain, width, height)?;
-        set_rasterizer_state(&devices.device, &devices.device_context)?;
+        let raster = create_rasterizer_state(&devices.device, false)?;
+        unsafe { devices.device_context.RSSetState(&raster) };
 
         Ok(Self {
             swap_chain,
+            raster,
             render_target: Some(render_target),
             render_target_view,
             depth_stencil_texture,
@@ -1313,6 +1279,7 @@ impl DirectXRenderPipelines {
             effects: Default::default(),
             backdrops: backdrop::Backdrops::new(device)?,
             morphs: Default::default(),
+            clip: Default::default(),
         })
     }
 }
@@ -1838,7 +1805,8 @@ fn create_depth_stencil_texture_and_view(
 }
 
 #[inline]
-fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceContext) -> Result<()> {
+// Fork: the clipped variant must not inherit a frame callback's temporary rasterizer.
+fn create_rasterizer_state(device: &ID3D11Device, scissor: bool) -> Result<ID3D11RasterizerState> {
     let desc = D3D11_RASTERIZER_DESC {
         FillMode: D3D11_FILL_SOLID,
         CullMode: D3D11_CULL_NONE,
@@ -1847,17 +1815,13 @@ fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceCont
         DepthBiasClamp: 0.0,
         SlopeScaledDepthBias: 0.0,
         DepthClipEnable: true.into(),
-        ScissorEnable: false.into(),
+        ScissorEnable: scissor.into(),
         MultisampleEnable: true.into(),
         AntialiasedLineEnable: false.into(),
     };
-    let rasterizer_state = unsafe {
-        let mut state = None;
-        device.CreateRasterizerState(&desc, Some(&mut state))?;
-        state.unwrap()
-    };
-    unsafe { device_context.RSSetState(&rasterizer_state) };
-    Ok(())
+    let mut state = None;
+    unsafe { device.CreateRasterizerState(&desc, Some(&mut state))? };
+    state.context("creating rasterizer state")
 }
 
 // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc

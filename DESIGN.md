@@ -677,7 +677,22 @@ projects it with a `SpriteCamera` on D3D11, keeping images upright. A false retu
 use `paint_ordered_sprites` instead. `SpriteBuffer::set_visible` stages one instance's visibility by its index in the
 full stream. Invalidate the view to upload the packed mask without replacing the points. Replay uses the last upload.
 Dropping the buffer and its last painted frame releases the GPU copy.
-D3D11 enables multithread protection only when an app asks for `d3d11_device`.
+D3D11 enables multithread protection when it hands an app the device, including in a frame callback.
+`Window::mirror_regions` copies device-pixel crops to separate legacy shared textures in order. An empty list copies
+the whole frame. The renderer submits all copies with one flush, then calls back with the handles or an empty slice
+on failure. A flush neither confirms GPU completion nor orders another device's reads: before a copy there, wait for
+`MirrorFrame::ready` on the GPU, or it may take the frame before. A window under its own app cloak skips Present. Stop the
+mirror before revealing the window or refresh on reveal: idle mirrors do not watch the cloak every vsync.
+`Window::d3d11_output`, `mirror_regions` and `mirror_frames` replace each other. `D3D11Output::Copy` offers the rendered image before
+Present. `Offscreen` offers a draw instead of a copy and Present, only while the app cloaks its window. On reveal,
+the window presents the latest scene even if idle. Each callback gets the current device, extent and one write into an app-owned BGRA8
+texture. Skipping that write leaves every client texture alone. The callback must not reenter GPUI or wait for the
+GPU. The app owns completion and requests a refresh to retry a skipped frame.
+`D3D11Frame::write_region` takes one device-pixel rectangle covering all changes since that texture's last write.
+The complete scene still supplies geometry. A scissor limits rasterization and `ClearView` clears the same area.
+Depth is disposable and can be cleared in full. Copy mode, missing support, invalid rectangles, backdrops, morphs,
+effects, animated sprites, video and retained sprites use a full write. Start all destinations afresh after a repack,
+clear colour change or transition to or from content whose damage is unknown.
 On the web a second touch cancels the first gesture. `on_pinch` receives the live centroid, relative scale and
 clockwise rotation in radians (`PinchEvent::rotation` on wasm32 only). The remaining finger can pan, not tap or fling.
 The browser uses the recognizer's `DispatchEventResult::touch_tap` to decide when it may show the keyboard.

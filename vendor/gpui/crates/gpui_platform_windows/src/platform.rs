@@ -70,11 +70,13 @@ impl TrackedWindow {
         let hwnd = self.as_raw();
         let presentation = self.frame_demand.presentation(hwnd);
         let presentable = presentation == WindowPresentation::Visible;
-        if self.presentable.swap(presentable, Ordering::Relaxed) != presentable {
-            if presentable {
-                // Fork: a window that can be seen again redraws, as it was invalidated every vsync.
-                self.frame_demand.request();
-            }
+        let changed = self.presentable.swap(presentable, Ordering::Relaxed) != presentable;
+        // Fork: an offscreen draw can fall entirely between two visible samples.
+        if presentable && (changed || self.frame_demand.needs_window_frame.load(Ordering::Acquire))
+        {
+            self.frame_demand.request();
+        }
+        if changed {
             unsafe {
                 PostMessageW(
                     Some(hwnd),

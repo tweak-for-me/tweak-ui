@@ -398,8 +398,8 @@ impl WindowsWindowInner {
         // reads `IsIconic` at delivery, so one call covers both directions.
         self.report_visibility();
 
-        // Don't resize the renderer when the window is minimized, but record that it was minimized so
-        // that on restore the swap chain can be recreated via `update_drawable_size_even_if_unchanged`.
+        // Fork: only the frames stop here. The window may come back at another size (maximized), and
+        // the renderer skips an unchanged one.
         if wparam.0 == SIZE_MINIMIZED as usize {
             self.state
                 .restore_from_minimized
@@ -412,17 +412,14 @@ impl WindowsWindowInner {
         let new_size = size(DevicePixels(width), DevicePixels(height));
 
         let scale_factor = self.state.scale_factor.get();
-        let mut should_resize_renderer = false;
         if let Some(restore_from_minimized) = self.state.restore_from_minimized.take() {
             self.state
                 .callbacks
                 .request_frame
                 .set(Some(restore_from_minimized));
-        } else {
-            should_resize_renderer = true;
         }
 
-        self.handle_size_change(new_size, scale_factor, should_resize_renderer);
+        self.handle_size_change(new_size, scale_factor);
         // Fork: a restored window wakes vsync, asleep while it was minimized.
         self.wake_vsync();
         Some(0)
@@ -432,14 +429,11 @@ impl WindowsWindowInner {
         &self,
         device_size: Size<DevicePixels>,
         scale_factor: f32,
-        should_resize_renderer: bool,
     ) {
         let new_logical_size = device_size.to_pixels(scale_factor);
 
         self.state.logical_size.set(new_logical_size);
-        if should_resize_renderer {
-            self.state.renderer.borrow_mut().resize(device_size);
-        }
+        self.state.renderer.borrow_mut().resize(device_size);
         if let Some(mut callback) = self.state.callbacks.resize.take() {
             callback(new_logical_size, scale_factor);
             self.state.callbacks.resize.set(Some(callback));
@@ -1104,7 +1098,7 @@ impl WindowsWindowInner {
                 // SetWindowPos may not send WM_SIZE for maximized windows in some cases,
                 // so we manually update the size to ensure proper rendering
                 let device_size = size(DevicePixels(width), DevicePixels(height));
-                self.handle_size_change(device_size, new_scale_factor, true);
+                self.handle_size_change(device_size, new_scale_factor);
             }
         } else {
             // For non-maximized windows, use the suggested RECT from the system
@@ -1645,7 +1639,8 @@ impl WindowsWindowInner {
             }
         }
 
-        let force_render = force_render || self.state.force_render_pending.take();
+        // Fork: taken even when this render is forced, or the next one repeats it.
+        let force_render = self.state.force_render_pending.take() || force_render;
         if force_render {
             // Re-enable drawing after a device loss recovery. The forced render
             // will rebuild the scene with fresh atlas textures.
@@ -1656,7 +1651,13 @@ impl WindowsWindowInner {
             |(at, source)| (Some(at), source),
         );
         request_frame(RequestFrameOptions {
-            require_presentation: false,
+            // Fork: reveal the last offscreen scene even if no view is dirty.
+            require_presentation: self
+                .state
+                .frame_demand
+                .needs_window_frame
+                .load(Ordering::Acquire)
+                && self.visibility().is_visible(),
             force_render,
             signal_at,
             signal_source,

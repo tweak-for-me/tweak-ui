@@ -6,7 +6,10 @@ use std::{
     path::PathBuf,
     rc::{Rc, Weak},
     str::FromStr,
-    sync::{Arc, Once, atomic::AtomicBool},
+    sync::{
+        Arc, Once,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -436,8 +439,20 @@ pub(crate) struct Callbacks {
     pub(crate) close: Cell<Option<Box<dyn FnOnce()>>>,
     pub(crate) hit_test_window_control: Cell<Option<Box<dyn FnMut() -> Option<WindowControlArea>>>>,
     pub(crate) appearance_changed: Cell<Option<Box<dyn FnMut()>>>,
-    // Fork: called with each mirrored frame.
-    pub(crate) mirrored: Cell<Option<Box<dyn FnMut(MirrorFrame)>>>,
+    // Fork: only one destination may own a frame.
+    output: RefCell<FrameOutput>,
+}
+
+#[derive(Default)]
+enum FrameOutput {
+    #[default]
+    Window,
+    Mirror(Rc<RefCell<dyn FnMut(MirrorFrame)>>),
+    // Fork: only the handles leave the renderer borrow.
+    #[cfg(feature = "d3d11")]
+    Regions(Vec<Bounds<DevicePixels>>, Rc<RefCell<MirrorCallback>>),
+    #[cfg(feature = "d3d11")]
+    Native(D3D11Output),
 }
 
 struct WindowCreateContext {
@@ -466,6 +481,21 @@ struct WindowCreateContext {
 }
 
 impl WindowsWindow {
+    // Fork: selecting a native destination must also release the shared mirror.
+    fn set_output(&self, output: FrameOutput) {
+        let mut renderer = self.state.renderer.borrow_mut();
+        match (&*self.state.callbacks.output.borrow(), &output) {
+            #[cfg(feature = "d3d11")]
+            (FrameOutput::Regions(..), FrameOutput::Regions(..)) => renderer.retire_regions(),
+            _ => renderer.set_mirroring(matches!(output, FrameOutput::Mirror(_))),
+        }
+        drop(renderer);
+        self.state
+            .frame_demand
+            .set_mirrored(!matches!(output, FrameOutput::Window));
+        self.state.callbacks.output.replace(output);
+    }
+
     pub(crate) fn new(
         handle: AnyWindowHandle,
         params: WindowParams,
@@ -1133,19 +1163,78 @@ impl PlatformWindow for WindowsWindow {
 
     fn draw(&self, scene: &Scene) {
         self.state.draw_coordinator.set_unpresented(false);
+        // Fork: only the scoped writer runs inside the draw. Legacy callbacks may reenter.
         let mirrored = {
             let mut renderer = self.state.renderer.borrow_mut();
-            renderer
-                .draw(scene, self.state.background_appearance.get())
-                .log_err();
-            renderer.take_mirrored()
+            let background = self.state.background_appearance.get();
+            let mut output = self.state.callbacks.output.borrow_mut();
+            let demand = &self.state.frame_demand;
+            #[cfg(feature = "d3d11")]
+            if matches!(*output, FrameOutput::Native(_) | FrameOutput::Regions(..)) {
+                // Fork: recovery may force a draw even under a shell cloak.
+                let presentation = demand.presentation(self.hwnd);
+                if !presentation.is_drawable() {
+                    self.state.force_render_pending.set(true);
+                    demand.request();
+                    return;
+                }
+                let cloaked = presentation == WindowPresentation::Offscreen;
+                if let FrameOutput::Regions(regions, callback) = &*output {
+                    let mut frames = SmallVec::<[MirrorFrame; 4]>::new();
+                    let drawn = renderer
+                        .draw_regions(scene, background, regions, !cloaked, &mut frames)
+                        .log_err();
+                    if drawn == Some(false) {
+                        return;
+                    }
+                    if cloaked {
+                        demand.defer_presentation();
+                    } else if drawn.is_some() {
+                        demand.needs_window_frame.store(false, Ordering::Release);
+                    }
+                    let callback = callback.clone();
+                    drop(output);
+                    drop(renderer);
+                    if let Ok(mut send) = callback.try_borrow_mut() {
+                        send(&frames);
+                    }
+                    return;
+                }
+                if let FrameOutput::Native(D3D11Output::Offscreen(callback)) = &mut *output
+                    && cloaked
+                {
+                    demand.defer_presentation();
+                    renderer
+                        .draw_offscreen(scene, background, callback)
+                        .log_err();
+                    return;
+                }
+            }
+            #[cfg(feature = "d3d11")]
+            if renderer.recovering() {
+                return;
+            }
+            let presented = match &mut *output {
+                #[cfg(feature = "d3d11")]
+                FrameOutput::Native(D3D11Output::Copy(callback)) => {
+                    renderer.draw_with_copy(scene, background, callback)
+                }
+                _ => renderer.draw(scene, background),
+            };
+            if presented.log_err().is_some() {
+                demand.needs_window_frame.store(false, Ordering::Release);
+            }
+            match &mut *output {
+                FrameOutput::Mirror(callback) => renderer
+                    .take_mirrored()
+                    .map(|frame| (callback.clone(), frame)),
+                _ => None,
+            }
         };
-        // Fork: the callback runs after the renderer's borrow is released.
-        if let Some(frame) = mirrored
-            && let Some(mut on_frame) = self.state.callbacks.mirrored.take()
+        if let Some((callback, frame)) = mirrored
+            && let Ok(mut on_frame) = callback.try_borrow_mut()
         {
             on_frame(frame);
-            self.state.callbacks.mirrored.set(Some(on_frame));
         }
     }
 
@@ -1154,12 +1243,27 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn mirror_frames(&self, on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {
-        self.state.frame_demand.set_mirrored(on_frame.is_some());
-        self.state
-            .renderer
-            .borrow_mut()
-            .set_mirroring(on_frame.is_some());
-        self.state.callbacks.mirrored.set(on_frame);
+        self.set_output(match on_frame {
+            Some(callback) => FrameOutput::Mirror(Rc::new(RefCell::new(callback))),
+            None => FrameOutput::Window,
+        });
+    }
+
+    // Fork: the output registration survives recovery, its textures do not.
+    #[cfg(feature = "d3d11")]
+    fn mirror_regions(&self, regions: Vec<Bounds<DevicePixels>>, on_frame: MirrorCallback) -> bool {
+        self.set_output(FrameOutput::Regions(
+            regions,
+            Rc::new(RefCell::new(on_frame)),
+        ));
+        true
+    }
+
+    // Fork: the renderer borrows the callback for this draw only.
+    #[cfg(feature = "d3d11")]
+    fn d3d11_output(&self, output: Option<D3D11Output>) -> bool {
+        self.set_output(output.map_or(FrameOutput::Window, FrameOutput::Native));
+        true
     }
 
     #[cfg(feature = "test-support")]

@@ -49,6 +49,10 @@ Drawing order and caching:
 
 Windows of another program:
 - `Window::mirror_frames`: each drawn frame copied into a shared texture.
+- `Window::mirror_regions`: one shared texture per crop, one flush, no Present under an app cloak. An empty list mirrors the whole frame.
+- `MirrorFrame::ready`: a shared D3D11 fence, signalled once the frame is in its texture, for readers on other devices.
+- `Window::d3d11_output`: copy before Present or, while app-cloaked, render directly into an app texture. Present the latest scene on reveal. Replaces `mirror_frames`.
+- `D3D11Frame::write_region`: clear and scissor damage in an existing offscreen texture. Fall back to full writes for scene reads, independent animation or missing driver support.
 - `Window::mirror_cursor`, `Window::hold_active`.
 - `Window::paint_surface` draws NV12 on D3D11, `Window::d3d11_device` (multithread protection on only once handed out).
 - `keystroke_in`: a key typed into another thread's window, in its layout. Shortcut tests compare US bindings with local key events.
@@ -76,6 +80,7 @@ Windows:
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation.
 - A failed composition swap chain falls back to a window one.
+- A window restored at another size (minimized, then maximized) resizes its renderer. A monitor whose refresh period is unknown falls back to its rate, then to 60 Hz: the division by zero ended the vsync thread. A render forced twice over draws once.
 - A nested message loop (COM, Wine) defers GPUI tasks and callbacks until the draw ends. D3D11 recovery keeps an owned snapshot.
 
 ## For code written for upstream

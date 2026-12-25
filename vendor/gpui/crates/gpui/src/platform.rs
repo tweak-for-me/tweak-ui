@@ -1,4 +1,9 @@
 mod app_menu;
+// Fork: a draw-scoped destination, never a borrowed swap chain buffer.
+#[cfg(target_os = "windows")]
+mod d3d11;
+#[cfg(target_os = "windows")]
+pub use d3d11::{D3D11Frame, D3D11Output};
 mod keyboard;
 mod keystroke;
 mod platform_info;
@@ -1299,7 +1304,23 @@ pub struct MirrorFrame {
     /// The PCI device id (`DXGI_ADAPTER_DESC.DeviceId`) of the GPU the texture lives on: another process opens it
     /// only on the same one.
     pub adapter: u32,
+    /// `None` before Windows 10 1703.
+    pub ready: Option<MirrorFence>,
 }
+
+/// Fork: what a reader on another device waits for before it copies: a flush does not order two devices.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MirrorFence {
+    /// An `ID3D11Fence`'s shared handle in this process, valid while the window's renderer keeps its device.
+    pub handle: usize,
+    /// What the fence reaches once the frame is in the texture.
+    pub value: u64,
+}
+
+/// Fork: the complete batch in source order, or an empty slice on failure.
+#[cfg(target_os = "windows")]
+pub type MirrorCallback = Box<dyn FnMut(&[MirrorFrame])>;
 
 #[expect(missing_docs)]
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
@@ -1507,6 +1528,22 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Fork: copies each drawn frame into a shared texture and calls `on_frame` after the copy; `None` stops.
     #[cfg(target_os = "windows")]
     fn mirror_frames(&self, _on_frame: Option<Box<dyn FnMut(MirrorFrame)>>) {}
+
+    /// Fork: see `Window::mirror_regions`.
+    #[cfg(target_os = "windows")]
+    fn mirror_regions(
+        &self,
+        _regions: Vec<Bounds<DevicePixels>>,
+        _on_frame: MirrorCallback,
+    ) -> bool {
+        false
+    }
+
+    /// Fork: see `Window::d3d11_output`.
+    #[cfg(target_os = "windows")]
+    fn d3d11_output(&self, _output: Option<D3D11Output>) -> bool {
+        false
+    }
 
     // Linux specific methods
     fn inner_window_bounds(&self) -> WindowBounds {

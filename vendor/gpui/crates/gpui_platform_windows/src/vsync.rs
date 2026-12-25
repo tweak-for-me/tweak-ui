@@ -43,6 +43,8 @@ pub(crate) struct FrameDemand {
         Option<gpui_scheduler::Instant>,
     )>,
     mirrored: AtomicBool,
+    /// Fork: the latest scene has not reached the window swap chain.
+    pub(crate) needs_window_frame: AtomicBool,
     /// The window that may cover this one, 0 for none.
     cover: AtomicIsize,
     worker: Arc<VsyncWorker>,
@@ -53,8 +55,16 @@ impl FrameDemand {
         Self {
             asked: Mutex::default(),
             mirrored: AtomicBool::new(false),
+            needs_window_frame: AtomicBool::new(false),
             cover: AtomicIsize::new(0),
             worker,
+        }
+    }
+
+    // Fork: the worker may have gone idle during the first offscreen draw.
+    pub(crate) fn defer_presentation(&self) {
+        if !self.needs_window_frame.swap(true, Ordering::AcqRel) {
+            self.worker.wake();
         }
     }
 
@@ -158,23 +168,22 @@ fn get_dwm_interval() -> Result<Duration> {
         ..Default::default()
     };
     unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut timing_info) }?;
-    let interval = retrieve_duration(timing_info.qpcRefreshPeriod, *QPC_TICKS_PER_SECOND);
-    // Check for interval values that are impossibly low. A 29 microsecond
-    // interval was seen (from a qpcRefreshPeriod of 60).
-    if interval < VSYNC_INTERVAL_THRESHOLD {
-        Ok(retrieve_duration(
-            timing_info.rateRefresh.uiDenominator as u64,
-            timing_info.rateRefresh.uiNumerator as u64,
-        ))
-    } else {
-        Ok(interval)
-    }
+    let rate = timing_info.rateRefresh;
+    first_plausible_interval([
+        (timing_info.qpcRefreshPeriod, *QPC_TICKS_PER_SECOND),
+        (rate.uiDenominator as u64, rate.uiNumerator as u64),
+    ])
+    .context("no plausible refresh period")
 }
 
-#[inline]
-fn retrieve_duration(counts: u64, ticks_per_second: u64) -> Duration {
-    let ticks_per_microsecond = ticks_per_second / 1_000_000;
-    Duration::from_micros(counts / ticks_per_microsecond)
+/// Fork: the rate's few ticks a second rounded to zero a microsecond and the division panicked.
+/// An impossibly low interval is skipped: 29 microseconds were seen (from a qpcRefreshPeriod of 60).
+fn first_plausible_interval(periods: [(u64, u64); 2]) -> Option<Duration> {
+    periods
+        .into_iter()
+        .filter_map(|(counts, per_second)| (counts * 1_000_000).checked_div(per_second))
+        .map(Duration::from_micros)
+        .find(|interval| *interval >= VSYNC_INTERVAL_THRESHOLD)
 }
 
 #[cfg(test)]
@@ -220,6 +229,21 @@ mod tests {
         for cover in [Some(1), None] {
             assert!(worker.woken_by(|| demand.set_cover(cover)));
         }
+    }
+
+    #[test]
+    fn an_implausible_period_falls_back_to_the_rate() {
+        const QPC: u64 = 10_000_000;
+        let interval = |period, rate| first_plausible_interval([(period, QPC), rate]);
+        assert_eq!(
+            interval(166_667, (1, 60)),
+            Some(Duration::from_micros(16_666))
+        );
+        assert_eq!(
+            interval(60, (1001, 120_000)),
+            Some(Duration::from_micros(8_341))
+        );
+        assert_eq!(interval(0, (1, 0)), None);
     }
 
     #[test]
