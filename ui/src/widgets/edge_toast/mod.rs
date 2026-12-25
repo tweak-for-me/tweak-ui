@@ -1,6 +1,7 @@
 //! Edge toasts: notes that slide in from a screen's edge into a box their caller keeps (`EDGE_AREA`, room for three
 //! cards) and go by themselves. They take no input but an action's and a close's: a key on one is a hint. A card has a tone's stripe, a lead (a glyph
-//! or a picture), a title, a detail and a trail; a pill, for a line alone, a dot, the title and the trail.
+//! or a picture), a title, a detail and a trail; a pill, for a line alone, a dot, the title and the trail. `edge_value` is
+//! a pill for what a control is at.
 
 mod card;
 mod stack;
@@ -11,8 +12,10 @@ use gpui_kit::{
     App, Context, ElementId, HoverListenerMode, Hsla, ImageSource, IntoElement, Pixels, Render, RenderImage, SharedString, Size, Task,
     Window, div, prelude::*, px,
 };
-use stack::Stack;
+use stack::{Shown, Stack};
+use web_time::Instant;
 
+use card::Pose;
 pub use card::{edge_card, edge_stack};
 
 use crate::{
@@ -21,6 +24,10 @@ use crate::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a pushed toast's dot flashes, and a line runs across.
+const FLASH: Duration = Duration::from_millis(400);
+/// How long a value takes to roll into its place.
+const ROLL: Duration = Duration::from_millis(140);
 
 /// The box the stack takes at most: three cards.
 pub const EDGE_AREA: Size<Pixels> =
@@ -37,8 +44,20 @@ pub struct EdgeToast {
     trail: Trail,
     timeout: Duration,
     look: EdgeLook,
+    line: Line,
     action: Option<(SharedString, Act)>,
     closable: bool,
+}
+
+/// What the line at the bottom shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    /// The time left.
+    Time,
+    /// A value's place in its range, 0 to 1.
+    Level(f32),
+    /// It runs across once.
+    Sweep,
 }
 
 #[derive(Clone)]
@@ -66,6 +85,8 @@ pub enum Trail {
     Labeled(SharedString, SharedString),
     /// A count, as "12 / 40".
     Count(SharedString),
+    /// What a control is at, in the tone.
+    Value(SharedString),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,7 +94,7 @@ pub enum EdgeLook {
     /// Two lines, with a lead.
     #[default]
     Card,
-    /// One line: a dot, the title, the trail.
+    /// One line: a dot, hollow in the neutral tone, the title, the trail.
     Pill,
 }
 
@@ -87,9 +108,17 @@ pub fn edge_toast(title: impl Into<SharedString>) -> EdgeToast {
         trail: Trail::None,
         timeout: TIMEOUT,
         look: EdgeLook::Card,
+        line: Line::Time,
         action: None,
         closable: false,
     }
+}
+
+/// What the control `title` is at now, as a pill whose line shows `level`, not its time. It never waits for a place: the
+/// oldest toast leaves for it. Pushed again under its key, even while it leaves, it stays where it is: its dot flashes
+/// and the new value rolls in.
+pub fn edge_value(title: impl Into<SharedString>, value: impl Into<SharedString>) -> EdgeToast {
+    edge_toast(title).look(EdgeLook::Pill).trail(Trail::Value(one_line(value.into()))).level(0.)
 }
 
 impl EdgeToast {
@@ -139,6 +168,18 @@ impl EdgeToast {
         self
     }
 
+    /// An `edge_value`'s place in its range, 0 to 1, on its line: a switch's is full or empty.
+    pub fn level(mut self, level: f32) -> Self {
+        self.line = Line::Level(level.clamp(0., 1.));
+        self
+    }
+
+    /// An `edge_value` of something done, with no level: its line runs across once.
+    pub fn sweep(mut self) -> Self {
+        self.line = Line::Sweep;
+        self
+    }
+
     /// A text button after the trail: a press runs `on_press` and the toast leaves at once. It makes the toast closable.
     pub fn action(mut self, label: impl Into<SharedString>, on_press: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.action = Some((label.into(), Rc::new(on_press)));
@@ -150,6 +191,18 @@ impl EdgeToast {
     pub fn closable(mut self) -> Self {
         self.closable = true;
         self
+    }
+
+    fn live(&self) -> bool {
+        self.line != Line::Time
+    }
+
+    fn value(&self) -> Option<&SharedString> {
+        if let Trail::Value(value) = &self.trail { Some(value) } else { None }
+    }
+
+    fn level_of(&self) -> Option<f32> {
+        if let Line::Level(level) = self.line { Some(level) } else { None }
     }
 
     fn color(&self, cx: &App) -> Hsla {
@@ -179,7 +232,7 @@ impl EdgeToast {
 
 /// `toast` drawn as a card on `side`, come in as far as `came`, with no bar: for a host of its own (the window's `Toasts`).
 pub(crate) fn face(id: u64, toast: &EdgeToast, side: Side, came: f32, cx: &App) -> gpui_kit::Div {
-    card::card(id, toast, side, came, None, None, cx)
+    card::card(id, toast, side, Pose { came, ..Pose::REST }, None, cx)
 }
 
 /// A cut text still breaks at a newline, past the card's fixed height.
@@ -288,7 +341,7 @@ impl Render for EdgeToasts {
             }
         }
         let (now, full, side) = (cx.background_executor().now(), motion::full(cx), self.side);
-        let mut top = 0.;
+        let (mut top, mut moving) = (0., false);
         let mut root = div().relative().size_full();
         for shown in &self.stack.shown {
             let came = motion::arrive(ElementId::from(("edge-toast", shown.id)), shown.gone.is_none(), window, cx).progress;
@@ -296,6 +349,16 @@ impl Render for EdgeToasts {
             top += card::height(shown.toast.look) + card::GAP;
             let away = px(-(1. - came) * card::WIDTH);
             let (id, closable) = (shown.id, shown.toast.closable);
+            let live = shown.toast.live();
+            let flash = if full && live { along(FLASH, shown, now) } else { 1. };
+            let bar = match shown.toast.line {
+                Line::Time => full.then(|| (0., shown.left(now))),
+                Line::Level(level) => Some((0., motion::slide_to(ElementId::from(("edge-toast-level", id)), level, window, cx))),
+                Line::Sweep => (flash < 1.).then(|| sweep(flash)),
+            };
+            let roll = if full { shown.from * (1. - motion::smooth(along(ROLL, shown, now))) } else { 0. };
+            moving |= full && (flash < 1. || !live && shown.gone.is_none() && shown.held.is_none());
+            let pose = Pose { came, bar, flash, roll };
             let act = shown.toast.action.as_ref().map(|(_, act)| act.clone());
             // A leaving card's buttons are no stops: what they would dismiss is gone.
             let leave = (closable && shown.gone.is_none()).then(|| -> card::OnLeave {
@@ -309,7 +372,7 @@ impl Render for EdgeToasts {
                     }
                 }))
             });
-            let card = card::card(id, &shown.toast, side, came, full.then(|| shown.left(now)), leave.as_ref(), cx);
+            let card = card::card(id, &shown.toast, side, pose, leave.as_ref(), cx);
             // A plain card's hover state must not carry over to a closable one pushed in its place.
             let card = card.id(ElementId::from((if closable { "edge-toast-held" } else { "edge-toast-card" }, id))).absolute().top(px(at));
             // Only these cards take the pointer: the rest of the host lets it through.
@@ -323,11 +386,22 @@ impl Render for EdgeToasts {
                 _ => card.right(away),
             });
         }
-        if full && self.stack.shown.iter().any(|shown| shown.gone.is_none()) {
+        if moving {
             window.request_animation_frame();
         }
         root
     }
+}
+
+/// How far `shown` is along `time` since it was pushed, 0 to 1.
+fn along(time: Duration, shown: &Shown, now: Instant) -> f32 {
+    (now.saturating_duration_since(shown.pushed).as_secs_f32() / time.as_secs_f32()).min(1.)
+}
+
+/// The ends of a line that grows across from its start, then lets go of it.
+fn sweep(at: f32) -> (f32, f32) {
+    let at = motion::smooth(at) * 2.;
+    ((at - 1.).max(0.), at.min(1.))
 }
 
 #[cfg(test)]

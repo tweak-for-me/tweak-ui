@@ -1,12 +1,13 @@
 //! The stack's lifecycle, without a window: at most `LIMIT` shown, the newest first, the rest waiting their turn; a key
-//! shown or waiting is replaced in place; a toast's time runs only while it is shown, then it leaves for `LEAVE`.
+//! shown or waiting is replaced in place; a toast's time runs only while it is shown, then it leaves for `LEAVE`. A
+//! control's value never waits: the oldest leaves for it, and one leaving comes back.
 
 use std::{collections::VecDeque, mem};
 
 use gpui_kit::SharedString;
 use web_time::Instant;
 
-use super::EdgeToast;
+use super::{EdgeToast, ROLL};
 use crate::motion::LEAVE;
 
 pub(super) const LIMIT: usize = 3;
@@ -16,6 +17,10 @@ pub(super) struct Shown {
     key: SharedString,
     pub toast: EdgeToast,
     pub ends: Instant,
+    /// When it was last pushed.
+    pub pushed: Instant,
+    /// Where its value came from then, in its height: below (1), above (-1), or its place.
+    pub from: f32,
     /// Leaving: when its exit ends.
     pub gone: Option<Instant>,
     /// Since when the pointer is on its card: its time waits.
@@ -23,6 +28,28 @@ pub(super) struct Shown {
 }
 
 impl Shown {
+    fn new(id: u64, key: SharedString, toast: EdgeToast, now: Instant) -> Self {
+        Self { id, key, ends: now + toast.timeout, toast, pushed: now, from: 0., gone: None, held: None }
+    }
+
+    fn replace(&mut self, toast: EdgeToast, now: Instant) -> EdgeToast {
+        // Pushed faster than it rolls, a value would never be in its place to read.
+        let still = now.saturating_duration_since(self.pushed) < ROLL || toast.value() == self.toast.value();
+        self.from = match toast.level_of() < self.toast.level_of() {
+            _ if still => 0.,
+            true => -1.,
+            false => 1.,
+        };
+        (self.ends, self.pushed, self.gone) = (now + toast.timeout, now, None);
+        // A card that takes no pointer gets no hover end.
+        self.held = self.held.filter(|_| toast.closable).map(|_| now);
+        mem::replace(&mut self.toast, toast)
+    }
+
+    fn leave(&mut self, now: Instant) {
+        self.gone = Some(now + LEAVE);
+    }
+
     /// How much of its time is left, 0 to 1.
     pub fn left(&self, now: Instant) -> f32 {
         let total = self.toast.timeout.as_secs_f32().max(f32::MIN_POSITIVE);
@@ -45,11 +72,19 @@ pub(super) struct Stack {
 impl Stack {
     /// The toast it replaced, if any.
     pub fn push(&mut self, key: SharedString, toast: EdgeToast, now: Instant) -> Option<EdgeToast> {
-        if let Some(shown) = self.shown.iter_mut().find(|shown| shown.key == key && shown.gone.is_none()) {
-            shown.ends = now + toast.timeout;
-            // A card that takes no pointer gets no hover end.
-            shown.held = shown.held.filter(|_| toast.closable).map(|_| now);
-            return Some(mem::replace(&mut shown.toast, toast));
+        let live = toast.live();
+        if live {
+            let mut others = self.shown.iter_mut().filter(|shown| shown.gone.is_none() && shown.key != key);
+            if let Some(oldest) = others.nth(LIMIT - 1) {
+                oldest.leave(now);
+            }
+        }
+        if let Some(shown) = self.shown.iter_mut().find(|shown| shown.key == key && (live || shown.gone.is_none())) {
+            return Some(shown.replace(toast, now));
+        }
+        if live {
+            self.show(key, toast, now);
+            return None;
         }
         if let Some((_, waiting)) = self.waiting.iter_mut().find(|(waiting, _)| *waiting == key) {
             return Some(mem::replace(waiting, toast));
@@ -65,7 +100,7 @@ impl Stack {
             return self.waiting.remove(at).map(|(_, toast)| toast);
         }
         if let Some(shown) = self.shown.iter_mut().find(|shown| shown.key == key && shown.gone.is_none()) {
-            shown.gone = Some(now + LEAVE);
+            shown.leave(now);
         }
         None
     }
@@ -73,7 +108,7 @@ impl Stack {
     /// One shown toast leaves; whether it was still staying.
     pub fn dismiss_shown(&mut self, id: u64, now: Instant) -> bool {
         let Some(shown) = self.shown.iter_mut().find(|shown| shown.id == id && shown.gone.is_none()) else { return false };
-        shown.gone = Some(now + LEAVE);
+        shown.leave(now);
         true
     }
 
@@ -94,7 +129,7 @@ impl Stack {
     pub fn advance(&mut self, now: Instant) -> Vec<EdgeToast> {
         for shown in &mut self.shown {
             if shown.expires().is_some_and(|ends| ends <= now) {
-                shown.gone = Some(now + LEAVE);
+                shown.leave(now);
             }
         }
         let gone = self.shown.extract_if(.., |shown| shown.gone.is_some_and(|gone| gone <= now)).map(|shown| shown.toast).collect();
@@ -124,9 +159,13 @@ impl Stack {
     fn admit(&mut self, now: Instant) {
         while self.shown.len() < LIMIT {
             let Some((key, toast)) = self.waiting.pop_front() else { break };
-            self.shown.insert(0, Shown { id: self.next, key, ends: now + toast.timeout, toast, gone: None, held: None });
-            self.next += 1;
+            self.show(key, toast, now);
         }
+    }
+
+    fn show(&mut self, key: SharedString, toast: EdgeToast, now: Instant) {
+        self.shown.insert(0, Shown::new(self.next, key, toast, now));
+        self.next += 1;
     }
 }
 
@@ -135,7 +174,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::widgets::edge_toast;
+    use crate::widgets::{edge_toast, edge_value};
 
     const TTL: Duration = Duration::from_secs(5);
 
@@ -221,6 +260,61 @@ mod tests {
         assert_eq!(titles(&stack), ["a"]);
         stack.hold(id, false, now + Duration::from_secs(12));
         assert_eq!(stack.shown[0].ends, now + TTL + Duration::from_secs(10));
+    }
+
+    fn staying(stack: &Stack) -> Vec<&str> {
+        stack.shown.iter().filter(|shown| shown.gone.is_none()).map(|shown| &*shown.toast.title).collect()
+    }
+
+    #[test]
+    fn a_value_shows_at_once_and_the_oldest_leaves_for_it() {
+        let (mut stack, now) = (Stack::default(), Instant::now());
+        for key in ["a", "b", "c", "d"] {
+            push(&mut stack, key, now);
+        }
+        for key in ["x", "y"] {
+            stack.push(key.into(), edge_value(key, "On").timeout(TTL), now);
+        }
+        assert_eq!(staying(&stack), ["y", "x", "c"]);
+        stack.advance(now + LEAVE);
+        assert_eq!(titles(&stack), ["y", "x", "c"], "the one waiting still waits");
+        stack.advance(now + TTL + LEAVE);
+        stack.advance(now + TTL + LEAVE * 2);
+        assert_eq!(titles(&stack), ["d"]);
+    }
+
+    #[test]
+    fn a_value_pushed_again_comes_back_from_leaving() {
+        let (mut stack, now) = (Stack::default(), Instant::now());
+        let value = |value: &'static str| edge_value("God", value).timeout(TTL);
+        stack.push("god".into(), value("On"), now);
+        stack.advance(now + TTL);
+        let (id, back) = (stack.shown[0].id, now + TTL + LEAVE / 2);
+        stack.push("god".into(), value("Off"), back);
+        assert_eq!((staying(&stack), stack.shown[0].id), (vec!["God"], id), "never a second one");
+        assert_eq!(stack.deadline(), Some(back + TTL));
+    }
+
+    #[test]
+    fn a_value_that_comes_back_takes_the_oldest_ones_place() {
+        let (mut stack, now) = (Stack::default(), Instant::now());
+        for key in ["a", "b", "c", "d", "a"] {
+            stack.push(key.into(), edge_value(key, "On").timeout(TTL), now);
+        }
+        assert_eq!(staying(&stack), ["d", "c", "a"]);
+    }
+
+    #[test]
+    fn a_value_rolls_the_way_its_level_goes_unless_pushed_faster_than_it_rolls() {
+        let (mut stack, mut now) = (Stack::default(), Instant::now());
+        let mut from = |level: f32, wait| {
+            now += wait;
+            stack.push("speed".into(), edge_value("Speed", level.to_string()).level(level), now);
+            stack.shown[0].from
+        };
+        assert_eq!([from(0.5, ROLL), from(0.6, ROLL), from(0.4, ROLL)], [0., 1., -1.]);
+        assert_eq!(from(0.4, ROLL), 0., "the same value has nowhere to roll from");
+        assert_eq!(from(0.6, ROLL / 2), 0.);
     }
 
     #[test]
