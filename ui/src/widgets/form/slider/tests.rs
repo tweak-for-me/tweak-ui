@@ -7,10 +7,11 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, Axis, Bounds, Context, FocusHandle, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PlatformInput, Render, ScrollDelta, ScrollEvent, TestAppContext, Window, WindowHandle, div, point, prelude::*, px, size,
+    PlatformInput, Render, TestAppContext, Window, WindowHandle, div, point, prelude::*, px, size,
 };
 
 mod touch;
+mod wheel;
 
 use super::{
     Slider,
@@ -201,9 +202,10 @@ struct Spec {
     vertical: bool,
     disabled: bool,
     steps: u8,
+    wheel: bool,
 }
 
-const VALUE: Spec = Spec { range: false, top: 4., span: (1., 3.), vertical: false, disabled: false, steps: 5 };
+const VALUE: Spec = Spec { range: false, top: 4., span: (1., 3.), vertical: false, disabled: false, steps: 5, wheel: true };
 const RANGE: Spec = Spec { range: true, ..VALUE };
 
 /// A slider by a stop after it, with what it sends and is asked to say kept, and how often it was drawn.
@@ -226,7 +228,7 @@ impl Render for Page {
         } else {
             Slider::new("page", "Page", spec.top / 2., (0., spec.top), move |value, _, _| sent.borrow_mut().push((value, value)))
         };
-        let slider = slider.steps(spec.steps).look(SliderLook::Bar).disabled(spec.disabled).label(move |value| {
+        let slider = slider.steps(spec.steps).wheel(spec.wheel).look(SliderLook::Bar).disabled(spec.disabled).label(move |value| {
             asked.borrow_mut().push(value);
             format!("{value}")
         });
@@ -307,15 +309,6 @@ fn drag(position: gpui_kit::Point<gpui_kit::Pixels>) -> PlatformInput {
     PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Default::default() })
 }
 
-/// The wheel over the middle of the slider, `x` and `y` of it, positive `y` up.
-fn scroll(x: f32, y: f32) -> PlatformInput {
-    PlatformInput::Scroll(ScrollEvent {
-        position: point(px(100.), px(20.)),
-        delta: ScrollDelta::Pixels(point(px(x), px(y))),
-        ..Default::default()
-    })
-}
-
 #[test]
 fn a_press_on_a_range_moves_the_knob_it_is_nearer_to() {
     let Rig { mut cx, window, sent, .. } = page(RANGE);
@@ -371,17 +364,6 @@ fn a_press_gives_the_focus_to_the_knob_it_took() {
     sent.borrow_mut().clear();
     press(&mut cx, window, "right");
     assert_eq!(*sent.borrow(), [(1., 4.)], "the second knob, which the press took");
-}
-
-#[test]
-fn a_stepped_slider_takes_the_wheel_up_and_down_and_leaves_a_sideways_scroll_to_the_page() {
-    let Rig { mut cx, window, sent, scrolled, .. } = page(VALUE);
-    mouse(&mut cx, window, scroll(10., 0.));
-    assert!(sent.borrow().is_empty(), "a sideways scroll is not a step: {:?}", sent.borrow());
-    assert_eq!(scrolled.get(), 1, "the page gets it");
-    mouse(&mut cx, window, scroll(0., 10.));
-    assert_eq!(*sent.borrow(), [(3., 3.)]);
-    assert_eq!(scrolled.get(), 1, "and a step is the slider's alone");
 }
 
 #[test]

@@ -218,7 +218,7 @@ Keyboard:
   moved and comes back to the current item. An item's focus is kept under its own id: a reorder keeps it. In a radio
   group (segmented) the arrows, Home and End pick and focus; in a list (`ListBox`) they move the focus only, Enter
   and Space pick; a pop's list is no stop, opening it gives the focus. A slider steps by its step,
-  else a hundredth of its range, by the arrows, the wheel and assistive tech's increment.
+  else a hundredth of its range, by the arrows and assistive tech's increment, and by the wheel once it is given it.
 - A select opens on a press, Down or Up, with the focus on its current option; the list's keys are a list's. A pick
   or Escape closes it with the focus back on the trigger; Tab and Shift-Tab close it and move on from the trigger.
 - Escape is the kit's `Dismiss`: the innermost handler around the focus closes its pop, an open list before the app's
@@ -274,8 +274,9 @@ and `to`) is what is drawn and what is sent, a press takes the nearer knob (the 
 lets the pointer pick), the knobs do not pass each other, and each knob is a tab stop with its own focus handle: the second is a
 box over the first, so a ring and a press land on the whole slider and the press gives the focus to the knob it took.
 Touch uses `Window::on_axis_drag`. The kit previews locally, sends the release position once and discards cancelled previews.
-A stepped track handles the wheel but passes touch scrolling through. The gpui-base 1.0 track writes on contact and treats
-cancellation as release, so it cannot replace this controlled slider in a scrolling list.
+A stepped track takes the wheel only while `.wheel(true)`, as a list scrolled past it would change its value, and passes touch
+scrolling through. The gpui-base 1.0 track writes on contact and treats cancellation as release, so it cannot replace this
+controlled slider in a scrolling list.
 
 Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat (`widgets::checkbox`). Form: `switch` (`switch_pair`: the off-on pair whatever the pick; `.dense()` narrows the cells, not the thumb track),
 `checkbox` (a builder; `Check::Mixed` for a select-all; `.labelled()` draws its name beside the box, the whole row one control), `check_tile` (a builder: a large choice card that is a checkbox, a header of the checkbox's box and the name in `Lead` over the caller's children; accent edge and soft fill when checked; `.on_press`, `.disabled`; the box is the labelled checkbox's, `checkbox::tick`), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
