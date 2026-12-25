@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{AnyView, App, AppContext, Context, Entity, Image, ImageFormat, IntoElement, Render, Window, div, prelude::*, rgb};
 use tweak_ui::{
     Role,
     widgets::{
-        EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Press, Side, Size, Trail, Variant, button, edge_stack, edge_toast, hint, segmented,
-        well,
+        EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Press, Side, Size, Trail, Variant, button, edge_stack, edge_toast, edge_value, hint,
+        segmented, well,
     },
 };
 
@@ -18,12 +18,14 @@ struct Demo {
     toasts: Entity<EdgeToasts>,
     pushed: u32,
     scene: Arc<Image>,
+    values: [(&'static str, bool); 4],
+    speed: f32,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     let toasts = cx.new(|_| EdgeToasts::default());
     let scene = Arc::new(Image::from_bytes(ImageFormat::Svg, SCENE.as_bytes().to_vec()));
-    view(cx, |_| Demo { toasts, pushed: 0, scene })
+    view(cx, |_| Demo { toasts, pushed: 0, scene, values: ["Shield", "Ammo", "Night", "Doors"].map(|name| (name, false)), speed: 1. })
 }
 
 /// A toast with an action, and one that is only closable: both take the pointer over their card and wait under it.
@@ -31,6 +33,26 @@ fn handed() -> [EdgeToast; 2] {
     [
         edge_toast("Removed").detail("Three items").action("Undo", |_, _| {}),
         edge_toast("Saved a shot").detail("Stays while the pointer is on it").role(Role::Success).closable(),
+    ]
+}
+
+fn switched(name: &'static str, on: bool) -> EdgeToast {
+    let toast = edge_value(name, if on { "On" } else { "Off" });
+    toast.role(if on { Role::Accent } else { Role::Neutral }).level(f32::from(on)).timeout(Duration::from_secs(2))
+}
+
+fn speed(speed: f32) -> EdgeToast {
+    edge_value("Speed", format!("{speed}")).level((speed - 0.5) / 3.5).timeout(Duration::from_secs(2))
+}
+
+fn values() -> [EdgeToast; 6] {
+    [
+        switched("Shield", true),
+        switched("Shield", false),
+        speed(1.5),
+        edge_value("Weather", "Storm"),
+        edge_value("Doors", "Not applied").role(Role::Danger),
+        edge_value("A control with a name too long for the pill", "A value too long for its half"),
     ]
 }
 
@@ -71,6 +93,25 @@ impl Render for Demo {
                     demo.toasts.update(cx, |toasts, cx| toasts.push(key, toast, cx));
                 }))
         };
+        let switches = self.values.into_iter().enumerate().map(|(at, (name, _))| {
+            button(name, name, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(move |demo, _, _, cx| {
+                demo.values[at].1 = !demo.values[at].1;
+                let toast = switched(name, demo.values[at].1);
+                demo.toasts.update(cx, |toasts, cx| toasts.push(name, toast, cx));
+            }))
+        });
+        let steps = [("slower", "Speed -", -0.25), ("faster", "Speed +", 0.25)].map(|(id, label, by)| {
+            button(id, label, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(move |demo, _, _, cx| {
+                demo.speed = (demo.speed + by).clamp(0.5, 4.);
+                let toast = speed(demo.speed);
+                demo.toasts.update(cx, |toasts, cx| toasts.push("speed", toast, cx));
+            }))
+        });
+        let give = button("give", "Give", Variant::Outline, Role::Neutral, Size::Md, cx).on_press(cx.listener(|demo, _, _, cx| {
+            let toast = edge_value("Give", "Done").sweep().timeout(Duration::from_secs(2));
+            demo.toasts.update(cx, |toasts, cx| toasts.push("give", toast, cx));
+        }));
+        let pushes = row(cx).children(switches).children(steps).child(give);
         let [removed, closable] = handed();
         let now = self.toasts.read(cx).side();
         let picker = segmented("side", "Side", ["Left", "Right"], usize::from(now != Side::Left), {
@@ -93,9 +134,15 @@ impl Render for Demo {
                     .child(hint("A 16:9 picture in the glyph's place; `tint` a tone of any color, with no stock glyph; danger's own.", cx)),
             )
             .child(
+                section("VALUES", cx)
+                    .child(div().id("values").child(edge_stack(&values(), now, cx).w(EDGE_AREA.width)))
+                    .child(hint("What a control is at: the line shows the value, not the time. The neutral tone's dot is hollow: off.", cx)),
+            )
+            .child(
                 section("STACK", cx)
                     .child(row(cx).child(push("new", "Push", None, cx)).child(push("same", "Push the same key", Some("same"), cx)).child(picker))
                     .child(row(cx).child(undo("undo", removed, cx)).child(undo("close", closable, cx)))
+                    .child(pushes)
                     .child(area)
                     .child(hint(
                         "It slides in from its side, the newest on top; three show and the rest wait. The same key is replaced in place, its time anew. The bar drains while it shows. One with an action or a close takes the pointer over its card, waits while it is there and leaves when it is pressed; `action` is `Removed, Undo`, a key pushed again replaces it.",

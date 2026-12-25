@@ -57,7 +57,7 @@ pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
 pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, root_context};
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, Modal, dialog, dialog_card, modal};
-pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast};
+pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast, edge_value};
 pub use feedback::{Callout, DropTarget, Progress, Shade, callout, drop_target, progress, spinner};
 pub use form::{
     Check, CheckTile, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, check_tile,
