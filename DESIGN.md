@@ -440,7 +440,9 @@ the user's bound), not an engine. What to reuse, and how the layers meet, is a r
 `element.tip(tip("Save").side(Side::Top).delay(..))` (`WithTip`, last in the chain; `.tipped()` says the control's own name; `tipped(key, element, tip)` for
 what has no id). The timing and the placement are gpui-base's `TooltipOverlay` and `Positioner`: a delay before a tip
 shows (500 ms), a grace period (300 ms) in which the next shows at once, the preferred side flipped to the opposite one
-and shifted into the window when it does not fit. A side is a preference, never a promise. The kit adds three things:
+and shifted into the window when it does not fit. A side is a preference, never a promise. `.body(..)` shows content in
+place of the text (a preview of what a press opens), made only as it is drawn; nothing in it takes the pointer, and the
+text stays its name. The kit adds three things:
 
 - The look: `pop_toward`'s body (the pop's material, and its nose when the theme has noses), the tag text role, a
   maximum width, `Role::Tooltip`. The nose follows a flip or a shift: it is cut at paint from the body's and the

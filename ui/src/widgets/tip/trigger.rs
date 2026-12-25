@@ -170,13 +170,13 @@ impl Trigger {
         if !self.tip.worth() {
             return;
         }
-        let (text, side, lifetime, target) = (self.tip.text.clone(), self.tip.side, self.lifetime.clone(), self.bounds);
+        let (tip, side, lifetime, target) = (self.tip.clone(), self.tip.side, self.lifetime.clone(), self.bounds);
         self.handle.state.borrow_mut().active =
             Some(Active { id: self.id.clone(), lifetime: self.lifetime.clone(), shown: self.bounds, now: self.bounds });
         let mut request = TooltipRequest::new(self.bounds, move |_, cx| -> AnyView {
             // A trigger gone while the delay ran shows nothing.
             match lifetime.upgrade() {
-                Some(_) => cx.new(|_| View { text: text.clone(), target, side }).into(),
+                Some(_) => cx.new(|_| View { tip: tip.clone(), target }).into(),
                 None => cx.new(|_| Empty).into(),
             }
         })

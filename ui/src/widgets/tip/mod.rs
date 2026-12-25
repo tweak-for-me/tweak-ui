@@ -9,11 +9,11 @@ mod pinned;
 mod tests;
 mod trigger;
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    App, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role as Aria, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, TextLayout, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role as Aria, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, TextLayout, Window, div, prelude::*, px,
 };
 
 pub use layer::TipLayer;
@@ -30,17 +30,27 @@ use crate::{
 #[derive(Clone)]
 pub struct Tip {
     text: SharedString,
+    body: Option<Body>,
     side: Side,
     delay: Option<Duration>,
     /// The layout of the text it is for, when it has something to say only while that text is cut short.
     cut: Option<TextLayout>,
 }
 
+type Body = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
 pub fn tip(text: impl Into<SharedString>) -> Tip {
-    Tip { text: text.into(), side: Side::Top, delay: None, cut: None }
+    Tip { text: text.into(), body: None, side: Side::Top, delay: None, cut: None }
 }
 
 impl Tip {
+    /// What it shows in place of its text, which stays its name: a preview of what a press opens. Made as it is drawn;
+    /// put nothing to press in it: it goes with the pointer.
+    pub fn body<E: IntoElement>(mut self, body: impl Fn(&mut Window, &mut App) -> E + 'static) -> Self {
+        self.body = Some(Rc::new(move |window, cx| body(window, cx).into_any_element()));
+        self
+    }
+
     /// The side of the element it prefers, above it by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
@@ -83,32 +93,36 @@ pub trait WithTip: StatefulInteractiveElement + IntoElement + Sized {
 impl<E: StatefulInteractiveElement + IntoElement> WithTip for E {}
 
 struct View {
-    text: SharedString,
+    tip: Tip,
     target: Bounds<Pixels>,
-    side: Side,
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
-        tests::SHOWN.with(|shown| shown.borrow_mut().push(self.text.clone()));
+        tests::SHOWN.with(|shown| shown.borrow_mut().push(self.tip.text.clone()));
         let (body, gap) = pop_beside(self.target, cx);
-        let body = face(body, self.text.clone(), cx);
+        let body = face(body, &self.tip, window, cx);
         // The gap the nose needs, on the placement's axis and on both of its sides: the overlay measures what it
         // places, and the side it lands on is not known here. A tip flips a gap sooner than it must.
-        div().map(|wrap| if self.side.vertical() { wrap.py(gap) } else { wrap.px(gap) }).child(body)
+        div().map(|wrap| if self.tip.side.vertical() { wrap.py(gap) } else { wrap.px(gap) }).child(body)
     }
 }
 
-/// A tip's body in `pop`, saying `said`.
-fn face(pop: Div, said: SharedString, cx: &App) -> Stateful<Div> {
+/// `tip` in `pop`: its body, else its text.
+fn face(pop: Div, tip: &Tip, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let body = tip.body.as_ref().map(|body| body(window, cx));
     let t = tokens(cx);
+    let (width, said) = match body {
+        Some(body) => (320., body),
+        None => (240., text(Text::Tag, tip.text.clone(), cx).into_any_element()),
+    };
     pop.id("tip")
         .role(Aria::Tooltip)
-        .aria_label(said.clone())
+        .aria_label(tip.text.clone())
         .px(t.u(2.5))
         .py(t.u(1.5))
-        .max_w(px(240.))
+        .max_w(px(width))
         .text_color(t.color.text_1)
-        .child(text(Text::Tag, said, cx))
+        .child(said)
 }

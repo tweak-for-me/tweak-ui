@@ -21,6 +21,8 @@ use crate::{
 thread_local! {
     /// The text of every tip view drawn, in order.
     pub(super) static SHOWN: RefCell<Vec<SharedString>> = const { RefCell::new(Vec::new()) };
+    /// How many times A's body was made.
+    static BODIES: Cell<usize> = const { Cell::new(0) };
 }
 
 const LONG: &str = "A name too long for a narrow box";
@@ -37,7 +39,10 @@ impl Render for Scene {
         let b = (!self.gone).then(|| div().id("b").w(px(100.)).h(px(40.)).tip(tip("B")));
         div()
             .size_full()
-            .child(div().id("a").w(px(100.)).h(px(40.)).tip(tip("A")))
+            .child(div().id("a").w(px(100.)).h(px(40.)).tip(tip("A").body(|_, _| {
+                BODIES.set(BODIES.get() + 1);
+                "more than A"
+            })))
             .children(b)
             .child(checkbox("c", "C", Check::Off, cx).tip(tip("C")))
             .child(div().w(px(self.narrow_width)).h(px(30.)).child(clipped("narrow", Text::Body, LONG)))
@@ -152,6 +157,17 @@ fn a_tip_shows_after_the_delay_and_the_next_one_inside_the_grace_period_at_once(
     assert!(run.shown().contains(&"B".into()), "B, entered while A was up, shows at once");
     run.wait(400);
     assert!(run.shown().contains(&"B".into()), "and stays past A's grace period: A's leave is not B's");
+}
+
+#[test]
+fn a_tip_s_body_is_made_only_as_it_shows() {
+    BODIES.set(0);
+    let mut run = Run::new();
+    run.at(10., 10.);
+    run.wait(499);
+    assert_eq!(BODIES.get(), 0, "not for a page drawn, nor while it waits");
+    run.wait(1);
+    assert!(BODIES.get() > 0);
 }
 
 #[test]
