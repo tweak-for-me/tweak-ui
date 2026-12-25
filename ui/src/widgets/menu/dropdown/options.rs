@@ -2,11 +2,12 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, Window, div, point, prelude::*, px};
 
-use super::{Act, Dropdown, MenuEvent, Opened, Shown};
+use super::{Dropdown, MenuEvent, Opened, Shown};
 use crate::widgets::{
     Anchor, ListBox,
     anchor::anchor_if,
     menu::{
+        acts::Act,
         list::{HEAD, MENU_ROW, menu_head, windowed_row},
         pop::scrolled,
     },
@@ -50,7 +51,6 @@ impl Shown {
         }
         if first {
             held.revision += 1;
-            held.act_from = None;
             held.acts.clear();
         }
         first

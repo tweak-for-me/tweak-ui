@@ -9,7 +9,7 @@ use std::{
 use gpui_kit::{AnyWindowHandle, App, Context, FocusHandle, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
 use tweak_theme::{Knobs, Motion};
 
-use super::{Dropdown, MenuEvent, list::CHECK, opened::ACT};
+use super::{Dropdown, MenuEvent, acts::ACT, list::CHECK};
 use crate::testing::{app, click, draw, hover, press, set_knobs, window_of};
 use crate::{tokens, widgets::navigable};
 

@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod act_tests;
+mod acts;
 mod button;
 #[cfg(test)]
 mod command_tests;

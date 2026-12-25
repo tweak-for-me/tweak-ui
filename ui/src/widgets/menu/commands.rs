@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 
 use super::{
     Item, ListBox,
+    acts::{Left, with_acts},
     pop::{LIST, bare_list, list_pad, pop_list, scrolled},
 };
 use crate::{
@@ -53,6 +54,8 @@ struct Held {
     enter: bool,
     /// Holds the focus while a row of the branch's list has it.
     inside: Option<FocusHandle>,
+    /// The items' actions' focus: by the branch they are in, their item and their place.
+    acts: FxHashMap<(Option<usize>, usize, usize), FocusHandle>,
     /// The branch's row to take the focus: Left or Escape closed it, or the pointer took the list from under the focus.
     back: Option<usize>,
 }
@@ -70,6 +73,7 @@ pub(super) struct Commands {
     held: Entity<Held>,
     pub(super) entrance: Entrance,
     told: Option<Handler<bool>>,
+    left: Left,
 }
 
 impl Commands {
@@ -81,7 +85,8 @@ impl Commands {
         }
         let entrance = Entrance::of(id.clone(), state.read(cx).is_open(), window, cx);
         let held = window.use_keyed_state((id.clone(), "held"), cx, |_, _| Held::default());
-        Self { id: id.clone(), state, held, entrance, told: kept.map(|(_, told)| told) }
+        let left = window.use_keyed_state((id.clone(), "left"), cx, |_, _| None);
+        Self { id: id.clone(), state, held, entrance, told: kept.map(|(_, told)| told), left }
     }
 
     /// Opens it, or asks the caller that keeps it to.
@@ -152,11 +157,10 @@ impl Commands {
             });
         let mut rows = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
-            let row = item.row(("item", at), cx);
             rows.push(if !item.opens() {
                 let held = self.held.clone();
                 // Another row under the pointer takes the open branch away.
-                self.answers(row, item, item.stays).when(branch.is_some(), |row| {
+                self.command(None, at, item, item.stays, window, cx).when(branch.is_some(), |row| {
                     row.on_hover(move |hovered, window, cx| {
                         if *hovered {
                             close_branch(&held, window, cx);
@@ -164,7 +168,7 @@ impl Commands {
                     })
                 })
             } else {
-                self.branch_row(row, at, open && branch == Some(at), window, cx)
+                self.branch_row(item.row(("item", at), false, cx), at, open && branch == Some(at), window, cx)
             });
         }
         let start = back.or_else(|| items.iter().position(Item::is_current));
@@ -248,7 +252,7 @@ impl Commands {
             .branch
             .iter()
             .enumerate()
-            .map(|(n, item)| self.answers(item.row(("item", n), cx), item, item.stays || item.is_checkbox()))
+            .map(|(n, item)| self.command(Some(at), n, item, item.stays || item.is_checkbox(), window, cx))
             .collect();
         let list = ListBox::new(list, item.label.clone(), item.branch.iter().position(Item::is_current));
         // Under an id of its own: two scrollbars are drawn while one list takes over from another.
@@ -256,21 +260,35 @@ impl Commands {
         takes_keys(list).id(("beside", at)).track_focus(&focus)
     }
 
-    /// `row` does what `item` does, the menu closed first unless it `stays`.
-    fn answers(&self, row: Stateful<Div>, item: &Item, stays: bool) -> Stateful<Div> {
+    /// The row of `item`, the one at `at` in the menu or in the list of `branch`. It does what the item does, the menu
+    /// closed first unless it `stays`; so do its actions.
+    fn command(&self, branch: Option<usize>, at: usize, item: &Item, stays: bool, window: &Window, cx: &mut App) -> Stateful<Div> {
+        let acts: Vec<_> = self.held.update(cx, |held, cx| {
+            let mut handle = |n| held.acts.entry((branch, at, n)).or_insert_with(|| cx.focus_handle()).clone();
+            item.acts.iter().enumerate().map(|(n, (act, _))| (act.clone(), handle(n))).collect()
+        });
+        let lit = acts.iter().any(|(_, handle)| handle.is_focused(window));
+        let row = item.row(("item", at), lit, cx);
         if item.disabled {
             return row.unavailable();
         }
-        let (state, pick, close) = (self.state.clone(), item.pick.clone(), (!stays).then(|| self.closes()));
-        row.on_activate(move |_, window, cx| {
-            // Closed by the pick before, whether drawn since or not, it takes no second one.
-            if !state.read(cx).is_open() {
-                return;
+        let close = (!stays).then(|| self.closes());
+        let runs = {
+            let state = self.state.clone();
+            move |run: Option<&Callback>, window: &mut Window, cx: &mut App| {
+                // Closed by the pick before, whether drawn since or not, it takes no second one.
+                if !state.read(cx).is_open() {
+                    return;
+                }
+                for run in [close.as_ref(), run].into_iter().flatten() {
+                    run(window, cx);
+                }
             }
-            for run in [&close, &pick].into_iter().flatten() {
-                run(window, cx);
-            }
-        })
+        };
+        let (pick, picks) = (item.pick.clone(), runs.clone());
+        let row = row.on_activate(move |_, window, cx| picks(pick.as_ref(), window, cx));
+        let does: Rc<[Callback]> = item.acts.iter().map(|(_, act)| act.clone()).collect();
+        with_acts(row, &acts, lit, &self.left, move |n, window, cx| runs(does.get(n), window, cx), cx)
     }
 
     /// The branch closed, and the focus back on its row.

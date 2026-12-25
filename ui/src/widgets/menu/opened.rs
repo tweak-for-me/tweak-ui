@@ -5,26 +5,20 @@ use std::rc::Rc;
 use gpui_kit::{App, Div, Entity, FocusHandle, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
 
 use super::{
+    acts::{Act, under, with_acts},
     dropdown::{Held, MenuEvent, Shown},
     list::{CHECK, check, menu_icon, menu_item, menu_meta},
 };
+use crate::Text;
 use crate::widgets::{
     Handler, Size,
-    button::{caption, icon, icon_button},
+    button::caption,
     clipped::clipped,
-    control::{FocusNext, FocusPrev, Press, control},
+    control::{Press, control},
 };
-use crate::{Text, tokens};
 
-/// An option's action: its glyph and what it does.
-pub(super) type Act = (&'static str, SharedString);
 /// Answers an action: its option, then which of its actions.
 pub(super) type OnAct = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
-
-/// The group a row's actions light with.
-const OPTION: &str = "dropdown-option";
-/// An action's square.
-pub(super) const ACT: f32 = 24.;
 
 /// The options' actions, each with its focus, by option.
 pub(super) struct Acts {
@@ -72,68 +66,17 @@ impl Opened {
         self.with_acts(row, at, cx)
     }
 
-    /// `row` with option `at`'s actions over its end, seen while the row is under the pointer or one of them has the
-    /// focus, taking no room meanwhile; Tab goes from the row through them, and on out of the list from the last. Hidden,
-    /// they are clear, not gone: assistive tech presses them still.
+    /// `row` with option `at`'s actions.
     fn with_acts(&self, row: Stateful<Div>, at: usize, cx: &App) -> Stateful<Div> {
-        let Some(on_act) = &self.shown.on_act else { return row };
-        let Some(acts) = self.acts.of.iter().find(|(of, _)| *of == at).map(|(_, acts)| acts).filter(|acts| !acts.is_empty()) else {
-            return row;
+        let Some(on_act) = self.shown.on_act.clone() else { return row };
+        let Some((_, acts)) = self.acts.of.iter().find(|(of, _)| *of == at) else { return row };
+        let focus = self.focus.clone();
+        let press = move |n: usize, window: &mut Window, cx: &mut App| {
+            // As a pick: the owner closes the list, the trigger keeps the focus.
+            focus.focus(window, cx);
+            on_act(at, n, window, cx);
         };
-        let handles: Vec<FocusHandle> = acts.iter().map(|(_, handle)| handle.clone()).collect();
-        let (forth, back, held) = (handles.clone(), handles, self.held.clone());
-        let row = row
-            .group(OPTION)
-            .on_action(move |_: &FocusNext, window, cx| match forth.iter().position(|handle| handle.is_focused(window)) {
-                None => {
-                    let from = window.focused(cx);
-                    held.update(cx, |held, _| held.act_from = from);
-                    forth[0].focus(window, cx);
-                }
-                Some(n) if n + 1 < forth.len() => forth[n + 1].focus(window, cx),
-                // From the last, on out of the list.
-                Some(_) => cx.propagate(),
-            })
-            .on_action({
-                let held = self.held.clone();
-                move |_: &FocusPrev, window, cx| match back.iter().position(|handle| handle.is_focused(window)) {
-                    Some(0) => match held.read(cx).act_from.clone() {
-                        Some(row) => row.focus(window, cx),
-                        None => cx.propagate(),
-                    },
-                    Some(n) => back[n - 1].focus(window, cx),
-                    None => cx.propagate(),
-                }
-            });
-        let t = tokens(cx);
-        let lit = self.acts.lit == Some(at);
-        // Over the check's column, their glyphs where it sits.
-        let over = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .right(t.u(2.5) - px((ACT - CHECK) / 2.))
-            .flex()
-            .items_center()
-            .gap(t.u(2.5))
-            .opacity(if lit { 1. } else { 0. })
-            .group_hover(OPTION, |style| style.opacity(1.));
-        row.relative().child(over.children(acts.iter().enumerate().map(|(n, ((glyph, label), handle))| {
-            let (on_act, focus) = (on_act.clone(), self.focus.clone());
-            icon_button(("act", n), label.clone(), icon(glyph, 13., t.color.text_3), ACT, cx)
-                .track_focus(handle)
-                .on_press(move |_, window, cx| {
-                    cx.stop_propagation();
-                    // As a pick: the owner closes the list, the trigger keeps the focus.
-                    focus.focus(window, cx);
-                    on_act(at, n, window, cx);
-                })
-                // The row never sees the press start (released over it, it is still no pick), and the focus stays.
-                .on_any_mouse_down(|_, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                })
-        })))
+        with_acts(row, acts, self.acts.lit == Some(at), &self.held.read(cx).left, press, cx)
     }
 
     /// `row` picks option `at`, the focus put back first; a multiselect's keeps it, for the next pick: the list closing
@@ -150,14 +93,5 @@ impl Opened {
             }
             pick(MenuEvent::Pick(at), window, cx);
         })
-    }
-}
-
-/// A trailing part, faded while the row's actions show over it.
-fn under(part: Div, acts: Option<bool>) -> Div {
-    match acts {
-        Some(true) => part.opacity(0.),
-        Some(false) => part.group_hover(OPTION, |style| style.opacity(0.)),
-        None => part,
     }
 }

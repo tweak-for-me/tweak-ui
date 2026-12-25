@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 
 use super::{
-    opened::{Act, Acts, OnAct, Opened},
+    acts::{Act, Left},
+    opened::{Acts, OnAct, Opened},
     pop::{LIST, closes_by_keys, pop_list},
 };
 use crate::widgets::{
@@ -243,7 +244,7 @@ pub(super) struct Held {
     revision: usize,
     /// By option and action: a change in another option's actions moves no focus.
     acts: FxHashMap<(usize, usize), FocusHandle>,
-    pub(super) act_from: Option<FocusHandle>,
+    pub(super) left: Left,
     /// What had the focus at a multiselect's pick, which kept it there.
     pub(super) switched: Option<FocusHandle>,
 }
@@ -279,7 +280,7 @@ impl Dropdown {
             details: Vec::new(),
             revision: 0,
             acts: FxHashMap::default(),
-            act_from: None,
+            left: cx.new(|_| None),
             switched: None,
         });
         let caller = Focus::of(&mut trigger);
@@ -287,9 +288,12 @@ impl Dropdown {
         let entrance = Entrance::of(id, open, window, cx);
         let open = entrance.open();
         let target = drawn.read(cx).bounds();
-        let (own, was_open, first, enter, switched) = held.update(cx, |held, _| {
+        let (own, was_open, first, enter, switched) = held.update(cx, |held, cx| {
             let was = mem::replace(&mut held.open, open && target.is_some());
             let first = held.open && shown.starts(held, was);
+            if first {
+                held.left.update(cx, |left, _| *left = None);
+            }
             let enter = held.open && mem::take(&mut held.enter);
             held.enter &= open;
             if held.open {

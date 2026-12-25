@@ -177,6 +177,7 @@ sends commands back, nothing else.
    never the current one. `Dropdown::icon(at, path)` and `Item::icon(path)` put a passive glyph before a row's label,
    leaving checks and actions at the end.
    Commands are `Item`s, each with its own `.on_pick` (`.on_pick_in(&view, ..)` on a view while it is there), in a `Menu` or a `ContextMenu`; a `Dropdown` is for values.
+   `Item::act(glyph, name, act)` adds a button at an item's end, as `Dropdown::actions` at an option's (one code, `acts.rs`).
    `Menu::new(name, |open, cx| trigger, |cx| items)` is a button's menu, under it and lined up with its start or end
    (`.align`, `.width`, `.disabled`, `.tip`, `.tipped`); its trigger is made by the caller, who styles it there and may light it
    while `open`; the menu makes it a button of its own name. `ContextMenu::new(name, area, |cx| items)` opens at a right press on `area`, with a backdrop over it: a

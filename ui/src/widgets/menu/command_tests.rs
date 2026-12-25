@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use tweak_theme::{Knobs, Motion};
 
-use super::{ContextMenu, Item, Menu};
+use super::{ContextMenu, Item, Menu, acts::ACT, list::CHECK};
 use crate::testing::{app, click, draw, hover, press, right_click, set_knobs, window_of};
 use crate::{tokens, widgets::navigable};
 
@@ -30,6 +30,8 @@ enum Kind {
     Two,
     /// C stays.
     Stays,
+    /// A has an action, x two.
+    Acts,
 }
 
 /// A button with a menu of A, B with x, y and z beside it, and C, and an area under it with the same menu; what was
@@ -56,9 +58,15 @@ fn items(kind: Kind, log: Log) -> impl FnOnce(&App) -> [Item; 3] {
             let picked = log.picked.clone();
             Item::new(name).on_pick(move |_, _| picked.borrow_mut().push(name))
         };
+        let act = |item: Item, name: &'static str| {
+            let picked = log.picked.clone();
+            item.act("icons/close.svg", name, move |_, _| picked.borrow_mut().push(name))
+        };
         let names = if kind == Kind::Long { [["x"; 11].as_slice(), &["z"]].concat() } else { vec!["x", "y", "z"] };
         let branch = names.into_iter().map(|name| match kind {
             Kind::Plain | Kind::Long | Kind::Two | Kind::Stays => item(name),
+            Kind::Acts if name == "x" => act(act(item(name).current(true), "x1"), "x2"),
+            Kind::Acts => item(name),
             Kind::Checked => item(name).checked(name != "y").meta("3"),
             Kind::Current => item(name).current(name == "y"),
         });
@@ -67,7 +75,8 @@ fn items(kind: Kind, log: Log) -> impl FnOnce(&App) -> [Item; 3] {
             Kind::Stays => item("C").checked(true).stays(),
             _ => item("C").group("Group"),
         };
-        [item("A"), Item::new("B").branch(branch), last]
+        let first = if kind == Kind::Acts { act(item("A"), "a1") } else { item("A") };
+        [first, Item::new("B").branch(branch), last]
     }
 }
 
@@ -126,6 +135,12 @@ impl Run {
     /// Item `at` of the list beside row 1, past the menu's edge.
     fn beside(&self, at: usize) -> (f32, f32) {
         (270., self.row(1).1 + 32. * at as f32)
+    }
+
+    /// An action of a row at `y` in the list whose left edge is `left`: `back` from the last, which sits where a check does.
+    fn act(&self, left: f32, y: f32, back: usize) -> (f32, f32) {
+        let gap = 2.5 * self.inset;
+        (left + 180. - self.inset - gap - CHECK / 2. - back as f32 * (ACT + gap), y)
     }
 
     fn hover(&mut self, (x, y): (f32, f32)) {
@@ -412,4 +427,38 @@ fn a_right_presss_menu_has_branches_too() {
     run.hover((491., row));
     run.click((550., row));
     assert_eq!(run.picked(), ["x"]);
+}
+
+#[test]
+fn an_items_action_runs_in_place_of_its_pick_and_closes_the_menu() {
+    let mut run = Run::opened(Kind::Acts);
+    let at = run.act(0., run.row(0).1, 0);
+    run.hover(at);
+    run.click(at);
+    assert_eq!(run.picked(), ["a1"]);
+    assert!(!run.is_open());
+    run.press("enter");
+    assert!(run.is_open(), "the focus is back on the button");
+    run.click(run.row(0));
+    assert_eq!(run.picked(), ["a1", "A"], "a press beside it picks the item");
+}
+
+#[test]
+fn a_branchs_items_have_actions_for_the_pointer_and_for_tab() {
+    let mut run = Run::opened(Kind::Acts);
+    run.hover(run.row(1));
+    let left = 180. + 1.5 * run.inset;
+    let at = run.act(left, run.beside(0).1, 1);
+    run.hover(run.beside(0));
+    run.hover(at);
+    run.click(at);
+    assert_eq!(run.picked(), ["x1"]);
+    assert!(!run.is_open());
+    for (keys, picked) in [("tab enter", "x1"), ("tab tab enter", "x2"), ("tab shift-tab enter", "x")] {
+        let mut run = Run::opened(Kind::Acts);
+        run.press("down right");
+        run.press(keys);
+        assert_eq!(run.picked(), [picked], "{keys}");
+        assert!(!run.is_open());
+    }
 }

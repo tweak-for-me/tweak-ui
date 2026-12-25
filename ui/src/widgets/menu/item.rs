@@ -4,7 +4,10 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Context, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px};
 
-use super::list::{CHECK, check, menu_head, menu_icon, menu_item, menu_meta};
+use super::{
+    acts::{Act, room, under},
+    list::{CHECK, check, menu_head, menu_icon, menu_item, menu_meta},
+};
 use crate::{
     tokens,
     widgets::{Callback, Size, button::caption, control::control, surface},
@@ -23,6 +26,7 @@ pub struct Item {
     group: Option<Group>,
     pub(super) branch: Vec<Item>,
     pub(super) pick: Option<Callback>,
+    pub(super) acts: Vec<(Act, Callback)>,
 }
 
 impl FluentBuilder for Item {}
@@ -55,6 +59,7 @@ impl Item {
             group: None,
             branch: Vec::new(),
             pick: None,
+            acts: Vec::new(),
         }
     }
 
@@ -71,6 +76,13 @@ impl Item {
         self.on_pick(move |window, cx| {
             view.update(cx, |view, cx| pick(view, window, cx)).ok();
         })
+    }
+
+    /// A button at its end, a glyph and what it does, seen while its row is under the pointer or the button has the focus;
+    /// Tab from the row goes through them. The menu closes first, as at a pick. One with a branch has none.
+    pub fn act(mut self, glyph: &'static str, name: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.acts.push(((glyph, name.into()), Rc::new(act)));
+        self
     }
 
     /// Turns something on or off: a check at its end while `on`, read as a checkbox.
@@ -162,21 +174,30 @@ impl Item {
         rule.into_iter().chain(head).collect()
     }
 
-    /// Its row, not yet answering a press.
-    pub(super) fn row(&self, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+    /// Its row, not yet answering a press; `lit`: one of its actions has the focus.
+    pub(super) fn row(&self, id: impl Into<ElementId>, lit: bool, cx: &App) -> Stateful<Div> {
         let tone = tokens(cx).color.danger;
+        let acts = (!self.acts.is_empty()).then_some(lit);
         let (role, on) = match self.mark {
             None => (Aria::MenuItem, None),
             Some(Mark::Check(on)) => (Aria::MenuItemCheckBox, Some(on)),
             Some(Mark::Radio(on)) => (Aria::MenuItemRadio, Some(on)),
         };
+        let meta = self.meta.clone().map(|meta| under(menu_meta(meta, cx), acts));
+        // Off, the check's place is kept: the metas of a list of marks line up.
+        let mark = on.map(|on| under(div().w(px(CHECK)).flex_none().when(on, |place| place.child(check(cx))), acts));
+        let end = meta.into_iter().chain(mark);
         control(menu_item(id, on == Some(true), cx), role, self.label.clone(), cx)
             .when_some(on, |row, on| row.aria_toggled(on.into()))
             .when(self.danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
             .when_some(self.icon, |row, path| row.child(menu_icon(path, self.tint.or(self.danger.then_some(tone.ink)), cx)))
             .child(caption("label", self.label.clone(), Size::Md, cx).min_w_0().flex_1())
-            .when_some(self.meta.clone(), |row, meta| row.child(menu_meta(meta, cx)))
-            // Off, the check's place is kept: the metas of a list of marks line up.
-            .when_some(on, |row, on| row.child(div().w(px(CHECK)).flex_none().when(on, |place| place.child(check(cx)))))
+            .map(|row| match self.acts.len() {
+                0 => row.children(end),
+                // The list is as wide as its items: this one's name ends where its actions show.
+                count => row.child(
+                    div().flex().flex_none().items_center().justify_end().gap(tokens(cx).u(2.5)).min_w(room(count, cx)).children(end),
+                ),
+            })
     }
 }

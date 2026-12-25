@@ -27,16 +27,30 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
 
 /// `item`, whose pick is `set`.
 fn picks(this: &WeakEntity<Menus>, item: Item, set: impl Fn(&mut Menus) + 'static) -> Item {
-    item.on_pick_in(this, move |menus, _, cx| {
-        set(menus);
-        cx.notify();
-    })
+    item.on_pick(sets(this, set))
+}
+
+fn sets(this: &WeakEntity<Menus>, set: impl Fn(&mut Menus) + 'static) -> impl Fn(&mut Window, &mut App) + 'static {
+    let this = this.clone();
+    move |_, cx| {
+        this.update(cx, |menus, cx| {
+            set(menus);
+            cx.notify();
+        })
+        .ok();
+    }
 }
 
 /// The file's group, then the view's: a branch of files, one of a choice, one of checkboxes.
 fn items(this: &Entity<Menus>, cx: &App) -> Vec<Item> {
     let (menus, this) = (this.read(cx), this.downgrade());
-    let recent = RECENT.map(|(name, size)| picks(&this, Item::new(name).meta(size), move |menus| menus.last = name));
+    let recent = RECENT.map(|(name, size)| {
+        let act = |last| sets(&this, move |menus| menus.last = last);
+        let item = Item::new(name).meta(size);
+        let item =
+            item.act("icons/folder.svg", "Show in folder", act("Shown in its folder")).act("icons/close.svg", "Forget", act("Forgotten"));
+        picks(&this, item, move |menus| menus.last = name)
+    });
     let sorts = (0..SORTS.len()).map(|at| picks(&this, Item::new(SORTS[at]).current(menus.sort == at), move |menus| menus.sort = at));
     let columns = (0..COLUMNS.len())
         .map(|at| picks(&this, Item::new(COLUMNS[at]).checked(menus.columns[at]), move |menus| menus.columns[at] ^= true));
@@ -76,7 +90,7 @@ impl Render for Menus {
             .child(
                 section("A MENU IN GROUPS", cx).child(more.width(px(280.)).tipped()).child(text(Text::Body, self.last, cx)).child(
                     hint(
-                        "Each item has its own action. The kit keeps the menu open or closed and tells the button, lit here meanwhile. Columns' checkboxes leave the menu open for the next pick, and so does Marked.",
+                        "Each item has its own action. The kit keeps the menu open or closed and tells the button, lit here meanwhile. Columns' checkboxes leave the menu open for the next pick, and so does Marked. A recent file has actions of its own under the pointer.",
                         cx,
                     ),
                 ),
