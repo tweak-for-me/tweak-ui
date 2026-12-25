@@ -54,9 +54,15 @@ impl Render for Sliders {
                     .child(wide(Slider::new("value", "Value", self.value, (0., 1.), setter(cx, |this: &mut Self, v| this.value = v))))
                     .child(hint(format!("{:.2}", self.value), cx)),
             )
-            .child(section("STEPPED", cx).child(wide(
-                Slider::new("stepped", "Stepped", self.stepped, (0., 4.), setter(cx, |this: &mut Self, v| this.stepped = v)).steps(5),
-            )))
+            .child(
+                section("STEPPED", cx)
+                    .child(wide(
+                        Slider::new("stepped", "Stepped", self.stepped, (0., 4.), setter(cx, |this: &mut Self, v| this.stepped = v))
+                            .steps(5)
+                            .wheel(true),
+                    ))
+                    .child(hint("This one takes the wheel; over the others the page scrolls.", cx)),
+            )
             .child(
                 section("TICKS, WHATEVER THE STYLE", cx).child(wide(
                     Slider::new("ticks", "Ticks", self.ticks, (0., 4.), setter(cx, |this: &mut Self, v| this.ticks = v))

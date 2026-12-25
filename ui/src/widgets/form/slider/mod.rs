@@ -110,6 +110,7 @@ pub struct Slider {
     value: f32,
     range: (f32, f32),
     steps: Option<u8>,
+    wheel: bool,
     look: Option<SliderLook>,
     axis: Axis,
     label: Option<Label>,
@@ -160,6 +161,7 @@ impl Slider {
             value,
             range,
             steps: None,
+            wheel: false,
             look: None,
             axis: Axis::Horizontal,
             label: None,
@@ -170,9 +172,16 @@ impl Slider {
         }
     }
 
-    /// Snaps to `count` positions, ends included; a ticked look draws them and the wheel moves one.
+    /// Snaps to `count` positions, ends included; a ticked look draws them.
     pub fn steps(mut self, count: u8) -> Self {
         self.steps = Some(count.max(2));
+        self
+    }
+
+    /// While `on`, a notch of the wheel over a stepped one moves it a step. Off, the page scrolls: a slider that passes
+    /// under the pointer would change its value unasked.
+    pub fn wheel(mut self, on: bool) -> Self {
+        self.wheel = on;
         self
     }
 
@@ -201,7 +210,7 @@ impl Slider {
         self
     }
 
-    /// Takes no input, the wheel and the keys included, so the page scrolls over it; no tab stop.
+    /// Takes no input, the wheel and the keys included; no tab stop.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -212,7 +221,7 @@ element!(Slider, root, stateful);
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, name, low, value, range, steps, look, axis, label, muted, disabled, on_change, mut root } = self;
+        let Self { id, name, low, value, range, steps, wheel, look, axis, label, muted, disabled, on_change, mut root } = self;
         let t = tokens(cx);
         let look = SliderLook::resolve(look, steps, t.character.ticks);
         let control = t.character.controls[Size::Md as usize].height;
@@ -268,7 +277,7 @@ impl RenderOnce for Slider {
             let (held, change) = (held.clone(), on_change.clone());
             Rc::new(move |knob, by, window, cx| change(step(&held, chosen, knob, steps, by, cx), window, cx))
         };
-        let (wheel, drag, focus) = (nudge.clone(), held.clone(), handles.clone());
+        let (notch, drag, focus) = (nudge.clone(), held.clone(), handles.clone());
         let element = canvas(
             move |bounds, window, cx| {
                 if let Some(watch) = &watch {
@@ -299,7 +308,7 @@ impl RenderOnce for Slider {
                         }
                     }
                 });
-                if steps.is_some() {
+                if wheel && steps.is_some() {
                     let wheel_hitbox = hitbox.clone();
                     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                         if event.source != ScrollSource::Touch
@@ -311,7 +320,7 @@ impl RenderOnce for Slider {
                             if by == px(0.) {
                                 return;
                             }
-                            wheel(chosen.nearest(look.share_at(event.position, frame)), if by > px(0.) { 1. } else { -1. }, window, cx);
+                            notch(chosen.nearest(look.share_at(event.position, frame)), if by > px(0.) { 1. } else { -1. }, window, cx);
                             // Keeps the page from scrolling under it.
                             cx.stop_propagation();
                         }
