@@ -45,6 +45,6 @@ pub(crate) fn pin(mut root: Stateful<Div>, tip: Option<Tip>, window: &mut Window
     let Some(target) = seen.read(cx).bounds() else { return root };
     let (pop, gap) = pop_beside(target, cx);
     // A child of the trigger takes its text style: a cut trigger's (`Clipped`) would cut the tip to one line.
-    let face = face(pop, tip.text, cx).whitespace_normal().line_clamp(4);
+    let face = face(pop, &tip, window, cx).whitespace_normal().line_clamp(4);
     root.child(beside(target, tip.side, Align::Center, gap, face))
 }

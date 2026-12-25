@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Side, Size, Variant, WithTip, button, clipped, hint, icon, icon_button, keycap, pinned, tip},
+    widgets::{Press, Side, Size, Variant, WithTip, button, clipped, hint, icon, icon_button, keycap, pinned, text, tip},
 };
 
 use super::{page, row, section, view};
@@ -45,6 +45,22 @@ impl Render for Tooltips {
                 section("A NAME", cx)
                     .child(icon_button("close", "Close", icon(icons::CLOSE, 14., t.color.text_2), 28., cx).tipped())
                     .child(hint("`.tipped()`: a control of a glyph alone says its name.", cx)),
+            )
+            .child(
+                section("A PREVIEW", cx)
+                    .child(row(cx).child(sample(
+                        "preview",
+                        "Shortcuts",
+                        tip("Shortcuts").body(|_, cx| {
+                            let t = tokens(cx);
+                            let lines = [("Open", "Ctrl O"), ("Save", "Ctrl S"), ("Close", "Alt F4")].map(|(name, keys)| {
+                                let keys = text(Text::Tag, keys, cx).text_color(t.color.text_2);
+                                div().flex().items_center().justify_between().gap(t.u(4.)).child(text(Text::Body, name, cx)).child(keys)
+                            });
+                            div().flex().flex_col().gap(t.u(1.)).children(lines)
+                        }),
+                    )))
+                    .child(hint("`.body(..)`: what a press would open, read without the press. Its text stays its name.", cx)),
             )
             .child(section("DELAY", cx).child(
                 row(cx).child(sample("instant", "Instant", tip("No delay").delay(Duration::ZERO))).child(sample(
