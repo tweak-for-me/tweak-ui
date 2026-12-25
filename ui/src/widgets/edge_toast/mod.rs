@@ -193,13 +193,11 @@ pub struct EdgeToasts {
     stack: Stack,
     side: Side,
     wake: Option<Task<()>>,
-    /// Pictures of toasts gone, to leave the window at its next draw.
-    stale: Vec<Arc<RenderImage>>,
 }
 
 impl Default for EdgeToasts {
     fn default() -> Self {
-        Self { stack: Stack::default(), side: Side::Right, wake: None, stale: Vec::new() }
+        Self { stack: Stack::default(), side: Side::Right, wake: None }
     }
 }
 
@@ -208,14 +206,14 @@ impl EdgeToasts {
     /// place, its time anew.
     pub fn push(&mut self, key: impl Into<SharedString>, toast: EdgeToast, cx: &mut Context<Self>) {
         let old = self.stack.push(key.into(), toast, cx.background_executor().now());
-        self.retire(old);
+        self.retire(old, cx);
         self.changed(cx);
     }
 
     /// The toast with `key` leaves, or no longer waits.
     pub fn dismiss(&mut self, key: &str, cx: &mut Context<Self>) {
         let old = self.stack.dismiss(key, cx.background_executor().now());
-        self.retire(old);
+        self.retire(old, cx);
         self.changed(cx);
     }
 
@@ -223,7 +221,7 @@ impl EdgeToasts {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if !self.stack.is_empty() {
             let gone = self.stack.clear();
-            self.retire(gone);
+            self.retire(gone, cx);
             self.changed(cx);
         }
     }
@@ -265,7 +263,7 @@ impl EdgeToasts {
                 cx.background_executor().timer(wait).await;
                 host.update(cx, |host, cx| {
                     let gone = host.stack.advance(cx.background_executor().now());
-                    host.retire(gone);
+                    host.retire(gone, cx);
                     host.changed(cx);
                 })
                 .ok();
@@ -274,19 +272,20 @@ impl EdgeToasts {
         cx.notify();
     }
 
-    fn retire(&mut self, gone: impl IntoIterator<Item = EdgeToast>) {
-        self.stale.extend(gone.into_iter().filter_map(|toast| toast.rendered().cloned()));
+    fn retire(&self, gone: impl IntoIterator<Item = EdgeToast>, cx: &mut App) {
+        // A rail can leave all its windows before the last picture expires.
+        for toast in gone {
+            if let Some(image) = toast.rendered()
+                && !self.stack.toasts().any(|kept| kept.rendered().is_some_and(|kept| Arc::ptr_eq(kept, image)))
+            {
+                cx.drop_image(image.clone(), None);
+            }
+        }
     }
 }
 
 impl Render for EdgeToasts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // One pushed again since keeps its place in the window.
-        for image in self.stale.drain(..) {
-            if !self.stack.toasts().any(|kept| kept.rendered().is_some_and(|kept| Arc::ptr_eq(kept, &image))) {
-                window.drop_image(image).ok();
-            }
-        }
         let (now, full, side) = (cx.background_executor().now(), motion::full(cx), self.side);
         let mut top = 0.;
         let mut root = div().relative().size_full();
