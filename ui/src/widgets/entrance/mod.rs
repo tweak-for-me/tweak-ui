@@ -1,10 +1,9 @@
 //! A popup's way in and back. A popup says that it is open and what it comes out of; which effect it takes, how long it
 //! is still drawn once closed, and that it takes no input by then, is here, the same for all of them.
 
+mod genie;
 mod pour;
 mod swap;
-
-use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Deferred, Element, ElementId, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
@@ -13,6 +12,8 @@ use gpui_kit::{
     px,
 };
 
+pub use genie::{Genie, genie};
+use pour::Pace;
 pub(crate) use swap::Stand;
 use swap::Swap;
 
@@ -64,6 +65,8 @@ pub(crate) struct Entrance {
     /// The popup has no rounding, whatever the theme says.
     square: bool,
     swap: Option<Swap>,
+    /// It goes as through a funnel, not as a drop.
+    funnels: bool,
 }
 
 impl Entrance {
@@ -71,24 +74,32 @@ impl Entrance {
     pub(crate) fn of(id: impl Into<ElementId>, open: bool, window: &mut Window, cx: &mut App) -> Self {
         let id = id.into();
         let open = open && !Over::goes_back();
-        Self::by(id, open, effect(window, cx), pour::WAY, window, cx)
+        Self::by(id, open, effect(window, cx), None, pour::WAY, window, cx)
     }
 
     /// Of a dialog, which stands where it stands: it pours out of the press that opened it, `from`, or of its own middle.
     pub(crate) fn of_dialog(id: impl Into<ElementId>, open: bool, from: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) -> Self {
         let effect = if effect(window, cx) == Popup::Pour { Popup::Pour } else { Popup::Fade };
-        let times = if from.is_some() { pour::WAY } else { pour::IN_PLACE };
-        Self { from, ..Self::by(id.into(), open, effect, times, window, cx) }
+        let pace = if from.is_some() { pour::WAY } else { pour::IN_PLACE };
+        Self { from, ..Self::by(id.into(), open, effect, None, pace, window, cx) }
     }
 
-    /// By `effect`, a pour in `times`; one already on show keeps the effect it came by.
-    fn by(id: ElementId, open: bool, effect: Popup, times: [Duration; 2], window: &mut Window, cx: &mut App) -> Self {
-        let held = window.use_keyed_state((id.clone(), "way"), cx, |_, _| Held { effect: None, pour: Default::default() });
+    /// Of a pane that a button shows and hides. One open when first drawn does not come out of it.
+    fn of_pane(id: ElementId, open: bool, button: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) -> Self {
+        let effect = if full(cx) && window.draws_morphs() { Popup::Pour } else { Popup::Fade };
+        let entrance = Self::by(id, open, effect, open.then_some(effect), genie::PACE, window, cx);
+        Self { from: button, funnels: true, ..entrance }
+    }
+
+    /// By `effect`, a pour at `pace`; one already on show keeps the effect it came by, which is `first` as it is first
+    /// asked for.
+    fn by(id: ElementId, open: bool, effect: Popup, first: Option<Popup>, pace: Pace, window: &mut Window, cx: &mut App) -> Self {
+        let held = window.use_keyed_state((id.clone(), "way"), cx, |_, _| Held { effect: first, pour: Default::default() });
         let Held { effect: came_by, pour } = held.read(cx).clone();
         let effect = came_by.unwrap_or(effect);
         let risen = if effect == Popup::Rise { slide((id.clone(), "rise"), open, window, cx) } else { 1. };
         let (shows, progress) = if effect == Popup::Pour {
-            let progress = pour::progress(&pour, times, came_by.is_none(), open, window, cx);
+            let progress = pour::progress(&pour, pace, came_by.is_none(), open, window, cx);
             (open || progress > 0., progress)
         } else {
             let sample = present((id, "present"), open, window, cx);
@@ -98,7 +109,7 @@ impl Entrance {
         if keeps != came_by {
             held.update(cx, |held, _| held.effect = keeps);
         }
-        Self { id: held.entity_id(), open, effect, shows, progress, risen, from: None, square: false, swap: None }
+        Self { id: held.entity_id(), open, effect, shows, progress, risen, from: None, square: false, swap: None, funnels: false }
     }
 
     pub(crate) fn open(&self) -> bool {
@@ -219,11 +230,16 @@ impl Element for OnItsWay {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // A pane goes from where it was painted, wherever its owner would have it by now.
+        let to = self.last.as_ref().filter(|_| self.entrance.funnels).map_or(to, Picture::bounds);
         self.within(window, |Self { entrance, popup, last, .. }, window| {
             let morph = entrance.pours().then(|| {
                 let to = entrance.swap.map_or(to, |swap| swap.popup(to));
                 let radius = if entrance.square { px(0.) } else { tokens(cx).radius(Radius::Lg) };
-                pour::frame(entrance.from, to, radius, entrance.progress, cx)
+                match entrance.funnels {
+                    true => genie::frame(entrance.from, to, radius, entrance.progress),
+                    false => pour::frame(entrance.from, to, radius, entrance.progress, cx),
+                }
             });
             let mut paint = |window: &mut Window| {
                 window.with_picture(entrance.id, to, |window| match last {

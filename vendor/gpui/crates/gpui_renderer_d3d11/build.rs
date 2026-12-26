@@ -41,6 +41,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
     println!("cargo:rerun-if-changed=src/effects.hlsl");
     println!("cargo:rerun-if-changed=src/morph.hlsl");
+    println!("cargo:rerun-if-changed=src/funnel.hlsl");
     println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
     println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
 

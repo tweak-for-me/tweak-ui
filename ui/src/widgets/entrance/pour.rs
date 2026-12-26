@@ -14,10 +14,15 @@ use crate::{
     tokens,
 };
 
-/// How long a pour takes, in and back.
-pub(super) const WAY: [Duration; 2] = [Duration::from_millis(400), Duration::from_millis(280)];
+/// How long a way takes, in and back, and how it goes back.
+pub(super) struct Pace {
+    pub times: [Duration; 2],
+    pub back: Easing,
+}
+
+pub(super) const WAY: Pace = Pace { times: [Duration::from_millis(400), Duration::from_millis(280)], back: Easing::EaseOut };
 /// The same for one that has no way to go.
-pub(super) const IN_PLACE: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(220)];
+pub(super) const IN_PLACE: Pace = Pace { times: [Duration::from_millis(300), Duration::from_millis(220)], back: Easing::EaseOut };
 
 /// A press's own size, for a popup that opens at a point.
 const TOUCH: Pixels = px(14.);
@@ -29,18 +34,11 @@ const SPILL: Pixels = px(18.);
 /// A drop in flight, at least and at most, however large what it fell from.
 const BEAD: [Pixels; 2] = [px(44.), px(68.)];
 
-/// How far the popup of `state` has come, 0 to 1, in `times`; `fresh`, it sets out now. Opening, the progress is even: the pace is
+/// How far the popup of `state` has come, 0 to 1, by `pace`; `fresh`, it sets out now. Opening, the progress is even: the pace is
 /// the way's own. Going back, its last third, which only settles, is over at once. Turned around, it goes on from where
 /// it is.
-pub(super) fn progress(
-    state: &TransitionState<f32>,
-    times: [Duration; 2],
-    fresh: bool,
-    on: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> f32 {
-    let (time, easing) = if on { (times[0], Easing::Linear) } else { (times[1], Easing::EaseOut) };
+pub(super) fn progress(state: &TransitionState<f32>, pace: Pace, fresh: bool, on: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let (time, easing) = if on { (pace.times[0], Easing::Linear) } else { (pace.times[1], pace.back) };
     // Motion turned down while it was open: it goes at once.
     let time = if full(cx) { time } else { Duration::ZERO };
     let way = Transition::new(time).easing(easing).reduced_motion(ReducedMotion::Finish);

@@ -590,6 +590,10 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
 - A popup that comes to lie over its trigger grows out of the whole of it: no neck, nothing of the trigger left in it.
 - The drop wears the popup's own edge from the start: the outline keeps its width whatever the shape, and the shadow and
   the snow on top grow as its side straightens. So nothing appears at the end.
+- A pane that a button shows and hides goes into that button (`widgets::genie`), as a window into its dock: its sides bend to
+  the button's, then it slides in, 360 ms, 440 ms back out. The same pass as a pour draws it, by another shape
+  (`Morph::funnel`). Going back it is its last picture, so its owner may let go of what it showed at once. One open when first
+  drawn does not come out of it; below full motion it fades.
 - Tips and toasts are not popups of this kind: a tip comes too often for a show, a toast comes out of nothing.
 - Not yet: hover, press and focus fades (a control's `.hover(..)` switches at once), a chevron's turn, a tooltip's exit, toasts and the tour. A loop (`motion::cycle`, over gpui-base's `Timing` with infinite iterations) runs in
   full motion only: an indeterminate `progress` crosses its track to and fro, and rests in the middle otherwise.

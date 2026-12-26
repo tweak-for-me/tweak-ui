@@ -6,6 +6,7 @@ mod dialog;
 mod edge_toast;
 mod feedback;
 mod form;
+mod genie;
 mod grip;
 mod menu;
 mod nav;
@@ -73,6 +74,7 @@ pub static STORIES: &[Story] = &[
     story("Overlay", "Edge toast", edge_toast::make),
     story("Overlay", "Popover", popover::make),
     story("Overlay", "Tooltip", tooltip::make),
+    story("Overlay", "Genie", genie::make),
     story("Tour", "Tour", tour::make),
 ];
 

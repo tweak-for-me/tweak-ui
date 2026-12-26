@@ -16,7 +16,9 @@ cbuffer MorphParams: register(b2) {
     float mo_heat;
     float mo_settle;
     float mo_scale;
-    float3 mo_pad2;
+    float mo_bend; // under 0: not a funnel
+    float mo_pull;
+    float mo_pad2;
     float4 mo_kept; // the part of the frame the two below hold
 };
 
@@ -68,6 +70,18 @@ float4 mo_focus(float2 at, float radius, float2 low, float2 high) {
     return sum / total;
 }
 
+// `page` under what the popup painted past its box, its shadow or snow, at `past` on its own picture, `kept` of it.
+float4 mo_beyond(float4 page, float2 past, float kept) {
+    // Past what was kept there is nothing: the nearest tap could be the popup's own.
+    kept *= all(past >= mo_reach.xy && past <= mo_reach.xy + mo_reach.zw);
+    float4 with = mo_tap(t_over, past);
+    float4 without = mo_tap(t_under, past);
+    page = page * lerp(1., min((with + 0.002) / (without + 0.002), 1.), kept) + max(with - without, 0.) * kept;
+    // Premultiplied: snow over a clear part of the window covers it.
+    page.a = max(page.a, max(page.r, max(page.g, page.b)));
+    return page;
+}
+
 // How deep the popup's edge, its outline, is kept as it is, not stretched with the content; logical pixels.
 static const float MO_EDGE = 3.;
 
@@ -98,15 +112,7 @@ float4 mo_outside(float2 at, float d, float2 normal) {
     float straight = mo_drop.z - 2. * min(mo_drop_radius, min(mo_drop.z, mo_drop.w) * 0.5);
     float worn = saturate(straight / max(mo_popup.z - 2. * mo_popup_radius, 1.));
     page.rgb *= 1. - 0.42 * mo_fill * (1. - worn) * exp(-max(below, 0.) / (15. * px));
-    float2 past = mo_dress(at, max(d, 0.5) / max(worn, 0.02));
-    // Past what was kept there is nothing: the nearest tap could be the popup's own.
-    float kept = mo_fill * all(past >= mo_reach.xy && past <= mo_reach.xy + mo_reach.zw);
-    float4 with = mo_tap(t_over, past);
-    float4 without = mo_tap(t_under, past);
-    page = page * lerp(1., min((with + 0.002) / (without + 0.002), 1.), kept) + max(with - without, 0.) * kept;
-    // Premultiplied, as the glass below: snow over a clear part of the window covers it.
-    page.a = max(page.a, max(page.r, max(page.g, page.b)));
-    return page;
+    return mo_beyond(page, mo_dress(at, max(d, 0.5) / max(worn, 0.02)), mo_fill);
 }
 
 float4 mo_inside(float2 at, float d, float2 normal) {
@@ -142,8 +148,12 @@ float4 mo_inside(float2 at, float d, float2 normal) {
     return lerp(glass, face, mo_fill * apart);
 }
 
+#include "funnel.hlsl"
+
 float4 morph_fragment(float4 position: SV_Position): SV_Target {
     float2 at = position.xy;
+    [branch]
+    if (mo_bend >= 0.) return saturate(funnel_fragment(at));
     float4 done = mo_tap(t_over, at);
     if (mo_settle >= 1.) return done;
 

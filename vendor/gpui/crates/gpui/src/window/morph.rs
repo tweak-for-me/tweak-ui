@@ -31,6 +31,17 @@ pub struct Morph {
     pub settle: f32,
     #[expect(missing_docs)]
     pub glow: Hsla,
+    /// Drawn into the root as through a funnel, not as a drop: of the above only the boxes and the popup's radius count.
+    pub funnel: Option<Funnel>,
+}
+
+/// How far a popup is into its root.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Funnel {
+    /// How far its sides are bent to the root's: 0 to 1.
+    pub bend: f32,
+    /// How far it has slid in: 0 to 1, all of it.
+    pub pull: f32,
 }
 
 /// How far past the shapes the renderer draws: the bend and the shadow, the popup's own too.
@@ -64,7 +75,10 @@ pub struct MorphShape {
     pub heat: f32,
     pub settle: f32,
     pub scale: f32,
-    pub pad: [f32; 3],
+    /// Under 0: not a funnel.
+    pub bend: f32,
+    pub pull: f32,
+    pub pad: f32,
 }
 
 impl Window {
@@ -126,6 +140,7 @@ impl Window {
         self.next_frame.scene.insert_primitive(Primitive::Morph(under));
         popup(self);
         let glow = crate::Rgba::from(morph.glow);
+        let funnel = morph.funnel.unwrap_or(Funnel { bend: -1., pull: 0. });
         let shape = MorphShape {
             root: morph.root.scale(scale),
             // Where the popup's own quads end, so that the last frame is the popup's.
@@ -141,7 +156,9 @@ impl Window {
             heat: morph.heat,
             settle: morph.settle,
             scale,
-            pad: [0.; 3],
+            bend: funnel.bend,
+            pull: funnel.pull,
+            pad: 0.,
         };
         let over = PaintMorph { shape: Some(shape), ..under };
         self.next_frame.scene.insert_primitive(Primitive::Morph(over));

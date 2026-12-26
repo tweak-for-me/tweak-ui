@@ -67,7 +67,7 @@ impl Window {
     }
 
     /// Paints `picture` with its origin at `to`, moved by whole device pixels, so that its text stays sharp. Left out:
-    /// videos, native views and retained sprites.
+    /// videos and native views, and retained sprites unless it stays where it was.
     pub fn paint_picture(&mut self, picture: &Picture, to: Point<Pixels>, opacity: f32) {
         self.invalidator.debug_assert_paint();
         let PictureMark {
@@ -179,6 +179,13 @@ impl Primitive {
                 content_mask,
                 ..*effect
             }),
+            Self::SpriteBuffer(buffer) if by == Point::default() => {
+                Self::SpriteBuffer(crate::PaintSpriteBuffer {
+                    opacity: buffer.opacity * opacity,
+                    content_mask,
+                    ..buffer.clone()
+                })
+            }
             Self::SpriteBuffer(_)
             | Self::Surface(_)
             | Self::NativeView(_)
