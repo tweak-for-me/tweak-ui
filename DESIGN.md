@@ -151,7 +151,7 @@ sends commands back, nothing else.
    stop kept. Names are required.
    Every control is an element: its caller's style, handlers, focus and `.tip(..)` work on it as on a `Div` (a builder
    holds its `root` and `element!` forwards to it; `element_tests` lists them), so none is wrapped to get one.
-   A select is `Dropdown` over a face of the current label (`select`, whose label is a text or a glyph and a text in a row; or the caller's own): it owns the trigger's role, name, value
+   A select is `Dropdown` over a face of the current label (`select`, whose label is a text or a glyph and a text in a row; `quiet_select`, no face at rest, for a value at a row's end; or the caller's own): it owns the trigger's role, name, value
    and availability. A collection's item takes `on_activate`: the same callback, its collection keeping the stops;
    `ListBox` is that collection for rows in the caller's box, headings between them as plain children (a field that
    drives such a list is `drives_grouped`, told where the headings are, so it scrolls to the row); `.menu()` makes

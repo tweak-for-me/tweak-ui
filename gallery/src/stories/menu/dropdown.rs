@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 use tweak_ui::{
     Text, tokens,
-    widgets::{Dropdown, MenuEvent, MultiSelection, Press, frame, hint, icon, icon_button, input, select},
+    widgets::{Dropdown, MenuEvent, MultiSelection, Press, frame, hint, icon, icon_button, input, quiet_select, select},
 };
 
 use crate::{
@@ -15,8 +15,8 @@ use crate::{
 const OPTIONS: [&str; 4] = ["Flat", "Subtle", "Glass", "Outline"];
 const FOLDERS: [&str; 3] = ["C:\\Projects", "D:\\Archive", "E:\\Shared drive"];
 
-/// Which select: as wide as its trigger, a wide list from its start, a wide list to its end.
-const SELECTS: usize = 3;
+/// Which select: as wide as its trigger, a wide list from its start, a wide list to its end, a quiet one.
+const SELECTS: usize = 4;
 
 /// Two groups of files, then the footer's commands.
 const FILES: [&str; 5] = ["notes_v1.4", "notes_experimental", "shared_v1.5", "Add file...", "All files"];
@@ -58,6 +58,9 @@ impl Selects {
         });
         let (current, open) = self.state[which];
         let id = ("dropdown", which);
+        if which == 3 {
+            return Dropdown::new(|label| quiet_select(id, label, cx), "Surface", OPTIONS, current, on_event).open(open);
+        }
         let face = move |label| select(id, label, cx).w(px(width));
         if which == 0 {
             return Dropdown::windowed(face, "Options", self.choices.clone(), current, px(width), on_event)
@@ -143,7 +146,7 @@ impl Render for Selects {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locked = Dropdown::new(|label| select("locked", label, cx).w(px(240.)), "Surface", OPTIONS, 2, |_, _, _| {}).disabled(true);
         page(cx)
-            .child(section("SELECT", cx).child(self.select(0, 240., cx)))
+            .child(section("SELECT", cx).child(row(cx).child(self.select(0, 240., cx)).child(self.select(3, 0., cx))))
             .child(
                 section("MULTISELECT", cx)
                     .child(row(cx).child(self.multiple(0, cx)).child(self.multiple(1, cx)))

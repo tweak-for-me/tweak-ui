@@ -26,4 +26,4 @@ pub use dropdown::{Dropdown, MenuEvent, MultiSelection};
 pub use item::Item;
 pub use list::{ListBox, drives, drives_grouped, flush_row, list_option, list_row, menu_control, menu_head, menu_meta, menu_row};
 pub use long::{LongList, long_list};
-pub use select::select;
+pub use select::{quiet_select, select};
