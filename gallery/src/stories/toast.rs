@@ -93,13 +93,28 @@ impl Render for Demo {
             )
             .child(
                 section("ACTION", cx)
-                    .child(row(cx).child(tone(
-                        "action",
-                        "Delete",
-                        Role::Neutral,
-                        toast("Preset deleted").sticky().action("Undo", |_, _| {}),
-                        cx,
-                    )))
+                    .child(
+                        row(cx)
+                            .child(tone(
+                                "action",
+                                "Delete",
+                                Role::Neutral,
+                                toast("Preset deleted").sticky().action("Undo", |_, _| {}),
+                                cx,
+                            ))
+                            .child(tone(
+                                "actions",
+                                "Two actions",
+                                Role::Warning,
+                                toast("Signed out")
+                                    .description("Or turn it off in Settings")
+                                    .role(Role::Warning)
+                                    .sticky()
+                                    .action("Settings", |_, _| {})
+                                    .action("Sign in", |_, _| {}),
+                                cx,
+                            )),
+                    )
                     .child(hint(
                         "It stays until it is dismissed, from its button, its action or the cross. The focus goes back where it was.",
                         cx,

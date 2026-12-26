@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use gpui_kit::{AnyWindowHandle, Context, FocusHandle, IntoElement, MouseButton, Render, TestAppContext, Window, div, prelude::*};
 use tweak_theme::{Knobs, Motion};
 
-use super::{Spot, Toasts, note, toast};
+use super::{Spot, ToastLook, Toasts, note, toast};
 use crate::{
     testing::{app, click, draw, hover, press, set_knobs},
     widgets::navigable,
@@ -350,11 +350,18 @@ fn the_stack_stands_where_it_is_placed() {
 /// How tall `shown` stands at the bottom right of an 800 px window: the nearest the pointer can be to the top of the
 /// stack and still hold it, found by walking up from the margin.
 fn height_of(shown: super::Toast) -> u32 {
+    height_in(ToastLook::Card, shown)
+}
+
+fn height_in(look: ToastLook, shown: super::Toast) -> u32 {
     let mut height = 0;
     for up in (0..160).step_by(2) {
         let mut run = Run::new(Motion::None);
         let (toasts, window) = (run.toasts.clone(), run.window);
-        run.cx.update(|cx| toasts.push(shown.clone().timeout(Duration::from_secs(1)), cx));
+        run.cx.update(|cx| {
+            toasts.look(look, cx);
+            toasts.push(shown.clone().timeout(Duration::from_secs(1)), cx)
+        });
         run.wait(0);
         let size = run.cx.update_window(window, |_, window, _| window.viewport_size()).unwrap();
         let x = f32::from(size.width) - super::MARGIN - 10.;
@@ -380,6 +387,27 @@ fn every_toast_is_as_tall_as_the_others_whatever_it_says() {
     ];
     assert!(heights[0] > 40, "a card has its height: {heights:?}");
     assert!(heights.iter().all(|&height| height == heights[0]), "{heights:?}");
+}
+
+#[test]
+fn two_actions_take_a_row_under_the_words_in_either_look() {
+    let one = toast("Saved").description("Where it went").action("Undo", |_, _| {});
+    for look in [ToastLook::Card, ToastLook::Edge] {
+        let (short, tall) = (height_in(look, one.clone()), height_in(look, one.clone().action("Show", |_, _| {})));
+        assert!(tall > short + 20, "{look:?}: {tall} over {short}");
+    }
+}
+
+#[test]
+fn a_handle_says_whether_its_toast_is_up() {
+    let mut run = Run::new(Motion::Full);
+    let shown = run.cx.update(|cx| run.toasts.push(toast("Stays").sticky(), cx));
+    run.wait(60_000);
+    assert!(run.cx.update(|cx| shown.is_up(cx)));
+    run.cx.update(|cx| shown.dismiss(cx));
+    assert!(!run.cx.update(|cx| shown.is_up(cx)), "leaving is not up");
+    run.wait(1_000);
+    assert!(run.mounted() == 0 && !run.cx.update(|cx| shown.is_up(cx)));
 }
 
 #[test]

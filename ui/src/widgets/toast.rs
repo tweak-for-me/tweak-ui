@@ -35,7 +35,8 @@ const GLYPH: f32 = 18.;
 const CLOSE: f32 = 32.;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A fixed-height card. One text can wrap to two lines; a title and description get one each.
+/// A fixed-height card, taller by a row for two actions. One text can wrap to two lines; a title and description get
+/// one each.
 #[derive(Clone)]
 pub struct Toast {
     title: Option<SharedString>,
@@ -43,7 +44,7 @@ pub struct Toast {
     glyph: Option<&'static str>,
     role: Role,
     timeout: Option<Duration>,
-    action: Option<(SharedString, Callback)>,
+    actions: Vec<(SharedString, Callback)>,
 }
 
 /// A toast with a title; `.description(..)` adds a line under it.
@@ -53,7 +54,14 @@ pub fn toast(title: impl Into<SharedString>) -> Toast {
 
 /// A toast of a description alone.
 pub fn note(description: impl Into<SharedString>) -> Toast {
-    Toast { title: None, description: Some(description.into()), glyph: None, role: Role::Neutral, timeout: Some(TIMEOUT), action: None }
+    Toast {
+        title: None,
+        description: Some(description.into()),
+        glyph: None,
+        role: Role::Neutral,
+        timeout: Some(TIMEOUT),
+        actions: Vec::new(),
+    }
 }
 
 impl Toast {
@@ -86,9 +94,10 @@ impl Toast {
         self
     }
 
-    /// A button on it: `act` runs, and the toast goes.
+    /// A button on it: `act` runs, and the toast goes. A second one puts both in a row under the text, itself the one
+    /// that goes on.
     pub fn action(mut self, label: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.action = Some((label.into(), Rc::new(act)));
+        self.actions.push((label.into(), Rc::new(act)));
         self
     }
 
@@ -132,6 +141,14 @@ pub struct ToastHandle {
 }
 
 impl ToastHandle {
+    /// It is there and not leaving.
+    pub fn is_up(&self, cx: &App) -> bool {
+        self.host.upgrade().is_some_and(|host| {
+            let mut shown = host.read(cx).manager.iter();
+            shown.any(|(id, _, status)| *id == self.id && status != ToastTransitionStatus::Ending)
+        })
+    }
+
     /// Dismissing one that has gone does nothing.
     pub fn dismiss(&self, cx: &mut App) {
         if let Some(host) = self.host.upgrade() {
@@ -428,23 +445,31 @@ fn card(
 ) -> impl IntoElement + use<> {
     let t = tokens(cx);
     let c = t.color;
-    let act = toast.action.clone().map(|(label, act)| {
-        button(("toast-act", id), label, Variant::Ghost, Role::Neutral, Size::Sm, cx).on_press(cx.listener(move |host, _, window, cx| {
-            // After the toast has gone and the focus is back: an action may push a toast or open a dialog.
-            if host.dismiss_pressed(id, window, cx) {
-                let act = act.clone();
-                window.defer(cx, move |window, cx| act(window, cx));
-            }
-        }))
-    });
+    let two = toast.actions.len() > 1;
+    let mut acts: Vec<_> = (toast.actions.iter().cloned().zip(["toast-act", "toast-next"]))
+        .map(|((label, act), name)| {
+            let (variant, role) = if name == "toast-next" { (Variant::Solid, Role::Accent) } else { (Variant::Ghost, Role::Neutral) };
+            button((name, id), label, variant, role, Size::Sm, cx).on_press(cx.listener(move |host, _, window, cx| {
+                // After the toast has gone and the focus is back: an action may push a toast or open a dialog.
+                if host.dismiss_pressed(id, window, cx) {
+                    let act = act.clone();
+                    window.defer(cx, move |window, cx| act(window, cx));
+                }
+            }))
+        })
+        .collect();
     let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, GLYPH, c.text_3), CLOSE, cx).on_press(cx.listener(
         move |host, _, window, cx| {
             host.dismiss_pressed(id, window, cx);
         },
     ));
+    let under = two.then(|| div().w_full().flex().justify_end().gap(t.u(1.5)).children(acts.drain(..)));
     // The card takes the pointer: no hover or press reaches what lies under it.
     if look == ToastLook::Edge {
-        let face = edge_toast::face(id, &toast.edge(), side, shown, cx).occlude().children(act).child(close);
+        let face = edge_toast::face(id, &toast.edge(), side, shown, cx).occlude().children(acts).child(close);
+        // The row breaks under the words: the card grows by it.
+        let face = if two { face.h_auto().flex_wrap().py(t.u(3.)).gap_y(t.u(2.5)) } else { face };
+        let face = face.children(under);
         return Root::new(("toast-root", id)).transition_status(status).child(face);
     }
     let (name, hint) = (t.character.of_text(Text::Name).size, t.character.of_text(Text::Hint).size);
@@ -469,19 +494,10 @@ fn card(
         }));
     let ink = if toast.role == Role::Neutral { c.text_2 } else { c.tone(toast.role).ink };
     let before = toast.glyph.or_else(|| stock(toast.role)).map(|path| icon(path, GLYPH, ink));
-    let body = pop(cx)
-        .occlude()
-        .py(t.u(3.))
-        .pl(t.u(3.))
-        .pr(t.u(2.))
-        .flex()
-        .items_center()
-        .gap(t.u(2.5))
-        .opacity(shown)
-        .children(before)
-        .child(words)
-        .children(act)
-        .child(close);
+    let under = under.map(|row| row.pr(t.u(1.)));
+    let said = div().flex().items_center().gap(t.u(2.5)).children(before).child(words).children(acts).child(close);
+    let body =
+        pop(cx).occlude().py(t.u(3.)).pl(t.u(3.)).pr(t.u(2.)).flex().flex_col().gap(t.u(2.5)).opacity(shown).child(said).children(under);
     Root::new(("toast-root", id)).transition_status(status).child(body)
 }
 
