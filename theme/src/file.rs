@@ -13,17 +13,20 @@ pub type Patch = Map<String, Value>;
 
 pub const VERSION: u64 = 1;
 
-/// What a file that names no preset, or an unknown one, extends.
-const BASE: (&str, &str) = ("hud", include_str!("../presets/hud.json"));
-
-/// The default look with its names in sentence case, the body at 14.8, a black page and an emerald accent.
+/// A black page, an emerald accent, names in sentence case and the body at 14.8.
 const OLED: (&str, &str) = ("oled", include_str!("../presets/oled.json"));
+
+/// The same frames with names in capitals, the body at 14, a derived page and a lime accent.
+const HUD: (&str, &str) = ("hud", include_str!("../presets/hud.json"));
 
 /// Gold on a snowy night. Its panels show the snow with no blur behind them, which would be drawn anew each frame.
 const WINTER: (&str, &str) = ("winter", include_str!("../presets/winter.json"));
 
 /// Built-in looks by name, each a patch over the defaults, in the order a picker shows them.
-pub const PRESETS: [(&str, &str); 4] = [BASE, OLED, ("web", "{}"), WINTER];
+pub const PRESETS: [(&str, &str); 4] = [OLED, HUD, ("web", "{}"), WINTER];
+
+/// The default look: what a file that names no preset, or an unknown one, extends.
+pub const BASE: &str = OLED.0;
 
 /// A JSON object; anything else is no patch.
 pub fn parse(json: &str) -> Option<Patch> {
@@ -37,7 +40,7 @@ pub fn stored(json: &str) -> Option<Patch> {
 
 /// What no file, or a broken one, is.
 pub fn base() -> Patch {
-    extending(BASE.0)
+    extending(BASE)
 }
 
 /// Before `version` a file was knobs over the web's defaults, `tint` on or off, a number `font` the body's size.
@@ -90,14 +93,14 @@ fn preset(name: &str) -> &'static Preset {
     });
     presets.iter().find(|preset| preset.name == name).unwrap_or_else(|| {
         log::warn!("theme: no preset {name}");
-        presets.iter().find(|preset| preset.name == BASE.0).expect("base preset exists")
+        presets.iter().find(|preset| preset.name == BASE).expect("base preset exists")
     })
 }
 
 /// The preset the last layer names, over the defaults, then each layer's keys in turn; a bad or unknown value is
 /// skipped with a log, so the layer below keeps that key.
 pub fn read(layers: &[&Patch]) -> (Knobs, Overrides) {
-    let named = layers.iter().rev().find_map(|layer| layer.get("extends")?.as_str()).unwrap_or(BASE.0);
+    let named = layers.iter().rev().find_map(|layer| layer.get("extends")?.as_str()).unwrap_or(BASE);
     let base = preset(named);
     let (mut knobs, mut overrides) = (base.knobs.clone(), base.overrides.clone());
     for layer in layers {
@@ -228,18 +231,18 @@ mod tests {
     }
 
     #[test]
-    fn the_oled_preset_is_the_default_with_plain_names_a_larger_body_an_emerald_accent_and_a_black_page() {
-        let (oled, overrides) = read(&[&extending("oled")]);
+    fn the_default_is_the_hud_with_plain_names_a_larger_body_an_emerald_accent_and_a_black_page() {
+        let (oled, overrides) = read(&[&base()]);
         let (hud, none) = read(&[&extending("hud")]);
         assert_eq!((oled.style, oled.caps, oled.text), (Style::Hud, Caps::Captions, 14.8));
         assert_eq!(oled.accent, crate::accent::Accent::Set(Oklch::from_hex(0x34D399)));
-        assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ..oled }, hud, "the rest follows the default");
-        assert_eq!((hud.caps, none.page), (Caps::All, None), "and the default is as it was");
+        assert_eq!(Knobs { caps: hud.caps, text: hud.text, accent: hud.accent, ..oled }, hud, "the rest is the same");
+        assert_eq!((hud.caps, none.page), (Caps::All, None));
         assert_eq!(overrides.page, Some(Oklch::from_hex(0x000000)));
     }
 
     #[test]
-    fn the_winter_preset_keeps_the_defaults_type_and_blurs_nothing_over_its_moving_stage() {
+    fn the_winter_preset_keeps_the_huds_type_and_blurs_nothing_over_its_moving_stage() {
         let (winter, hud) = (read(&[&extending("winter")]).0, read(&[&extending("hud")]).0);
         assert_eq!(winter.stage, Stage::Snow);
         assert_eq!(winter.decor, crate::Decor::NewYear);
@@ -267,7 +270,7 @@ mod tests {
 
     #[test]
     fn the_fallbacks_are_a_list_that_a_file_replaces_whole_and_a_change_writes_whole() {
-        let preset = read(&[&extending("hud")]).0;
+        let preset = read(&[&base()]).0;
         assert_eq!(preset.fallbacks.iter().map(|family| &**family).collect::<Vec<_>>(), ["Exo 2", "Microsoft YaHei UI"]);
         assert_eq!(knobs(r#"{ "extends": "web" }"#).fallbacks, Vec::<std::sync::Arc<str>>::new());
         let own = knobs(r#"{ "fallbacks": ["Noto Sans"] }"#);

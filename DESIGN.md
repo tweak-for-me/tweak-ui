@@ -2,7 +2,7 @@
 
 ## Goals
 
-- Any look is a file: no rebuild, no code. `hud` is one preset, the default; the web's is another.
+- Any look is a file: no rebuild, no code. `oled` is one preset, the default; the web's is another.
 - One kit for many GPUI apps; an app's plugins can draw their UI through it, as data.
 - Speed and memory first: whatever can be done once per theme change is never done per frame.
 
@@ -11,7 +11,7 @@
 Done:
 
 - Theme: `theme/` is `tweak-theme`, no GPUI: knobs in OKLCH, source overrides, the file as a patch over a preset
-  (`version`, `extends`, migration, a bad key skipped), presets `web`, `hud`, `oled` and `winter` parsed once, single-edit validation
+  (`version`, `extends`, migration, a bad key skipped), presets `oled`, `hud`, `web` and `winter` parsed once, single-edit validation
   (`edit`), resolution to plain data. The kit maps it to GPUI once per change, skipping `gpui-component` updates and
   stage rebuilds when their projected fields stay equal. The kit's `look` is the look's one owner: the app's
   non-persistent defaults (`look::set_defaults`), the app's file as a patch, a run's keys over it (the gallery's
@@ -828,7 +828,7 @@ Apps use a sibling checkout and repeat the kit's `[patch.crates-io]` entries.
 - The theme crate knows no GPUI and writes the web kit's CSS custom properties too.
 - The web kit has no component parity with the GPUI kit: they share the theme (knobs, presets, tokens, color
   schemes); a component is ported where a web app needs it, looking and behaving as the GPUI one does.
-- The default preset is `hud`.
+- The default preset is `oled`; `hud` is the same frames in capitals and lime.
 
 ## Measured
 
