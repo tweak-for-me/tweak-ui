@@ -1,42 +1,46 @@
 //! One host per window root. gpui-base owns toast transitions and stack layout; the kit schedules idle wakes.
 
+mod card;
+mod placement;
+
 use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Anchor, App, AppContext, Context, Div, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, SharedString, Styled, Task,
-    WeakEntity, WeakFocusHandle, Window, anchored,
+    App, AppContext, Context, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, ScrollHandle, SharedString, Styled,
+    Task, WeakEntity, WeakFocusHandle, Window,
     base::{Toast as Root, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState, ToastTransitionStatus},
-    deferred, div, point,
+    div,
     prelude::*,
-    px,
 };
 use web_time::Instant;
 
 use crate::{
-    Role, Text,
+    Role,
     motion::{full, present},
     tokens,
     widgets::{
         Callback, Press, Side, Size, Variant, button,
         button::{glyph, icon, icon_button},
-        edge_toast::{self, edge_toast},
-        hosts, pop, text,
+        edge_toast, hosts,
     },
 };
 
-/// Over the dialogs (10), under a popup (100).
-const PRIORITY: usize = 12;
-const WIDTH: f32 = 340.;
-const MARGIN: f32 = 16.;
+#[cfg(test)]
+use placement::MARGIN;
+pub use placement::Spot;
+
 /// How many show at once; the older ones are hidden, and still run out their time.
 const SHOWN: usize = 5;
-const LEADING: f32 = 1.4;
-const GLYPH: f32 = 18.;
-const CLOSE: f32 = 32.;
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A fixed-height card, taller by a row for two actions. One text can wrap to two lines; a title and description get
-/// one each.
+#[derive(Clone)]
+struct Action {
+    label: SharedString,
+    glyph: Option<&'static str>,
+    act: Callback,
+}
+
+/// A window notification with up to two actions.
 #[derive(Clone)]
 pub struct Toast {
     title: Option<SharedString>,
@@ -44,7 +48,7 @@ pub struct Toast {
     glyph: Option<&'static str>,
     role: Role,
     timeout: Option<Duration>,
-    actions: Vec<(SharedString, Callback)>,
+    actions: Vec<Action>,
 }
 
 /// A toast with a title; `.description(..)` adds a line under it.
@@ -94,41 +98,38 @@ impl Toast {
         self
     }
 
-    /// A button on it: `act` runs, and the toast goes. A second one puts both in a row under the text, itself the one
-    /// that goes on.
+    /// Dismiss, then run `act`. Of two actions the second is primary.
     pub fn action(mut self, label: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.actions.push((label.into(), Rc::new(act)));
+        self.actions.push(Action { label: label.into(), glyph: None, act: Rc::new(act) });
         self
     }
 
-    /// The same words as an edge card's: a description alone is its title.
-    fn edge(&self) -> edge_toast::EdgeToast {
-        let (title, detail) = match (&self.title, &self.description) {
+    /// An action with a leading glyph on the card. The edge look keeps the label alone.
+    pub fn action_with_icon(
+        mut self,
+        label: impl Into<SharedString>,
+        path: &'static str,
+        act: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.actions.push(Action { label: label.into(), glyph: Some(path), act: Rc::new(act) });
+        self
+    }
+
+    fn words(&self) -> (SharedString, Option<SharedString>) {
+        match (&self.title, &self.description) {
             (Some(title), detail) => (title.clone(), detail.clone()),
             (None, description) => (description.clone().unwrap_or_default(), None),
-        };
-        let card = edge_toast(title).role(self.role);
-        let card = match detail {
-            Some(detail) => card.detail(detail),
-            None => card,
-        };
-        match self.glyph {
-            Some(path) => card.icon(path),
-            None => card,
         }
     }
 
-    /// An empty text is none; two texts take a line each, so their line breaks are spaces.
     fn settled(mut self) -> Self {
-        self.title = self.title.filter(|text| !text.is_empty());
-        self.description = self.description.filter(|text| !text.is_empty());
-        if let (Some(title), Some(description)) = (&mut self.title, &mut self.description) {
-            for text in [title, description] {
-                if text.contains('\n') {
-                    *text = text.lines().collect::<Vec<_>>().join(" ").into();
-                }
-            }
-        }
+        let clean = |s: SharedString| {
+            let trimmed = s.trim_end();
+            if trimmed.len() == s.len() && !s.contains("\r\n") { s } else { trimmed.replace("\r\n", "\n").into() }
+        };
+        // An explicit blank line still reserves the edge layout's detail slot.
+        self.title = self.title.filter(|s| !s.is_empty()).map(clean);
+        self.description = self.description.filter(|s| !s.is_empty()).map(clean);
         self
     }
 }
@@ -167,52 +168,6 @@ pub enum ToastLook {
     Edge,
 }
 
-/// Where the stack stands in the window: a corner, or the middle of the top or the bottom edge.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Spot {
-    TopLeft,
-    TopCenter,
-    TopRight,
-    BottomLeft,
-    BottomCenter,
-    #[default]
-    BottomRight,
-}
-
-impl Spot {
-    fn anchor(self) -> Anchor {
-        match self {
-            Self::TopLeft => Anchor::TopLeft,
-            Self::TopCenter => Anchor::TopCenter,
-            Self::TopRight => Anchor::TopRight,
-            Self::BottomLeft => Anchor::BottomLeft,
-            Self::BottomCenter => Anchor::BottomCenter,
-            Self::BottomRight => Anchor::BottomRight,
-        }
-    }
-
-    /// Where an edge card goes: flush with a side, so a middle one goes right.
-    fn sided(self) -> Self {
-        match self {
-            Self::TopCenter => Self::TopRight,
-            Self::BottomCenter => Self::BottomRight,
-            spot => spot,
-        }
-    }
-
-    /// The window's side an edge card is flush with.
-    fn side(self) -> Side {
-        match self {
-            Self::TopLeft | Self::BottomLeft => Side::Left,
-            _ => Side::Right,
-        }
-    }
-
-    fn at_bottom(self) -> bool {
-        matches!(self, Self::BottomLeft | Self::BottomCenter | Self::BottomRight)
-    }
-}
-
 /// The window's toasts.
 #[derive(Clone, IntoElement)]
 pub struct Toasts {
@@ -231,6 +186,7 @@ impl Toasts {
             focused: false,
             back: None,
             state: ToastStackState::default(),
+            scroll: ScrollHandle::new(),
             fresh: true,
             focus: cx.focus_handle(),
             next: 0,
@@ -301,6 +257,7 @@ struct Host {
     focused: bool,
     back: Option<WeakFocusHandle>,
     state: ToastStackState,
+    scroll: ScrollHandle,
     /// `state` has no hover/expansion from an earlier stack, avoiding default reallocations when empty.
     fresh: bool,
     focus: FocusHandle,
@@ -390,13 +347,15 @@ impl Render for Host {
             if !std::mem::replace(&mut self.fresh, true) {
                 // The pointer that was on the last stack is not on the next.
                 (self.state, self.held, self.focused) = (ToastStackState::default(), false, false);
+                self.scroll = ScrollHandle::new();
                 self.wake = None;
             }
             return div().into_any_element();
         }
         self.fresh = false;
         // The stack takes the focus in its draw: a frame more reads it, or a toast left held would never time out.
-        if focused != std::mem::replace(&mut self.focused, focused) {
+        let focus_changed = focused != std::mem::replace(&mut self.focused, focused);
+        if focus_changed {
             window.request_animation_frame();
         }
         self.held = focused || self.state.is_expanded();
@@ -408,29 +367,20 @@ impl Render for Host {
         self.wake_at(now, cx);
         let edge = self.look == ToastLook::Edge;
         let spot = if edge { self.spot.sided() } else { self.spot };
+        let mut layout = motion(cx);
+        // Tab reveals its destination once, before an animated expansion would move it.
+        if !edge && focused {
+            layout.duration = Duration::ZERO;
+        }
         let mut stack =
-            ToastStack::new("toasts", self.state.clone()).placement(spot.anchor()).motion(motion(cx)).focus_handle(self.focus.clone());
+            ToastStack::new("toasts", self.state.clone()).placement(spot.anchor()).motion(layout).focus_handle(self.focus.clone());
         for (&id, toast, status) in self.manager.visible(SHOWN) {
             let ending = status == ToastTransitionStatus::Ending;
             let shown = present((("toast", id), "shown"), !ending, window, cx).progress;
             let card = card(id, toast, status, shown, self.look, spot.side(), cx);
             stack = stack.item(("toast", id), card);
         }
-        // A box of the window's size, the stack at its spot: nothing in it takes a press the page could have.
-        let viewport = window.viewport_size();
-        let width = if edge { edge_toast::EDGE_AREA.width } else { px(WIDTH) };
-        let corner =
-            div().w(viewport.width).h(viewport.height).p(px(MARGIN)).when(edge, |corner| corner.px_0()).flex().map(|corner| match spot {
-                Spot::TopLeft | Spot::BottomLeft => corner.justify_start(),
-                Spot::TopCenter | Spot::BottomCenter => corner.justify_center(),
-                Spot::TopRight | Spot::BottomRight => corner.justify_end(),
-            });
-        let corner = match spot.at_bottom() {
-            true => corner.items_end(),
-            false => corner.items_start(),
-        }
-        .child(div().w(width).child(stack));
-        deferred(anchored().position(point(px(0.), px(0.))).child(corner)).with_priority(PRIORITY).into_any_element()
+        spot.place(stack, edge, window.viewport_size(), &self.scroll, focused && focus_changed).into_any_element()
     }
 }
 
@@ -444,60 +394,51 @@ fn card(
     cx: &mut Context<Host>,
 ) -> impl IntoElement + use<> {
     let t = tokens(cx);
-    let c = t.color;
+    let edge = look == ToastLook::Edge;
     let two = toast.actions.len() > 1;
-    let mut acts: Vec<_> = (toast.actions.iter().cloned().zip(["toast-act", "toast-next"]))
-        .map(|((label, act), name)| {
-            let (variant, role) = if name == "toast-next" { (Variant::Solid, Role::Accent) } else { (Variant::Ghost, Role::Neutral) };
-            button((name, id), label, variant, role, Size::Sm, cx).on_press(cx.listener(move |host, _, window, cx| {
-                // After the toast has gone and the focus is back: an action may push a toast or open a dialog.
-                if host.dismiss_pressed(id, window, cx) {
-                    let act = act.clone();
-                    window.defer(cx, move |window, cx| act(window, cx));
-                }
-            }))
-        })
-        .collect();
-    let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, GLYPH, c.text_3), CLOSE, cx).on_press(cx.listener(
+    let mut acts = toast.actions.iter().zip(["toast-act", "toast-next"]).map(|(action, name)| {
+        let (variant, role) = if name == "toast-next" {
+            (Variant::Solid, Role::Accent)
+        } else if edge || two {
+            (Variant::Ghost, Role::Neutral)
+        } else {
+            (Variant::Outline, Role::Neutral)
+        };
+        let face = if edge {
+            button((name, id), action.label.clone(), variant, role, Size::Sm, cx)
+        } else {
+            card::action((name, id), action, variant, role, cx)
+        };
+        let act = action.act.clone();
+        face.on_press(cx.listener(move |host, _, window, cx| {
+            // A callback may push another toast or open a dialog after focus returns.
+            if host.dismiss_pressed(id, window, cx) {
+                let act = act.clone();
+                window.defer(cx, move |window, cx| act(window, cx));
+            }
+        }))
+    });
+    let (glyph, target) = if edge { (18., 32.) } else { (14., card::CLOSE) };
+    let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, glyph, t.color.text_3), target, cx).on_press(cx.listener(
         move |host, _, window, cx| {
             host.dismiss_pressed(id, window, cx);
         },
     ));
-    let under = two.then(|| div().w_full().flex().justify_end().gap(t.u(1.5)).children(acts.drain(..)));
-    // The card takes the pointer: no hover or press reaches what lies under it.
-    if look == ToastLook::Edge {
-        let face = edge_toast::face(id, &toast.edge(), side, shown, cx).occlude().children(acts).child(close);
-        // The row breaks under the words: the card grows by it.
-        let face = if two { face.h_auto().flex_wrap().py(t.u(3.)).gap_y(t.u(2.5)) } else { face };
-        let face = face.children(under);
-        return Root::new(("toast-root", id)).transition_status(status).child(face);
-    }
-    let (name, hint) = (t.character.of_text(Text::Name).size, t.character.of_text(Text::Hint).size);
-    let line = t.text(name.max(hint)) * LEADING;
-    let gap = t.u(0.5);
-    let both = toast.title.is_some() && toast.description.is_some();
-    let fit = |words: Div| match both {
-        true => words.h(line).truncate(),
-        false => words.max_h(line * 2.).line_clamp(2).text_ellipsis(),
+    let body = if edge {
+        let under = two.then(|| div().w_full().flex().justify_end().gap(t.u(1.5)).children(acts.by_ref()));
+        let (title, detail) = toast.words();
+        let mut note = edge_toast(title).role(toast.role);
+        if let Some(detail) = detail {
+            note = note.detail(detail);
+        }
+        if let Some(path) = toast.glyph {
+            note = note.icon(path);
+        }
+        let face = edge_toast::face(id, &note, side, shown, cx).children(acts).child(close);
+        face.when(two, |face| face.h_auto().flex_wrap().py(t.u(3.)).gap_y(t.u(2.5))).children(under).occlude()
+    } else {
+        card::face(id, toast, acts, close, cx).opacity(shown).block_mouse_except_scroll()
     };
-    let words = div()
-        .flex_1()
-        .min_w_0()
-        .h(line * 2. + gap)
-        .flex()
-        .flex_col()
-        .justify_center()
-        .gap(gap)
-        .children(toast.title.clone().map(|title| fit(text(Text::Name, title, cx).line_height(line).text_color(c.text_1))))
-        .children(toast.description.clone().map(|description| {
-            fit(text(Text::Hint, description, cx).line_height(line).text_color(if both { c.text_2 } else { c.text_1 }))
-        }));
-    let ink = if toast.role == Role::Neutral { c.text_2 } else { c.tone(toast.role).ink };
-    let before = toast.glyph.or_else(|| stock(toast.role)).map(|path| icon(path, GLYPH, ink));
-    let under = under.map(|row| row.pr(t.u(1.)));
-    let said = div().flex().items_center().gap(t.u(2.5)).children(before).child(words).children(acts).child(close);
-    let body =
-        pop(cx).occlude().py(t.u(3.)).pl(t.u(3.)).pr(t.u(2.)).flex().flex_col().gap(t.u(2.5)).opacity(shown).child(said).children(under);
     Root::new(("toast-root", id)).transition_status(status).child(body)
 }
 

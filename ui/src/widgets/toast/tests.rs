@@ -1,6 +1,10 @@
+mod cards;
+
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use gpui_kit::{AnyWindowHandle, Context, FocusHandle, IntoElement, MouseButton, Render, TestAppContext, Window, div, prelude::*};
+use gpui_kit::{
+    AnyWindowHandle, Context, FocusHandle, IntoElement, MouseButton, Render, TestAppContext, Window, div, prelude::*, px, size,
+};
 use tweak_theme::{Knobs, Motion};
 
 use super::{Spot, ToastLook, Toasts, note, toast};
@@ -38,7 +42,7 @@ impl Run {
         let page = under.clone();
         cx.update(|cx| set_knobs(cx, Knobs { motion, ..Knobs::default() }));
         let window: AnyWindowHandle = cx
-            .add_window(|window, cx| {
+            .open_window(size(px(640.), px(360.)), |window, cx| {
                 let root = cx.focus_handle();
                 root.focus(window, cx);
                 Page(Toasts::new(window, cx), root, page)
@@ -347,57 +351,6 @@ fn the_stack_stands_where_it_is_placed() {
     assert!(!held_at(BottomLeft, BottomRight));
 }
 
-/// How tall `shown` stands at the bottom right of an 800 px window: the nearest the pointer can be to the top of the
-/// stack and still hold it, found by walking up from the margin.
-fn height_of(shown: super::Toast) -> u32 {
-    height_in(ToastLook::Card, shown)
-}
-
-fn height_in(look: ToastLook, shown: super::Toast) -> u32 {
-    let mut height = 0;
-    for up in (0..160).step_by(2) {
-        let mut run = Run::new(Motion::None);
-        let (toasts, window) = (run.toasts.clone(), run.window);
-        run.cx.update(|cx| {
-            toasts.look(look, cx);
-            toasts.push(shown.clone().timeout(Duration::from_secs(1)), cx)
-        });
-        run.wait(0);
-        let size = run.cx.update_window(window, |_, window, _| window.viewport_size()).unwrap();
-        let x = f32::from(size.width) - super::MARGIN - 10.;
-        hover(&mut run.cx, window, x, f32::from(size.height) - super::MARGIN - up as f32);
-        run.wait(3_000);
-        if run.mounted() == 1 {
-            height = up;
-        }
-    }
-    height
-}
-
-#[test]
-fn every_toast_is_as_tall_as_the_others_whatever_it_says() {
-    let long = "A description that goes on and on until it has to be cut off, and it will not take a third line of the card.";
-    let heights = [
-        height_of(toast("Saved")),
-        height_of(toast("Saved").description("The preset is on disk.")),
-        height_of(note("One line")),
-        height_of(note(long)),
-        height_of(toast(long).role(crate::Role::Warning)),
-        height_of(toast(long).description(long).icon("icons/check.svg").action("Undo", |_, _| {})),
-    ];
-    assert!(heights[0] > 40, "a card has its height: {heights:?}");
-    assert!(heights.iter().all(|&height| height == heights[0]), "{heights:?}");
-}
-
-#[test]
-fn two_actions_take_a_row_under_the_words_in_either_look() {
-    let one = toast("Saved").description("Where it went").action("Undo", |_, _| {});
-    for look in [ToastLook::Card, ToastLook::Edge] {
-        let (short, tall) = (height_in(look, one.clone()), height_in(look, one.clone().action("Show", |_, _| {})));
-        assert!(tall > short + 20, "{look:?}: {tall} over {short}");
-    }
-}
-
 #[test]
 fn a_handle_says_whether_its_toast_is_up() {
     let mut run = Run::new(Motion::Full);
@@ -415,8 +368,9 @@ fn a_title_alone_or_a_description_alone_is_one_text() {
     assert!(toast("Saved").description.is_none() && note("Saved").title.is_none());
     let empty = toast("").description("Saved").settled();
     assert!(empty.title.is_none() && empty.description.is_some(), "an empty text is none");
+    assert!(toast("Saved").description(" ").settled().words().1.is_some());
     let both = toast("Saved\nLocally").description("Preset\r\nupdated").settled();
-    assert_eq!((both.title.unwrap().as_ref(), both.description.unwrap().as_ref()), ("Saved Locally", "Preset updated"));
+    assert_eq!(both.words(), ("Saved\nLocally".into(), Some("Preset\nupdated".into())));
     assert_eq!(note("Two\nlines").settled().description.unwrap().as_ref(), "Two\nlines", "one text keeps its break");
 }
 

@@ -45,7 +45,7 @@ impl Render for Demo {
                             .child(tone("info", "Info", Role::Info, toast("A new version is out").role(Role::Info), cx)),
                     )
                     .child(hint(
-                        "A tone is its icon's color; success, warning, danger and info have a stock icon. A toast goes by itself after five seconds, and waits while the pointer or the focus is on the stack.",
+                        "The tone colors the icon and the corner. A toast stays for five seconds. Hover or focus pauses the stack.",
                         cx,
                     )),
             )
@@ -63,33 +63,29 @@ impl Render for Demo {
                             .child(tone("note", "Description only", Role::Neutral, note("A line of a description, with no title."), cx))
                             .child(tone(
                                 "two",
-                                "Two lines",
+                                "Long note",
                                 Role::Neutral,
-                                note("A description that takes both lines, and goes on until it has to be cut off with an ellipsis at the end of the second."),
+                                note("The backup is on this computer. Connect to the network to finish syncing the remaining files."),
                                 cx,
                             ))
                             .child(tone(
                                 "title-two",
                                 "Long title only",
                                 Role::Danger,
-                                toast("A title alone that is far too long for one line, so it takes a second and is cut at its end")
-                                    .role(Role::Danger),
+                                toast("Could not save the new preset because the destination folder is read-only").role(Role::Danger),
                                 cx,
                             ))
                             .child(tone(
                                 "long",
-                                "Long title and line",
+                                "Long title and detail",
                                 Role::Warning,
-                                toast("A title that is far too long to fit in the card, and is cut")
-                                    .description("So is its line, which never takes a second one.")
+                                toast("Some files could not be imported")
+                                    .description("The archive contains 12 files from a newer version. Update the app to open them.")
                                     .role(Role::Warning),
                                 cx,
                             )),
                     )
-                    .child(hint(
-                        "Every toast is as tall as the others. A title or a description alone stands in the middle, in up to two lines; both stack, a line each.",
-                        cx,
-                    )),
+                    .child(hint("The card grows with its text. The description uses the full width below the title and close button.", cx)),
             )
             .child(
                 section("ACTION", cx)
@@ -97,9 +93,13 @@ impl Render for Demo {
                         row(cx)
                             .child(tone(
                                 "action",
-                                "Delete",
+                                "Hide",
                                 Role::Neutral,
-                                toast("Preset deleted").sticky().action("Undo", |_, _| {}),
+                                toast("Preset hidden").icon("icons/eye-off.svg").sticky().action_with_icon(
+                                    "Undo",
+                                    "icons/undo-2.svg",
+                                    |_, _| {},
+                                ),
                                 cx,
                             ))
                             .child(tone(
@@ -137,15 +137,20 @@ impl Render for Demo {
             )
             .child(
                 section("LOOK", cx)
-                    .child(row(cx).children([("card", "Card", ToastLook::Card), ("edge", "Edge", ToastLook::Edge)].map(|(id, label, look)| {
-                        button(id, label, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(move |_, w, cx| {
-                            if let Some(toasts) = Toasts::of(w, cx) {
-                                toasts.look(look, cx);
-                            }
-                            show(toast("Preset deleted").description("Drawn this way from now on.").action("Undo", |_, _| {}), w, cx);
-                        })
-                    })))
-                    .child(hint("Edge: the edge toast's card, flush with the window's side; its time, hold and keys stay the stack's.", cx)),
+                    .child(row(cx).children([("card", "Card", ToastLook::Card), ("edge", "Edge", ToastLook::Edge)].map(
+                        |(id, label, look)| {
+                            button(id, label, Variant::Outline, Role::Neutral, Size::Md, cx).on_press(move |_, w, cx| {
+                                if let Some(toasts) = Toasts::of(w, cx) {
+                                    toasts.look(look, cx);
+                                }
+                                show(toast("Preset deleted").description("Drawn this way from now on.").action("Undo", |_, _| {}), w, cx);
+                            })
+                        },
+                    )))
+                    .child(hint(
+                        "Edge: the edge toast's card, flush with the window's side; its time, hold and keys stay the stack's.",
+                        cx,
+                    )),
             )
             .child(
                 section("STACK", cx)

@@ -55,15 +55,17 @@ pub fn button_with_icon(
     size: Size,
     cx: &App,
 ) -> Stateful<Div> {
+    let text = text.into();
+    let face = pressable(id, text.clone(), variant, role, size, cx);
+    leading_icon(face, glyph, variant, role, size, cx).child(text)
+}
+
+pub(super) fn leading_icon(face: Stateful<Div>, glyph: &'static str, variant: Variant, role: Role, size: Size, cx: &App) -> Stateful<Div> {
     const GROUP: &str = "button-icon";
     let t = tokens(cx);
     let (rest, lit) = inks(t, variant, role);
     let side = (f32::from(t.text(t.character.controls[size as usize].text)) * 1.3).round();
-    let text = text.into();
-    pressable(id, text.clone(), variant, role, size, cx)
-        .group(GROUP)
-        .child(icon(glyph, side, rest).group_hover(GROUP, move |style| style.text_color(lit)))
-        .child(text)
+    face.group(GROUP).child(icon(glyph, side, rest).group_hover(GROUP, move |style| style.text_color(lit)))
 }
 
 /// A face's caption color at rest and under the pointer.
