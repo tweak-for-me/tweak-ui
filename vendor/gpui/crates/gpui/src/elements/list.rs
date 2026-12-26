@@ -11,8 +11,8 @@ use super::glide::{self, Glide};
 use crate::{
     Along as _, AnyElement, App, AvailableSpace, Axis, Bounds, ContentMask, DispatchPhase, Edges,
     Element, EntityId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
-    Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style, StyleRefinement, Styled,
-    Window, point, px, size,
+    MouseButton, MouseDownEvent, Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style,
+    StyleRefinement, Styled, Window, point, px, size,
 };
 use refineable::Refineable as _;
 use std::{cell::RefCell, collections::VecDeque, ops::Range, rc::Rc};
@@ -910,6 +910,7 @@ impl StateInner {
                     point(px(0.), -top),
                     point(px(0.), scroll_max),
                     self.items.summary().has_unknown_height,
+                    window,
                     cx,
                 );
                 if -next.y == top {
@@ -1659,12 +1660,11 @@ impl Element for List {
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
         // Fork: scroll handlers can update views, so step outside paint. Only a new paint renews it.
-        if list_state
-            .0
-            .borrow_mut()
-            .glide
-            .mounted(window, Some(hitbox_id))
-        {
+        let steps = {
+            let glide = &mut list_state.0.borrow_mut().glide;
+            glide.mounted(window, Some(hitbox_id)) && glide.active()
+        };
+        if steps {
             let list = Rc::downgrade(&list_state.0);
             window.on_next_frame(move |window, cx| {
                 let Some(list) = list.upgrade() else { return };
@@ -1677,12 +1677,24 @@ impl Element for List {
                 }
             });
         }
+        let list = list_state.clone();
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble || event.button != MouseButton::Middle {
+                return;
+            }
+            let mut state = list.0.borrow_mut();
+            let axes = point(false, !state.reset && state.scroll_max(height) > px(0.));
+            let at = event.position;
+            if let Some(run) = window.begin_middle_scroll(at, axes, hitbox_id, current_view, cx) {
+                state.glide.follow(run, window, cx);
+            }
+        });
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
                 let mut state = list_state.0.borrow_mut();
                 if glide::wanted(&event.delta, cx) {
-                    let by = event.delta.pixel_delta(px(20.)).y;
+                    let by = event.delta.pixel_delta(px(20.) * cx.wheel_speed()).y;
                     if by != px(0.) && !state.reset {
                         let max = point(px(0.), state.scroll_max(height));
                         let at = point(px(0.), -state.wheel_top(max.y));
@@ -1694,7 +1706,7 @@ impl Element for List {
                 }
                 state.glide.cancel();
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
-                let delta = accumulated_scroll_delta.pixel_delta(px(20.));
+                let delta = accumulated_scroll_delta.pixel_delta(px(20.) * cx.wheel_speed());
                 state.scroll(&scroll_top, height, Some(delta.y), current_view, window, cx)
             }
         });

@@ -550,6 +550,10 @@ Done (`ui/src/motion.rs`, the kit's policy; the engine is gpui-base's `transitio
   gives only the user's strength (`motion::set_glide`, zero for none). A column with a bar is `scroll_area`:
   gpui-component's `overflow_*_scrollbar` takes the wheel itself, so clippy refuses it. A multi-line field scrolls by
   gpui-base's own handler and does not glide.
+- The middle button scrolls as in a browser, at every level of motion (`bind_keys` turns it on): after a click until the
+  next press, key or turn of the wheel, on a drag until its release. The curve is Chromium's: nothing within 15 px of the
+  press, then the distance to the power of 2.2. The cursor alone shows it: a ring with a chevron each way at rest, then
+  one chevron the way it goes, both around a dot.
 - `fade` / `slide` (toward a state, keyed under the element), `fade_in` / `slide_in` (from the first frame): the one way
   a control animates. A fade is 120 ms ease-out, a move 180 ms ease-in-out. `mix` blends two colors through RGB.
 - The mark on the one picked of a row is one primitive, `widgets/mark`: a segment's fill, a tab's line (a boxed one's

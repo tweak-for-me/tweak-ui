@@ -5,6 +5,8 @@ extern crate gpui_kit as gpui;
 
 pub mod effects;
 pub mod look;
+#[cfg(test)]
+mod middle_scroll_tests;
 pub mod motion;
 mod part;
 #[cfg(test)]

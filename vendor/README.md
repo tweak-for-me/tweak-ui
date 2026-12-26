@@ -15,7 +15,8 @@ Text and focus:
 - Tab stops are a log sorted once on use.
 
 Scroll:
-- `App::set_smooth_wheel` eases wheel lines; precise pixels pass through.
+- `App::set_smooth_wheel` eases wheel lines; precise pixels pass through. `App::set_wheel_speed`: how far a line goes.
+- `App::set_middle_scroll`: after a middle press over a scroll container or a list the pointer's distance from it is the speed, as in browsers, under `CursorStyle::Scroll`. Windows' own cursors for it are dated, so the platform draws them.
 - Precise pixels stop at the edges as they arrive, so a touchpad's glide past one draws nothing (upstream's #384).
 - `ScrollHandle::adjust_for_reflow` keeps the wheel's travel when rows settle.
 - `Window::on_axis_drag` reserves one touch axis for a mounted control. Taps and along-axis releases reach that mount only. Perpendicular swipes scroll, even when the first movement is on release.

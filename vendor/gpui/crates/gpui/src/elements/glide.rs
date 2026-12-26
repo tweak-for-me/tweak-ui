@@ -1,8 +1,10 @@
-//! Fork: ease wheel lines only. The mounted scroll owner drives each frame.
+//! Fork: ease wheel lines, or follow the middle button's mark. The mounted scroll owner drives each frame.
+
+use std::rc::Rc;
 
 use gpui_scheduler::Instant;
 
-use crate::{App, HitboxId, Pixels, Point, ScrollDelta, Window, WindowId, point, px};
+use crate::{App, HitboxId, MiddleScroll, Pixels, Point, ScrollDelta, Window, WindowId, point, px};
 
 type Offset = Point<Pixels>;
 
@@ -18,12 +20,31 @@ struct Motion {
     window: WindowId,
     frame: u64,
     hitbox: Option<HitboxId>,
+    /// What says the speed in place of a distance left.
+    by: Option<Rc<MiddleScroll>>,
 }
 
 impl Motion {
+    fn new(left: Offset, by: Option<Rc<MiddleScroll>>, window: &Window, cx: &App) -> Box<Self> {
+        let now = cx.background_executor().now();
+        Box::new(Self {
+            left,
+            start: now,
+            last: now,
+            window: window.window_handle().window_id(),
+            frame: window.frame_number,
+            hitbox: None,
+            by,
+        })
+    }
+
     // Only a cached replay can keep the previous hitbox across skipped paints.
     fn present(&self, window: &Window, frame: u64) -> bool {
         self.window == window.window_handle().window_id()
+            && self
+                .by
+                .as_ref()
+                .is_none_or(|by| window.is_middle_scroll(by))
             && (self.frame >= frame
                 || window
                     .rendered_frame
@@ -38,8 +59,14 @@ impl Glide {
         self.0 = None;
     }
 
+    /// Whether it wants the next frame.
     pub fn active(&self) -> bool {
-        self.0.is_some()
+        let still = |motion: &Motion| motion.by.as_ref().is_some_and(|by| by.is_still());
+        self.0.as_ref().is_some_and(|motion| !still(motion))
+    }
+
+    pub fn follow(&mut self, by: Rc<MiddleScroll>, window: &Window, cx: &App) {
+        self.0 = Some(Motion::new(Offset::default(), Some(by), window, cx));
     }
 
     /// A reversed axis drops its old momentum, not the new notch.
@@ -51,6 +78,9 @@ impl Glide {
         window: &Window,
         cx: &App,
     ) -> bool {
+        if self.0.as_ref().is_some_and(|motion| motion.by.is_some()) {
+            self.cancel();
+        }
         let old = self.0.as_ref().map_or_else(Offset::default, |m| m.left);
         let add = |left: Pixels, by: Pixels, pos: Pixels, limit: Pixels| {
             let sum = if left.signum() == by.signum() || by == px(0.) {
@@ -72,17 +102,9 @@ impl Glide {
             self.cancel();
             return false;
         }
-        let motion = self.0.get_or_insert_with(|| {
-            let now = cx.background_executor().now();
-            Box::new(Motion {
-                left,
-                start: now,
-                last: now,
-                window: window.window_handle().window_id(),
-                frame: window.frame_number,
-                hitbox: None,
-            })
-        });
+        let motion = self
+            .0
+            .get_or_insert_with(|| Motion::new(left, None, window, cx));
         motion.left = left;
         motion.start = motion.last;
         true
@@ -98,6 +120,9 @@ impl Glide {
         }
         motion.frame = window.frame_number;
         motion.hitbox = hitbox;
+        if let (Some(by), Some(hitbox)) = (&motion.by, hitbox) {
+            by.mounted(hitbox);
+        }
         true
     }
 
@@ -107,14 +132,24 @@ impl Glide {
         })
     }
 
-    pub fn step(&mut self, at: Offset, max: Offset, estimated: bool, cx: &App) -> Offset {
+    pub fn step(
+        &mut self,
+        at: Offset,
+        max: Offset,
+        estimated: bool,
+        window: &Window,
+        cx: &App,
+    ) -> Offset {
         let Some(motion) = &mut self.0 else { return at };
         let now = cx.background_executor().now();
         // Cubic ease-out starts at the exponential's speed but has no long tail.
         let duration = 3. * cx.smooth_wheel().as_secs_f32();
         let left = duration - (motion.last - motion.start).as_secs_f32();
         let dt = (now - motion.last).as_secs_f32();
-        let share = if dt >= left {
+        if let Some(by) = &motion.by {
+            motion.left = by.travel(window.mouse_position(), dt);
+        }
+        let share = if motion.by.is_some() || dt >= left {
             1.
         } else {
             1. - (1. - dt / left).powi(3)
@@ -146,7 +181,10 @@ impl Glide {
             advance(at.y, &mut motion.left.y, max.y),
         );
         motion.last = now;
-        if motion.left == Offset::default() {
+        if let Some(by) = &motion.by {
+            // A frame with no time in it says nothing yet.
+            by.stepped(next != at || dt == 0.);
+        } else if motion.left == Offset::default() {
             self.cancel();
         }
         next

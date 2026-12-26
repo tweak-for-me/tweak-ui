@@ -2861,6 +2861,8 @@ pub(crate) unsafe fn native_cursor(style: CursorStyle) -> *mut AnyObject {
             CursorStyle::DragLink => msg_send![class!(NSCursor), dragLinkCursor],
             CursorStyle::DragCopy => msg_send![class!(NSCursor), dragCopyCursor],
             CursorStyle::ContextualMenu => msg_send![class!(NSCursor), contextualMenuCursor],
+            // Fork: AppKit has none for it.
+            CursorStyle::Scroll(_) => msg_send![class!(NSCursor), arrowCursor],
         }
     }
 }

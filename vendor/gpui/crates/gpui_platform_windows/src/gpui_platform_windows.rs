@@ -11,6 +11,7 @@ mod events;
 mod graphics;
 mod keyboard;
 mod platform;
+mod scroll_cursor;
 mod system_notifications;
 mod system_settings;
 mod util;

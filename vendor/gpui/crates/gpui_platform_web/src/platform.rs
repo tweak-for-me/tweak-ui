@@ -598,6 +598,7 @@ impl Platform for WebPlatform {
             CursorStyle::DragLink => "alias",
             CursorStyle::DragCopy => "copy",
             CursorStyle::ContextualMenu => "context-menu",
+            CursorStyle::Scroll(_) => "all-scroll",
         };
 
         self.last_cursor_css.set(css_cursor);

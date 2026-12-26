@@ -3330,6 +3330,26 @@ impl From<&str> for PromptButton {
     }
 }
 
+/// Fork: where a scroll by the middle button goes: at its mark each way it can, then the way it does.
+#[derive(
+    Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, EnumIter,
+)]
+#[allow(missing_docs)]
+pub enum ScrollCursor {
+    #[default]
+    UpDown,
+    LeftRight,
+    All,
+    Up,
+    Down,
+    Left,
+    Right,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight,
+}
+
 /// The style of the cursor (pointer)
 #[derive(
     Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, EnumIter,
@@ -3418,6 +3438,10 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+
+    /// Fork: a scroll by the middle button
+    /// corresponds to the CSS cursor value `all-scroll`
+    Scroll(ScrollCursor),
 }
 
 /// A clipboard item that should be copied to the clipboard

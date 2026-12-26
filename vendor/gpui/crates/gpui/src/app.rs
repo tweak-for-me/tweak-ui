@@ -1060,6 +1060,10 @@ pub struct App {
     pub(crate) reduce_motion: bool,
     // Fork: zero keeps wheel input immediate.
     smooth_wheel: Duration,
+    // Fork: how many times farther than the system says a wheel's line goes.
+    wheel_speed: f32,
+    // Fork: whether the middle button scrolls.
+    pub(crate) middle_scroll: bool,
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
     power_mode: PowerMode,
@@ -1180,6 +1184,8 @@ impl App {
                 cursor_hide_mode: CursorHideMode::default(),
                 reduce_motion: false,
                 smooth_wheel: Duration::ZERO,
+                wheel_speed: 1.,
+                middle_scroll: false,
                 synced_animation_epoch,
                 power_mode,
                 accessibility_force_disabled: false,
@@ -1544,6 +1550,22 @@ impl App {
     /// immediate. Pixel deltas already have device-specific inertia.
     pub fn set_smooth_wheel(&mut self, time_constant: Duration) {
         self.smooth_wheel = time_constant;
+    }
+
+    /// Fork: how far a wheel's line goes in scroll containers and lists.
+    pub fn wheel_speed(&self) -> f32 {
+        self.wheel_speed
+    }
+
+    /// Fork: 1 (default) is the system's own distance. Pixel deltas stay as they are.
+    pub fn set_wheel_speed(&mut self, speed: f32) {
+        self.wheel_speed = speed;
+    }
+
+    /// Fork: a middle press over a scroll container or a list leaves a mark, and the pointer's distance from it is the
+    /// speed, as in browsers, until the next press, key or turn of the wheel. Off by default.
+    pub fn set_middle_scroll(&mut self, on: bool) {
+        self.middle_scroll = on;
     }
 
     /// Schedules all windows in the application to be redrawn. This can be called

@@ -31,7 +31,9 @@ pub fn root_context(own: &str) -> KeyContext {
     KeyContext::parse(&format!("{KEY_CONTEXT} {own}")).expect("a context is words")
 }
 
+/// The kit's keys, and the middle button to scroll by.
 pub fn bind_keys(cx: &mut App) {
+    cx.set_middle_scroll(true);
     cx.bind_keys([
         KeyBinding::new("tab", FocusNext, Some(KEY_CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrev, Some(KEY_CONTEXT)),

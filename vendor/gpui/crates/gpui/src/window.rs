@@ -73,6 +73,7 @@ use uuid::Uuid;
 
 pub(crate) mod a11y;
 mod effect;
+mod middle_scroll;
 mod morph;
 mod native_view;
 mod picture;
@@ -83,6 +84,7 @@ mod sprites;
 
 // Fork: procedural layers, retained native sprites.
 pub use effect::*;
+pub(crate) use middle_scroll::MiddleScroll;
 pub use morph::*;
 pub use picture::*;
 pub use sprite_buffer::*;
@@ -1626,6 +1628,8 @@ pub struct Window {
     pub(crate) visibility_observers:
         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
     hovered: Rc<Cell<bool>>,
+    /// Fork: the middle button's scroll under way, its container's own.
+    middle_scroll: std::rc::Weak<MiddleScroll>,
     /// Fork: `mirror_cursor`'s callback and the cursor it was last given.
     mirrored_cursor: RefCell<Option<(Box<dyn FnMut(CursorStyle)>, Option<CursorStyle>)>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
@@ -2611,6 +2615,9 @@ impl Window {
                     .update(&mut cx, |_, window, cx| {
                         // Fork: a held window stays active.
                         window.active.set(active || window.active_held);
+                        if !active {
+                            window.end_middle_scroll();
+                        }
                         if active && let Some(tabs) = window.platform_window.tabbed_windows() {
                             SystemWindowTabController::sync_tab_group(cx, tabs);
                         }
@@ -2872,6 +2879,7 @@ impl Window {
             visibility,
             visibility_observers: SingleSubscriberSet::new(),
             hovered,
+            middle_scroll: std::rc::Weak::new(),
             mirrored_cursor: RefCell::default(),
             needs_present,
             scene_animation_interval,
@@ -4700,6 +4708,7 @@ impl Window {
         }
 
         self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.unhover_middle_scroll();
 
         // Now actually paint the elements.
         #[cfg(feature = "profiler")]
@@ -7127,7 +7136,9 @@ impl Window {
     fn reset_cursor_style(&self, cx: &mut App) {
         // A drag can start before the next paint records its cursor in the frame.
         let style = || {
-            cx.active_drag_cursor_style()
+            // Fork: a middle scroll's is the window's, wherever the pointer is.
+            self.middle_scroll_cursor()
+                .or_else(|| cx.active_drag_cursor_style())
                 .or_else(|| self.rendered_frame.cursor_style(self))
                 .unwrap_or(CursorStyle::Arrow)
         };
@@ -7189,6 +7200,15 @@ impl Window {
     /// Dispatch a mouse, keyboard, or touch event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        // Fork: the pointer steers a middle scroll until it ends.
+        if self.middle_scroll_takes(&event, cx) {
+            return DispatchEventResult {
+                propagate: false,
+                default_prevented: true,
+                #[cfg(target_arch = "wasm32")]
+                touch_tap: false,
+            };
+        }
         #[cfg(feature = "profiler")]
         self.window_profiler.begin_input(event.kind_name());
         let update_count_before = self.invalidator.update_count();
@@ -7565,6 +7585,7 @@ impl Window {
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
         self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        self.unhover_middle_scroll();
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {

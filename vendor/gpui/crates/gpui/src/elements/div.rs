@@ -2749,7 +2749,7 @@ impl Interactivity {
                     input.glide.cancel();
                 } else if input.glide.mounted(window, hitbox) {
                     let max = input.max;
-                    *scroll_offset = input.glide.step(*scroll_offset, max, false, cx);
+                    *scroll_offset = input.glide.step(*scroll_offset, max, false, window, cx);
                     if input.glide.active() {
                         window.request_animation_frame();
                     }
@@ -3615,9 +3615,22 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            // Fork: the middle button scrolls what can move, so the press goes on past what cannot.
+            let (pressed, id) = (input.clone(), hitbox.id);
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || event.button != MouseButton::Middle {
+                    return;
+                }
+                let mut input = pressed.borrow_mut();
+                let (at, axes) = (event.position, input.max.map(|max| max > px(0.)));
+                if let Some(run) = window.begin_middle_scroll(at, axes, id, current_view, cx) {
+                    input.glide.follow(run, window, cx);
+                }
+            });
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut delta = event.delta.pixel_delta(line_height);
+                    // Fork: a line goes as far as the user asks.
+                    let mut delta = event.delta.pixel_delta(line_height * cx.wheel_speed());
 
                     let mut input = input.borrow_mut();
                     let smooth = glide::wanted(&event.delta, cx);
