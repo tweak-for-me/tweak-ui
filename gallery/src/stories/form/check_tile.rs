@@ -16,7 +16,6 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
 
 impl Render for Tiles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Each tile's body: a sentence, then an eyebrow-headed list.
         let body = |cx: &App| {
             [
                 text(Text::Body, "Keeps the overlay on top of the game and draws its panels over it.", cx).into_any_element(),

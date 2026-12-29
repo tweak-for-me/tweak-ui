@@ -331,7 +331,6 @@
         }
     }
 
-    /* A tip keeps a readable measure. */
     .tw-tip {
         max-width: min(20rem, var(--reka-popper-available-width));
     }

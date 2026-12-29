@@ -62,7 +62,6 @@ impl Frame {
         (self.thickness() - 2. * OVER).max(2. * EDGE)
     }
 
-    /// How far along `at` is.
     pub(super) fn along(self, at: Point<Pixels>) -> f32 {
         let bounds = self.bounds;
         f32::from(if self.vertical() { bounds.bottom() - at.y } else { at.x - bounds.left() })
@@ -84,7 +83,6 @@ impl Frame {
         (pitch * TICK.0 / (TICK.0 + TICK.2), pitch)
     }
 
-    /// Tick number `index`.
     fn tick_box(self, index: f32) -> Bounds<Pixels> {
         let (width, pitch) = self.tick();
         let (from, thickness) = (index * pitch, self.thickness());
@@ -97,7 +95,6 @@ impl Frame {
         self.rect((along - long / 2., along + long / 2.), (mid - wide / 2., mid + wide / 2.))
     }
 
-    /// Corners round by `start` at its start and `end` at its end.
     fn corners(self, start: f32, end: f32) -> Corners<Pixels> {
         let (start, end) = (px(start), px(end));
         if self.vertical() {

@@ -78,27 +78,22 @@ pub static STORIES: &[Story] = &[
     story("Tour", "Tour", tour::make),
 ];
 
-/// A story's view from its state's constructor.
 fn view<V: Render>(cx: &mut App, build: impl FnOnce(&mut gpui_kit::Context<V>) -> V) -> AnyView {
     cx.new(build).into()
 }
 
-/// The story's sections, one under another.
 fn page(cx: &App) -> Div {
     div().flex().flex_col().gap(tokens(cx).u(8.))
 }
 
-/// A named section: its samples go under the title.
 fn section(title: &'static str, cx: &App) -> Div {
     div().flex().flex_col().gap(tokens(cx).u(3.)).child(eyebrow(title, cx))
 }
 
-/// Samples side by side.
 fn row(cx: &App) -> Div {
     div().flex().flex_wrap().items_center().gap(tokens(cx).u(3.))
 }
 
-/// A control and its label beside it.
 fn labelled(control: impl IntoElement, label: &'static str, cx: &App) -> Div {
     div().flex().items_center().gap(tokens(cx).u(2.5)).child(control).child(text(Text::Body, label, cx))
 }

@@ -279,7 +279,6 @@ pub fn menu_control(id: impl Into<ElementId>, name: impl Into<SharedString>, con
     row_box(cx).justify_between().child(name).child(control)
 }
 
-/// A menu row's box: its height, inset and gap.
 fn row_box(cx: &App) -> Div {
     let t = tokens(cx);
     div().flex().flex_none().items_center().h(MENU_ROW).px(t.u(2.5)).gap(t.u(2.5))

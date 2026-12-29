@@ -32,7 +32,6 @@ impl Render for Buttons {
         // The stock bundle's (`gpui_kit::assets::Assets`): a glyph outside it draws nothing.
         let glyphs =
             [("Star", "icons/star.svg"), ("Copy", "icons/copy.svg"), ("Search", "icons/search.svg"), ("Settings", "icons/settings.svg")];
-        // The toggle of state `at`, flipped by its press.
         let flip = |id: &'static str, at: usize, name: &'static str, cx: &Context<Self>| {
             toggle((id, at), name, self.0[at], Size::Md, cx).on_press(cx.listener(move |this: &mut Self, _, _, cx| {
                 this.0[at] = !this.0[at];

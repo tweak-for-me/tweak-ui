@@ -4,7 +4,6 @@ use gpui_kit::{App, Hsla, Svg, TimedTransformation, Transformation};
 
 use crate::{motion, widgets::icon};
 
-/// One turn of the glyph.
 const TURN: Duration = Duration::from_millis(1200);
 
 /// `path` as an icon of `size` px that turns while something works: once in 1.2 s, painted once and moved by the window

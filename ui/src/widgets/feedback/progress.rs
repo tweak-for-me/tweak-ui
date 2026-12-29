@@ -33,7 +33,6 @@ impl From<Hsla> for Shade {
 }
 
 impl Shade {
-    /// `cell` filled with it.
     fn fill(self, cell: Div) -> Div {
         match self {
             Self::Solid(color) => cell.bg(color),

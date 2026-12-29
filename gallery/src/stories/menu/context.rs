@@ -7,7 +7,6 @@ use tweak_ui::{
 use crate::stories::{page, section, view};
 
 const COMMANDS: [&str; 5] = ["Rename", "Duplicate", "Share", "Pinned", "Delete"];
-/// Branches of the menu, and what is in them.
 const BRANCHES: [(&str, &str, &[&str]); 2] = [
     ("Move to", "icons/folder-open.svg", &["Projects", "Archive", "Shared drive", "Desktop", "Downloads"]),
     ("Sort by", "icons/sort-ascending.svg", &["Name", "Date", "Size"]),

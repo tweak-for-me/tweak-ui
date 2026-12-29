@@ -17,7 +17,6 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |_| Surfaces(ScrollHandle::new()))
 }
 
-/// A box of `width` x `height` with a caption.
 fn sample(face: Div, caption: &'static str, width: f32, height: f32, cx: &App) -> Div {
     face.w(px(width)).h(px(height)).flex().items_center().justify_center().child(text(Text::Hint, caption, cx))
 }
