@@ -1,0 +1,20 @@
+@layer components {
+    /* The hairline is the strip's own shadow: it stays put while the tabs scroll, and the mark covers it. */
+    .tw-tabs {
+        box-shadow: inset 0 -1px 0 var(--stroke-1);
+        scrollbar-width: none;
+    }
+
+    .tw-tabs-mark {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: var(--reka-tabs-indicator-size);
+        height: 2px;
+        background: var(--accent-base);
+        translate: var(--reka-tabs-indicator-position);
+        transition:
+            translate var(--dur-slide) var(--ease-slide),
+            width var(--dur-slide) var(--ease-slide);
+    }
+}

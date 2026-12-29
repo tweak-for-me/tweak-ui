@@ -73,6 +73,8 @@ async function drawn(): Promise<Set<string>> {
                     seen.add(`${node.tag}.${camel(prop.name)}`)
                 else if (prop.name === 'bind' && arg)
                     seen.add(`${node.tag}.${camel(arg)}`)
+                else if (prop.name === 'model')
+                    seen.add(`${node.tag}.${camel(arg ?? 'modelValue')}`)
                 else if (prop.name === 'bind')
                     for (const key of Object.keys(args))
                         seen.add(`${node.tag}.${key}`)

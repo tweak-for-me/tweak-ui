@@ -136,7 +136,7 @@ function thumbId(index: number) {
             :key="index"
             :id="thumbId(index)"
             :aria-label="$attrs['aria-label'] as string | undefined"
-            :aria-labelledby="$attrs['aria-label'] ? undefined : field?.labelId"
+            :aria-labelledby="$attrs['aria-label'] ? undefined : field?.labelId.value"
             :aria-invalid="field?.invalid.value || undefined"
             :aria-describedby="field?.describedBy.value"
             class="tw-slider-grip" />

@@ -1,3 +1,12 @@
+/* The theme picks solid (`--pick`): the picked cell is filled, not tinted. A preset that does is listed: a selector cannot
+   read `--pick`. `data-pair` asks for it under any theme. */
+@custom-variant solid-pick (
+    &:is(
+        :is([data-pick="solid"], [data-theme="hud"], [data-theme="oled"]) *,
+        [data-pair]
+    )
+);
+
 @layer base {
     html {
         background: var(--stage-base);
@@ -52,7 +61,7 @@
     [role="switch"],
     [role="radio"],
     [role="checkbox"],
-    [role="menuitem"],
+    [role^="menuitem"],
     [role="option"],
     [role="slider"] {
         cursor: pointer;
@@ -72,7 +81,8 @@
 
     :is(
         [role="option"],
-        [role="menuitem"],
+        [role^="menuitem"],
+        [role="tab"],
         [role="row"],
         [role="treeitem"],
         [role="listitem"]
@@ -289,11 +299,16 @@
         transition: border-color var(--dur-fade) var(--ease-fade);
     }
 
-    .tw-field:focus-within {
+    .tw-field:is(:focus-within, [data-active]) {
         border-color: var(--accent-ink);
     }
 
-    .tw-field[aria-invalid="true"],
+    .tw-field[data-valid] {
+        border-color: var(--success-ink);
+    }
+
+    /* A code's current cell keeps the accent among the others: a full one has no caret to show the focus. */
+    .tw-field[aria-invalid="true"]:not([data-active]),
     .tw-field:has([aria-invalid="true"]) {
         border-color: var(--danger-ink);
     }
@@ -315,11 +330,17 @@
         --float-from: 0 calc(var(--travel) * 4px);
     }
 
-    .tw-float[data-state="open"] {
+    .tw-float:is(
+        [data-state="open"],
+        [data-state="delayed-open"],
+        [data-state="instant-open"]
+    ) {
         animation: tw-float-in var(--dur-fade) var(--ease-fade);
     }
 
+    /* On its way out it takes no second press. */
     .tw-float[data-state="closed"] {
+        pointer-events: none;
         animation: tw-float-out var(--dur-fade) var(--ease-fade);
     }
 
@@ -335,6 +356,11 @@
             opacity: 0;
             translate: var(--float-from);
         }
+    }
+
+    /* A tip keeps a readable measure. */
+    .tw-tip {
+        max-width: min(20rem, var(--reka-popper-available-width));
     }
 
     /* A list that fits the room reka measured: its inner scroller scrolls, never the face. */

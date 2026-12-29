@@ -8,21 +8,21 @@ import {
     DialogRoot,
     DialogTitle,
 } from 'reka-ui'
-import { computed, shallowRef, useAttrs, watchEffect } from 'vue'
-import { words } from '../../words'
+import { shallowRef, useAttrs, watch } from 'vue'
 import TwButton from '../button/Button.vue'
 import { glyphs } from '../icon/glyphs'
 import TwDrawer from './Drawer.vue'
-import type { OverlayParts } from './parts'
+import { useOverlayGate } from './gate'
+import { type OverlayParts, useParts } from './parts'
 import { useNarrow } from './useNarrow'
-import { useOpenedOnce } from './useOpenedOnce'
+import { useOpenings } from './useOpenings'
 
 // The root renders nothing: attributes (`class`, reka's content events) are the card's.
 defineOptions({ inheritAttrs: false })
 
 /** A card over a scrim, as the GPUI kit's dialog: a title, a description, a body, actions at the end. It enters with a
  *  fade and a short rise. On a phone (narrower than `sm`) it is a bottom `Drawer` with the same parts, which a swipe
- *  closes unless it is `persistent`. */
+ *  closes unless it is `persistent`. One opened from another lies over it with a scrim of its own: nothing under it moves. */
 const props = defineProps<
     OverlayParts & {
         /** A form: the scrim leaves it open, Escape and the close close it. */
@@ -33,17 +33,16 @@ const props = defineProps<
 >()
 
 const open = defineModel<boolean>('open', { default: false })
-const opened = useOpenedOnce(open)
+useOverlayGate(open)
+const openings = useOpenings(open)
 const narrow = useNarrow()
-// The look holds while open: a rotation would remount the body and lose what was typed and the focus.
+// The look is picked at each open and holds through the exit: a rotation would remount the body and lose what was typed.
 const asSheet = shallowRef(narrow.value)
-watchEffect(() => {
-    if (!open.value) asSheet.value = narrow.value
+watch(open, (on) => {
+    if (on) asSheet.value = narrow.value
 })
-const close = computed(() => (props.persistent ? undefined : (props.closeLabel ?? words().close)))
+const { close, content } = useParts(props)
 const attrs = useAttrs()
-// No description: none is referenced, so reka does not warn of a missing one.
-const content = () => (props.description ? attrs : { 'aria-describedby': undefined, ...attrs })
 function sheet() {
     const { ignoreScrim, alert, ...parts } = props
     return { ...attrs, ...parts, ...(alert && { role: 'alertdialog' }) }
@@ -66,7 +65,7 @@ function onOutside(event: Event) {
         </template>
     </TwDrawer>
     <DialogRoot v-else v-model:open="open">
-        <DialogPortal v-if="opened">
+        <DialogPortal v-if="openings" :key="openings">
             <DialogOverlay
                 class="fixed inset-0 layer-overlay bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
             <!-- Centered by a box that lets presses through to the scrim, so the card's own translate stays the rise's. -->
@@ -74,10 +73,11 @@ function onOutside(event: Event) {
                 <DialogContent
                     v-bind="content()"
                     class="tw-modal tw-pop pointer-events-auto flex max-h-full w-full max-w-md flex-col rounded-xl outline-none"
+                    :class="bare && 'overflow-hidden'"
                     :role="alert ? 'alertdialog' : 'dialog'"
                     @escape-key-down="onEscape"
                     @interact-outside="onOutside">
-                    <header class="flex items-start gap-u-2 px-u-5 pt-u-4 pb-u-2">
+                    <header :class="bare ? 'sr-only' : 'flex items-start gap-u-2 px-u-5 pt-u-4 pb-u-2'">
                         <div class="flex min-w-0 flex-1 flex-col gap-u-1 pt-u-1">
                             <DialogTitle class="type-dialog text-fg-1">{{ title }}</DialogTitle>
                             <DialogDescription v-if="description" class="type-hint text-fg-3">
@@ -89,7 +89,7 @@ function onOutside(event: Event) {
                             <TwButton variant="ghost" size="sm" square :icon="glyphs.x" :aria-label="close" />
                         </DialogClose>
                     </header>
-                    <div class="tw-scroll pb-u-5" :class="!flush && 'px-u-5'">
+                    <div class="tw-scroll" :class="!bare && ['pb-u-5', !flush && 'px-u-5']">
                         <slot />
                     </div>
                     <footer v-if="$slots.actions" class="flex justify-end gap-u-2 px-u-5 pb-u-5">

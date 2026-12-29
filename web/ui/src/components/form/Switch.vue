@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Label, SwitchRoot, SwitchThumb } from 'reka-ui'
-import { computed, type StyleValue, useAttrs, useId } from 'vue'
+import { computed, type StyleValue } from 'vue'
 import { words } from '../../words'
-import { omit, useField } from './field'
+import { omit, useCaption } from './field'
 
 // `class` and `style` dress the row; every other attribute is the switch's (`aria-label`, `id`, `name`).
 defineOptions({ inheritAttrs: false })
@@ -22,12 +22,7 @@ const props = defineProps<{
 }>()
 
 const checked = defineModel<boolean>({ default: false })
-const field = useField()
-const attrs = useAttrs()
-const own = useId()
-const id = () => (attrs.id as string | undefined) ?? field?.id ?? own
-const describedBy = () =>
-    [field?.describedBy.value, props.description && `${own}-description`].filter(Boolean).join(' ') || undefined
+const { field, id, labelId, descriptionId, labelledBy, describedBy } = useCaption(props)
 // With no word for either cell, the thumb stays.
 const cells = computed(() => {
     const off = props.offLabel ?? words().off
@@ -42,11 +37,12 @@ const cells = computed(() => {
         :class="[(label || description) && 'w-full', $attrs.class]"
         :style="$attrs.style as StyleValue">
         <div v-if="label || description" class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <Label :for="id()" class="type-name text-fg-1">{{ label }}</Label>
-            <p v-if="description" :id="`${own}-description`" class="type-hint text-fg-3">{{ description }}</p>
+            <Label :id="labelId" :for="id()" class="type-name text-fg-1">{{ label }}</Label>
+            <p v-if="description" :id="descriptionId" class="type-hint text-fg-3">{{ description }}</p>
         </div>
         <SwitchRoot
             :aria-invalid="field?.invalid.value || undefined"
+            :aria-labelledby="labelledBy()"
             :aria-describedby="describedBy()"
             v-bind="omit($attrs, ROW)"
             :id="id()"

@@ -15,8 +15,26 @@
     --animate-*: initial;
     --animate-fade-in: tw-fade-in var(--dur-fade) var(--ease-fade);
     --animate-fade-out: tw-fade-out var(--dur-fade) var(--ease-fade);
-    /* A loop: `motion-full:` only. */
+    /* Loops: `motion-full:` only, a fading one `motion-fade:` too. */
     --animate-spin: tw-spin 1s linear infinite;
+    --animate-pulse: tw-pulse 2s var(--ease-slide) infinite;
+    --animate-cross: tw-cross 1.4s var(--ease-slide) infinite;
+
+    /* A segment two fifths of its track wide, centered at rest: from off one end to off the other. */
+    @keyframes tw-cross {
+        from {
+            translate: -175%;
+        }
+        to {
+            translate: 175%;
+        }
+    }
+
+    @keyframes tw-pulse {
+        50% {
+            opacity: 0.4;
+        }
+    }
 
     @keyframes tw-spin {
         to {
@@ -43,7 +61,10 @@
     transition-duration: --value(--dur-*);
 }
 
-/* A loop plays at full motion only. */
+/* What fades in a loop plays at a reduced level too. Before `motion-full`, which outranks it. */
+@custom-variant motion-fade (:root:not([data-motion="none"]) &);
+
+/* A loop that moves plays at full motion only. */
 @custom-variant motion-full {
     @media not (prefers-reduced-motion: reduce) {
         :root:not([data-motion="none"], [data-motion="reduced"]) & {

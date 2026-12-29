@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from 'vitest'
-import { type App, type Component, createApp, h, nextTick, ref } from 'vue'
+import { afterEach, expect, test, vi } from 'vitest'
+import { type Component, h, nextTick, reactive, ref } from 'vue'
 import {
+    dismissTop,
+    provideOverlayGate,
     setWords,
     TwButton,
+    TwConfirm,
     TwDrawer,
     TwEmpty,
     TwFormField,
@@ -16,15 +19,7 @@ import {
     TwSwitch,
     TwTextarea,
 } from '../src'
-
-// jsdom has none; reka's slider measures its thumbs with one.
-globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-}
-
-const apps: App[] = []
+import { draw } from './dom'
 
 /** The component's root as a caller mounts it; what reka teleports lands in `document.body`. */
 async function mount(
@@ -32,10 +27,7 @@ async function mount(
     props: Record<string, unknown> = {},
     slots: Record<string, () => unknown> = {},
 ): Promise<HTMLElement> {
-    const host = document.body.appendChild(document.createElement('div'))
-    const app = createApp({ render: () => h(component, props, slots) })
-    apps.push(app)
-    app.mount(host)
+    const host = draw(() => h(component, props, slots))
     // Reka's portals draw a few ticks after the mount.
     await new Promise((resolve) => setTimeout(resolve))
     return host.firstElementChild as HTMLElement
@@ -43,11 +35,7 @@ async function mount(
 
 const named = (el: Element | null) => el?.getAttribute('aria-label') ?? null
 
-afterEach(() => {
-    for (const app of apps.splice(0)) app.unmount()
-    document.body.replaceChildren()
-    setWords({})
-})
+afterEach(() => setWords({}))
 
 test('a pressed button can keep only its leading glyph outlined', async () => {
     const props = {
@@ -385,13 +373,122 @@ test("a dialog's and a sheet's attributes are the card's; the close takes the ap
     expect(sheet.textContent).toContain('3')
 })
 
+test('the last opened dialog or sheet lies on top, whichever was open first before', async () => {
+    const open = reactive({ window: false, question: false, sheet: false })
+    const model = (key: keyof typeof open) => ({
+        title: key,
+        open: open[key],
+        'onUpdate:open': (on: boolean) => {
+            open[key] = on
+        },
+    })
+    await mount({
+        render: () => [
+            h(TwModal, model('window')),
+            h(TwConfirm, { ...model('question'), confirmLabel: 'Go' }),
+            h(TwDrawer, model('sheet')),
+        ],
+    })
+    const settle = () => new Promise((resolve) => setTimeout(resolve))
+    const stack = () =>
+        [...document.querySelectorAll('.tw-modal, .tw-drawer')].map(
+            (card) => card.querySelector('h2')?.textContent,
+        )
+    for (const key of ['question', 'sheet'] as const) {
+        open[key] = true
+        await settle()
+        open[key] = false
+        await settle()
+    }
+    for (const key of ['window', 'question', 'sheet'] as const) {
+        open[key] = true
+        await settle()
+    }
+    expect(stack()).toEqual(['window', 'question', 'sheet'])
+    open.sheet = false
+    open.question = false
+    await settle()
+    expect(stack()).toEqual(['window'])
+})
+
+test('an overlay closes with the page it was opened from', async () => {
+    const shown = ref(true)
+    const open = reactive([true, true])
+    await mount({
+        setup() {
+            provideOverlayGate(shown)
+            return () =>
+                [TwModal, TwDrawer].map((overlay, at) =>
+                    h(overlay as Component, {
+                        title: 'Over',
+                        open: open[at],
+                        'onUpdate:open': (on: boolean) => {
+                            open[at] = on
+                        },
+                    }),
+                )
+        },
+    })
+    shown.value = false
+    await nextTick()
+    expect(open).toEqual([false, false])
+})
+
+test('a question holds while its work runs, says what went wrong and leaves closing to the caller', async () => {
+    setWords({ close: 'Close', cancel: 'Cancel' })
+    const confirm = vi.fn()
+    const state = reactive({
+        open: true,
+        pending: false,
+        error: null as string | null,
+    })
+    await mount({
+        render: () =>
+            h(TwConfirm, {
+                title: 'Erase?',
+                confirmLabel: 'Erase',
+                pending: state.pending,
+                error: state.error,
+                open: state.open,
+                'onUpdate:open': (on: boolean) => {
+                    state.open = on
+                },
+                onConfirm: confirm,
+            }),
+    })
+    const card = () => document.querySelector('.tw-modal') as HTMLElement
+    expect(card().querySelector('header button')).toBeNull()
+    const answers = () => [
+        ...card().querySelectorAll<HTMLButtonElement>('footer button'),
+    ]
+    answers()[1]?.click()
+    expect([confirm.mock.calls.length, state.open]).toEqual([1, true])
+
+    state.pending = true
+    await nextTick()
+    expect(answers().map((button) => button.disabled)).toEqual([true, true])
+    expect(dismissTop()).toBe(true)
+    expect(state.open).toBe(true)
+
+    Object.assign(state, { pending: false, error: 'No room left' })
+    await nextTick()
+    expect(card().querySelector('[role="alert"]')?.textContent).toContain(
+        'No room left',
+    )
+    answers()[0]?.click()
+    expect(state.open).toBe(false)
+    state.open = true
+    await nextTick()
+    dismissTop()
+    expect(state.open).toBe(false)
+})
+
 test('on a phone a dialog is a sheet with its parts, still read as an alert', async () => {
-    const wide = globalThis.matchMedia
-    globalThis.matchMedia = (() => ({
+    vi.stubGlobal('matchMedia', () => ({
         matches: true,
         addEventListener() {},
         removeEventListener() {},
-    })) as unknown as typeof matchMedia
+    }))
     try {
         setWords({ close: 'Close' })
         await mount(
@@ -414,8 +511,22 @@ test('on a phone a dialog is a sheet with its parts, still read as an alert', as
             named(sheet.querySelector('button')),
         ]).toEqual([null, 'alertdialog', true, 'Erase', 'Close'])
         expect(sheet.textContent).toContain('2')
+
+        await mount(
+            TwModal,
+            { open: true, title: 'Settings' },
+            {
+                default: () =>
+                    h(TwConfirm, {
+                        open: true,
+                        title: 'Reset?',
+                        confirmLabel: 'Reset',
+                    }),
+            },
+        )
+        expect(document.querySelectorAll('.bg-scrim')).toHaveLength(3)
     } finally {
-        globalThis.matchMedia = wide
+        vi.unstubAllGlobals()
     }
 })
 

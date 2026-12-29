@@ -12,12 +12,13 @@ paths:
 
 ## Surface
 
-- `@tweak/ui`: the `Tw*` components, `useToast`, `applyTheme`, `setWords`, `setGlyphs` and `glyphs`, `dismissTop` (a
+- `@tweak/ui`: the `Tw*` components, `tip` (with one `TwTipLayer` around the app), `openContextMenuFrom`, `useHold`, `useToast`, `provideOverlayGate` (a page hidden but mounted closes its overlays), `applyTheme`, `setWords`, `setGlyphs` and `glyphs`, `dismissTop` (a
   host's back gesture closes the top layer as Escape would), `TONES` and `SIZES`, their types; `styles.css`, imported after the app's `@import "tailwindcss"`; `@tweak/ui/vite` (`tweakUi()`:
-  the kit as source, never pre-bundled, and its icons).
+  the kit as source, never pre-bundled, and its icons); `@tweak/ui/toast` (`useToast` with no component behind it, for code
+  a node test loads).
 - Its CSS for an app: the faces (`tw-panel`, `tw-pop`, `tw-bar`, `tw-field`), `type-*` (`type-dialog` for modal and drawer titles), the theme's colors (`text-fg-1`,
   `bg-tone-soft` under a `data-tone`), the density scale on any spacing utility (`p-u-4`, `-mt-u-1`), `layer-*`,
-  `safe-*`, `touch-target`, `touch-row`, the `touch:` and `motion-full:` variants.
+  `safe-*`, `touch-target`, `touch-row`, the `touch:`, `motion-full:` and `motion-fade:` variants.
 - The theme in a page: a property per knob (`--accent`, `--radius`, `--pop-lift`) and an attribute per choice (`data-mode`,
   `data-surface`, `data-density`, `data-stage`, `data-theme` for a preset). A `data-theme` below the root is a theme of its
   own: without it the root's colors are inherited already computed. Inside a `hud` one a `web` one keeps the off-on pair
@@ -33,9 +34,27 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
   holds the buttons.
 - `TwButton` fills a pressed glyph by default. `:solid="false"` keeps the leading glyph outlined when its inner strokes matter.
 - `TwTextarea` uses native `rows`, not a single-line control height. Enter inserts a newline, including inside forms.
+- A control takes its name, description and error from the `TwFormField` over it or the `TwFormRow` beside it (`useField`),
+  alone from `aria-label`. A row draws no hairline: its list is `divide-y`.
+- One of a few: `TwSegmented` (words side by side), `TwRadioGroup` of `TwRadioCard`s (a description, a picture), `TwSelect`
+  (many). Their model is spelled out (`useModel`): `defineModel` would type a pick as maybe empty.
+- A field is as wide as its place, 44px under a finger at least (`HEIGHTS`). `TwInput bare` has no face, height or inset: it
+  stands in a surface that has them. `class` dresses the frame; the text takes `[&>input]:`.
+- `TwPinInput` is one native input under drawn cells: a paste, a message's code and a label are the browser's.
+- What cannot be taken back is held: `TwHoldButton`, or `useHold` for another gesture (`pans` inside a scroller).
 - A name for assistive tech only is the `aria-label` attribute, which reaches the element that takes the focus.
 - A part the kit draws is named by `<part>Label` (`closeLabel`, `offLabel`) or the app's `setWords`; an opt-in one takes
   `boolean | string` (`reveal`, `clear`, as `error`). With no word it is left out, but a toast's close.
+- A question with one answer that goes on is `TwConfirm`: the caller closes it, `pending` holds it.
+- A float is `v-bind="tip(..)"`, `TwPopover`, `TwMenu` or `TwContextMenu` (one list of `MenuItem`s and `MenuGroup`s), placed by
+  `side` and `align`, sized by its `class`; it has no nose. A pick runs in its click; one that opens what takes the focus
+  says `opens` and runs after the menu, with the focus back.
+- `TwCard` pads its content; `flush` leaves that to rows with insets of their own (`divide-y` draws their hairlines).
+- `TwCallout` has no stock glyph and no role: the caller gives `icon`, and `role="alert"` or `"status"` to one that appears.
+- `TwAsyncView` swaps the content for the slot of its `status`; the words of `#empty` and `#error` are the caller's.
+- `TwTabs` draws a slot per tab's `value`. `TwProgress` counts from 0 to 1, with no `value` it only runs.
+- `TwScrollArea` is as tall as its content up to the caller's bound, and exposes `viewport` for a virtual list.
+- `bare`: the slot is an overlay's whole face, padding and close too; its title stays for assistive tech.
 - `persistent`: what must be answered; no close is drawn on it. Reka tracks swipes and resolves snaps; the kit animates the offsets (`DESIGN.md`, TwDrawer). Reka's registered lengths do not inherit into pseudo-elements.
 
 ## Rules
@@ -44,13 +63,16 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
   `theme.generated.css` holds formulas, printed from `theme/src/resolve.rs`; its `:where` lets an app's `:root` win.
 - A browser clips a color outside sRGB where the resolver lowers its chroma: vivid accent text and a status fill's hover
   differ a little from the desktop.
-- A preset that picks solid is listed in `Switch.css` (a test compares them).
+- A preset that picks solid is listed in the `solid-pick:` variant (`base.css`; a test compares them).
 - A tint is `data-tone` with `--tone-*` (`base.css`); the prop is `tone`.
 - `class` and `style` dress the visible root (a field's frame, a switch's row, a dialog's card); other attributes go to
   reka's root where there is one (its options and events stay open), else to the control. A renderless root takes
   `inheritAttrs: false`. The kit's defaults bind before the caller's attributes, so the caller's win.
 - A glyph the kit draws is a key of `glyphs` (`components/icon/glyphs.ts`), never a literal in a component.
-- Distance moves through `--travel` (0 when motion is reduced); a loop runs only under `motion-full:`.
+- Distance moves through `--travel` (0 when motion is reduced); a loop that moves runs only under `motion-full:`, one
+  that only fades under `motion-fade:` too.
+- An overlay opened from another lies over it with its own scrim, nothing under it moves. Its portal is mounted anew at
+  each open (`useOpenings`): one kept from before would lie under what opened since.
 - Hover looks sit under `@media (hover: hover)`: a tap would leave them lit.
 - Every component gets a story file, `web/gallery/stories/<kind>/<Component>.stories.ts`: `component`, a Playground whose
   args drive the Controls, then Variants and States that draw every prop and slot, not only as a control

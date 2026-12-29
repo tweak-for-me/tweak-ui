@@ -2,9 +2,10 @@
 import { computed, useId } from 'vue'
 import { provideField } from './field'
 
-/** A caption over a control, a description or an error under it. It only draws and wires: the control keeps its focus. */
+/** A caption over a control, a description or an error under it. It only draws and wires: the control keeps its focus.
+ *  Without a `label` the control brings its own name (`aria-label`). `#trailing` stands at the caption's end. */
 const props = defineProps<{
-    label: string
+    label?: string
     description?: string
     /** Shown in the danger tone in place of the description; `true` marks the control invalid with no text. */
     error?: string | boolean
@@ -18,7 +19,7 @@ const message = computed(() => (typeof props.error === 'string' ? props.error : 
 
 provideField({
     id,
-    labelId,
+    labelId: computed(() => (props.label ? labelId : undefined)),
     invalid: computed(() => Boolean(props.error)),
     describedBy: computed(() => (message.value ? messageId : undefined)),
 })
@@ -26,10 +27,15 @@ provideField({
 
 <template>
     <div class="flex w-full flex-col gap-u-1.5">
-        <label :id="labelId" :for="id" class="type-name flex gap-0.75 text-fg-1">
-            {{ label }}
-            <span v-if="required" class="text-danger-ink" aria-hidden="true">*</span>
-        </label>
+        <div v-if="label" class="flex items-baseline justify-between gap-u-2">
+            <label :id="labelId" :for="id" class="type-name flex gap-0.75 text-fg-1">
+                {{ label }}
+                <span v-if="required" class="text-danger-ink" aria-hidden="true">*</span>
+            </label>
+            <span v-if="$slots.trailing" class="type-hint text-fg-3">
+                <slot name="trailing" />
+            </span>
+        </div>
         <slot />
         <p
             v-if="message"

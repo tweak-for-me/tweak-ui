@@ -10,12 +10,12 @@ import {
     DrawerTitle,
     DrawerTrigger,
 } from 'reka-ui'
-import { computed, shallowRef, useAttrs, watch } from 'vue'
-import { words } from '../../words'
+import { computed, shallowRef, watch } from 'vue'
 import TwButton from '../button/Button.vue'
 import { glyphs } from '../icon/glyphs'
-import type { OverlayParts } from './parts'
-import { useOpenedOnce } from './useOpenedOnce'
+import { useOverlayGate } from './gate'
+import { type OverlayParts, useParts } from './parts'
+import { useOpenings } from './useOpenings'
 
 // The root renders nothing: attributes (`class`, reka's content events) are the sheet's.
 defineOptions({ inheritAttrs: false })
@@ -23,8 +23,6 @@ defineOptions({ inheritAttrs: false })
 /** A sheet swiped back to its edge. For a dialog that is a sheet only on a phone use `Modal`. */
 const props = withDefaults(defineProps<
     OverlayParts & {
-        /** The title for assistive tech only: the slot brings its own heading and padding. */
-        bare?: boolean
         side?: 'bottom' | 'left' | 'right'
         /** `trap-focus` keeps the scrim but leaves background isolation to the host. */
         modal?: boolean | 'trap-focus'
@@ -47,11 +45,9 @@ function onOutside(event: Event) {
 }
 
 const open = defineModel<boolean>('open', { default: false })
-const opened = useOpenedOnce(open)
-const close = computed(() => (props.persistent || props.bare ? undefined : (props.closeLabel ?? words().close)))
-const attrs = useAttrs()
-// No description: none is referenced, so reka does not warn of a missing one.
-const content = () => (props.description ? attrs : { 'aria-describedby': undefined, ...attrs })
+useOverlayGate(open)
+const openings = useOpenings(open)
+const { close, content } = useParts(props)
 // Reka gives the focus back to its own trigger only: an opener outside it gets it back too.
 const opener = shallowRef<HTMLElement>()
 watch(
@@ -59,6 +55,8 @@ watch(
     (on) => {
         if (!on || !props.modal || typeof document === 'undefined') return
         const active = document.activeElement
+        // Reopened while it slides out, with the focus still in it: the first opener stays.
+        if (active?.closest('.tw-drawer[data-state="closed"]')) return
         opener.value = active instanceof HTMLElement && active !== document.body ? active : undefined
     },
     { immediate: true },
@@ -77,8 +75,9 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
         <DrawerTrigger v-if="$slots.trigger" as-child>
             <slot name="trigger" />
         </DrawerTrigger>
-        <DrawerPortal v-if="opened">
-            <DrawerOverlay v-if="modal"
+        <DrawerPortal v-if="openings" :key="openings">
+            <!-- Reka draws none for a drawer in a drawer. -->
+            <DrawerOverlay v-if="modal" force-render
                 class="fixed inset-0 layer-overlay bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
             <DrawerContent
                 :initial-focus="!!modal"
@@ -87,7 +86,7 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
                 :data-snap="snaps ? '' : undefined"
                 :class="[
                     modal === 'trap-focus' && 'pointer-events-auto',
-                    bottom ? ['inset-x-0 bottom-0 rounded-t-xl border-x-0 border-b-0 safe-pb', snaps ? 'h-dvh' : 'max-h-[92dvh]'] : 'inset-y-0 w-80 max-w-[calc(100vw-3rem)] safe-py',
+                    bottom ? ['inset-x-0 bottom-0 mx-auto rounded-t-xl border-x-0 border-b-0 safe-pb', snaps ? 'h-dvh' : 'max-h-[92dvh]'] : 'inset-y-0 w-80 max-w-[calc(100vw-3rem)] safe-py',
                 ]"
                 v-bind="content()"
                 class="tw-drawer tw-pop fixed layer-overlay flex flex-col safe-px">
@@ -106,7 +105,7 @@ function onOpenChange(value: boolean, details?: { cancel(): void }) {
                             <TwButton variant="ghost" size="sm" square :icon="glyphs.x" :aria-label="close" />
                         </DrawerClose>
                     </header>
-                    <div class="tw-scroll flex-1" :class="!bare && [snaps && 'min-h-11', flush ? 'pt-u-4 pb-u-6' : 'p-u-6']">
+                    <div class="tw-scroll flex-1" :class="!bare && [snaps && 'min-h-11', flush ? 'pt-u-4 pb-u-6' : 'p-u-6 empty:pb-0']">
                         <slot />
                     </div>
                     <footer v-if="$slots.actions" class="flex justify-end gap-u-2 p-u-6 pt-0 *:flex-1">

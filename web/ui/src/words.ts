@@ -5,6 +5,10 @@ import { shallowRef } from 'vue'
 export interface Words {
     /** A dialog's, a sheet's and a toast's close. */
     close?: string
+    /** A question's way out. */
+    cancel?: string
+    /** What stands in for content on its way. */
+    loading?: string
     /** A switch's cells. */
     off?: string
     on?: string

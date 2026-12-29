@@ -6,6 +6,8 @@ import './preview.css'
 // The gallery is the app here: its words, once.
 setWords({
     close: 'Close',
+    cancel: 'Cancel',
+    loading: 'Loading',
     off: 'Off',
     on: 'On',
     decrease: 'Decrease',

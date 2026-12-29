@@ -12,11 +12,13 @@ import {
     SelectValue,
     SelectViewport,
 } from 'reka-ui'
-import { computed } from 'vue'
-import type { Size } from '../../options'
+import { computed, ref, useModel } from 'vue'
+import { type Option, type Size, toOption } from '../../options'
+import { STAND } from '../float/placement'
 import { glyphs } from '../icon/glyphs'
 import TwIcon from '../icon/Icon.vue'
-import { HEIGHTS, type Option, omit, toOption, useField } from './field'
+import { useOverlayGate } from '../overlay/gate'
+import { HEIGHTS, omit, useField } from './field'
 
 // Reka's root owns the native select in a form. The trigger takes the rest, including its accessible name.
 defineOptions({ inheritAttrs: false })
@@ -25,6 +27,7 @@ const FORM = ['name', 'required', 'autocomplete']
 /** A face of the current option over a list as wide as it, opened under its start, scrolled to the current option. */
 const props = withDefaults(
     defineProps<{
+        modelValue?: T
         items: (Option<T> | T)[]
         placeholder?: string
         disabled?: boolean
@@ -35,18 +38,23 @@ const props = withDefaults(
     { size: 'md' },
 )
 
-const model = defineModel<T>()
+// `defineModel` spelled out: it would tell a listener that a pick may be empty.
+defineEmits<{ 'update:modelValue': [value: T] }>()
+const model = useModel(props, 'modelValue')
 
 // The trigger draws the current option from `items`: reka learns it only once the closed list has mounted.
 const options = computed(() => props.items.map(toOption))
 const current = computed(() => options.value.find((option) => option.value === model.value))
 const leading = computed(() => props.icon ?? current.value?.icon)
 const field = useField()
+const open = ref(false)
+useOverlayGate(open)
 </script>
 
 <template>
     <SelectRoot
         v-model="model"
+        v-model:open="open"
         :disabled
         :name="$attrs.name as string | undefined"
         :required="$attrs.required as boolean | undefined"
@@ -70,8 +78,7 @@ const field = useField()
                 position="popper"
                 side="bottom"
                 align="start"
-                :side-offset="6"
-                :collision-padding="8"
+                v-bind="STAND"
                 class="tw-pop tw-float tw-menu layer-float min-w-(--reka-select-trigger-width) rounded-lg">
                 <SelectScrollUpButton class="flex shrink-0 justify-center py-1 text-fg-3">
                     <TwIcon :name="glyphs.chevronUp" />

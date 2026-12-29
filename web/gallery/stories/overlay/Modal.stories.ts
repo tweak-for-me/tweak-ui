@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwButton, TwFormField, TwInput, TwListRow, TwModal } from '@tweak/ui'
+import {
+    TwButton,
+    TwConfirm,
+    TwFormField,
+    TwInput,
+    TwListRow,
+    TwModal,
+} from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -28,7 +35,7 @@ export const Playground: Story = {
                     <TwInput v-model="name" placeholder="Drafts" @submit="open = false" />
                 </TwFormField>
                 <template #actions>
-                    <TwButton variant="ghost" label="Cancel" @click="open = false" />
+                    <TwButton variant="outline" label="Cancel" @click="open = false" />
                     <TwButton tone="accent" label="Save" @click="open = false" />
                 </template>
             </TwModal>
@@ -58,13 +65,13 @@ export const States: Story = {
             <TwModal v-model:open="terms" title="New terms" description="Read them to go on." persistent>
                 <p class="type-body text-fg-2">The service changed what it keeps.</p>
                 <template #actions>
-                    <TwButton variant="ghost" label="Decline" @click="terms = false" />
+                    <TwButton variant="outline" label="Decline" @click="terms = false" />
                     <TwButton tone="accent" label="Accept" @click="terms = false" />
                 </template>
             </TwModal>
             <TwModal v-model:open="erase" title="Erase the device?" description="Every folder on it goes." alert>
                 <template #actions>
-                    <TwButton variant="ghost" label="Keep" @click="erase = false" />
+                    <TwButton variant="outline" label="Keep" @click="erase = false" />
                     <TwButton tone="danger" label="Erase" @click="erase = false" />
                 </template>
             </TwModal>
@@ -76,6 +83,35 @@ export const States: Story = {
                     <TwListRow v-for="folder in folders" :key="folder" as="li" :title="folder" flush />
                 </ul>
             </TwModal>
+        `,
+    }),
+}
+
+/** A window of its own (`bare`: the slot is the whole face) and a question over it: it lies on top with its own scrim,
+ *  and closing it uncovers the window as it was. */
+export const Stacked: Story = {
+    render: () => ({
+        components: { TwModal, TwConfirm, TwButton, TwListRow },
+        setup: () => ({
+            settings: ref(false),
+            reset: ref(false),
+            sections: ['Look', 'Sounds', 'Storage'],
+        }),
+        template: `
+            <TwButton label="Settings" @click="settings = true" />
+            <TwModal v-model:open="settings" bare title="Settings" class="max-w-2xl!">
+                <div class="grid grid-cols-[12rem_1fr]">
+                    <nav class="flex flex-col gap-u-1 border-r border-stroke-1 p-u-3">
+                        <TwListRow v-for="section in sections" :key="section" as="button" :title="section" dense />
+                    </nav>
+                    <div class="flex flex-col items-start gap-u-4 p-u-6">
+                        <p class="type-body text-fg-2">Everything on this device.</p>
+                        <TwButton tone="danger" variant="outline" label="Reset" @click="reset = true" />
+                        <TwButton label="Done" @click="settings = false" />
+                    </div>
+                </div>
+            </TwModal>
+            <TwConfirm v-model:open="reset" title="Reset the settings?" tone="danger" confirm-label="Reset" @confirm="reset = false" />
         `,
     }),
 }

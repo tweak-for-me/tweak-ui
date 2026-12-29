@@ -1,0 +1,35 @@
+@layer components {
+    .tw-checkbox {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border: 1px solid var(--stroke-2);
+        border-radius: var(--radius-sm);
+        color: var(--accent-fg);
+        transition:
+            background-color var(--dur-fade) var(--ease-fade),
+            border-color var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-checkbox:is([data-state="checked"], [data-state="indeterminate"]) {
+        border-color: var(--accent-base);
+        background: var(--accent-base);
+    }
+
+    .tw-checkbox[aria-invalid="true"] {
+        border-color: var(--danger-ink);
+    }
+
+    .tw-checkbox:disabled {
+        opacity: 0.5;
+    }
+
+    @media (hover: hover) {
+        .tw-checkbox[data-state="unchecked"]:hover:not(:disabled) {
+            background: var(--hover);
+        }
+    }
+}

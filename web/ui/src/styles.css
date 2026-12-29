@@ -9,6 +9,10 @@
 /* Components' looks are here, not in SFC styles: a bundler puts those before Tailwind's `@layer` order, which puts
    `components` under `base` (preflight's transparent button wins). */
 @import "./components/button/Button.css";
+@import "./components/button/HoldButton.css";
+@import "./components/choice/Checkbox.css";
+@import "./components/choice/RadioCard.css";
+@import "./components/choice/Segmented.css";
 @import "./components/feedback/toast/Toaster.css";
 @import "./components/form/NumberField.css";
 @import "./components/form/Select.css";
@@ -16,6 +20,7 @@
 @import "./components/form/Switch.css";
 @import "./components/layout/Collapsible.css";
 @import "./components/layout/ListRow.css";
+@import "./components/nav/Tabs.css";
 @import "./components/overlay/Drawer.css";
 @import "./components/overlay/Modal.css";
 @import "./components/text/Kbd.css";

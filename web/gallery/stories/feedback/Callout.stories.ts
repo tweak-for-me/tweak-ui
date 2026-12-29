@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TONES, TwCallout, TwSpinner } from '@tweak/ui'
+import { TONES, TwButton, TwCallout, TwSpinner } from '@tweak/ui'
 
 const meta = {
     title: 'Feedback/Callout',
@@ -36,10 +36,11 @@ export const Variants: Story = {
     }),
 }
 
-/** A description alone, a title alone, and the `leading` slot and the text slot in place of the props. */
+/** A description alone, a title alone, the `leading` slot and the text slot in place of the props, and `actions`: at the end,
+ *  or under the text where there is no room. */
 export const States: Story = {
     render: () => ({
-        components: { TwCallout, TwSpinner },
+        components: { TwButton, TwCallout, TwSpinner },
         template: `
             <div class="flex max-w-md flex-col gap-u-3">
                 <TwCallout icon="icon-[lucide--lock]" description="Open the file to edit it." />
@@ -47,6 +48,17 @@ export const States: Story = {
                 <TwCallout tone="accent" title="Syncing">
                     <template #leading><TwSpinner size="sm" class="mt-0.5 text-accent-ink" /></template>
                     Three folders left. <strong class="text-fg-1">Keep this page open.</strong>
+                </TwCallout>
+                <TwCallout
+                    v-for="width in ['', 'max-w-56']"
+                    :key="width"
+                    :class="width"
+                    tone="danger"
+                    role="alert"
+                    icon="icon-[lucide--cloud-alert]"
+                    title="Not saved"
+                    description="The folder is full.">
+                    <template #actions><TwButton size="sm" tone="danger" label="Retry" /></template>
                 </TwCallout>
             </div>
         `,

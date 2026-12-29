@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Size } from '../../options'
 
-/** Turns at full motion only and rests otherwise. Named by `aria-label`, it is a status; else decoration (a busy button
- *  names itself). */
+/** Turns at full motion, fades at a reduced one (a still arc reads as hung), rests at none. Named by `aria-label`, it is
+ *  a status; else decoration (a busy button names itself). */
 withDefaults(defineProps<{ size?: Size }>(), { size: 'md' })
 
 const SIZES: Record<Size, string> = {
@@ -15,7 +15,7 @@ const SIZES: Record<Size, string> = {
 <template>
     <span class="inline-flex shrink-0" :class="SIZES[size]" :role="$attrs['aria-label'] ? 'status' : undefined">
         <svg
-            class="size-full motion-full:animate-spin"
+            class="size-full motion-fade:animate-pulse motion-full:animate-spin"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

@@ -19,6 +19,10 @@ const props = withDefaults(
         reveal?: boolean | string
         /** A clear button while there is text: it empties the field and keeps the focus there. Named as `reveal`. */
         clear?: boolean | string
+        /** The value checks out (a repeated password): the edge says so. An invalid field still wins. */
+        valid?: boolean
+        /** No face, height or inset of its own: in a surface that has them (a search row, a pill). */
+        bare?: boolean
         autocomplete?: string
         size?: Size
     }>(),
@@ -78,8 +82,9 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
 <template>
     <!-- biome-ignore lint/a11y/noLabelWithoutControl: the label wraps the native input below -->
     <label
-        class="tw-field flex w-full cursor-text items-center gap-2 px-3 text-fg-1"
-        :class="[HEIGHTS[size], disabled && 'pointer-events-none opacity-50', $attrs.class]"
+        class="flex w-full cursor-text items-center gap-2 text-fg-1"
+        :class="[!bare && ['tw-field px-3', HEIGHTS[size]], disabled && 'pointer-events-none opacity-50', $attrs.class]"
+        :data-valid="valid || undefined"
         :style="$attrs.style as StyleValue">
         <span v-if="$slots.leading" class="flex shrink-0 items-center text-fg-3">
             <slot name="leading" />

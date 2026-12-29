@@ -1,29 +1,21 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from 'vitest'
-import { type App, createApp, h, nextTick, ref } from 'vue'
+import { expect, test } from 'vitest'
+import { h, nextTick, ref } from 'vue'
+import { draw } from '../../../tests/dom'
 import { dismissTop, TwModal } from '../..'
-
-let app: App | null = null
-
-afterEach(() => {
-    app?.unmount()
-    document.body.replaceChildren()
-})
 
 async function modal(persistent: boolean) {
     const open = ref(true)
-    app = createApp({
-        render: () =>
-            h(TwModal, {
-                title: 'Reset',
-                persistent,
-                open: open.value,
-                'onUpdate:open': (on: boolean) => {
-                    open.value = on
-                },
-            }),
-    })
-    app.mount(document.body.appendChild(document.createElement('div')))
+    draw(() =>
+        h(TwModal, {
+            title: 'Reset',
+            persistent,
+            open: open.value,
+            'onUpdate:open': (on: boolean) => {
+                open.value = on
+            },
+        }),
+    )
     // Reka's portals draw a few ticks after the mount.
     await new Promise((resolve) => setTimeout(resolve))
     return open

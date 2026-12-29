@@ -1,0 +1,26 @@
+@layer components {
+    .tw-hold {
+        position: relative;
+    }
+
+    /* The filled face over the resting one: the caption changes its ink at the fill's edge. Clipped, not scaled: its
+       corners stay the button's. */
+    .tw-hold-fill {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: inherit;
+        border-radius: inherit;
+        background: var(--tone-base);
+        color: var(--tone-fg);
+        clip-path: inset(0 100% 0 0);
+        transition: clip-path var(--dur-fade) var(--ease-fade);
+    }
+
+    .tw-hold[data-holding] > .tw-hold-fill {
+        clip-path: inset(0);
+        transition: clip-path var(--hold) linear;
+    }
+}

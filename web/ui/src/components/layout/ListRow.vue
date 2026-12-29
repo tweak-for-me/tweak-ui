@@ -31,7 +31,7 @@ const nested = computed(() => props.level > 0 || props.guides > 0)
         :is="as"
         class="flex w-full flex-col gap-u-2 text-left transition-colors"
         :class="[
-            flush ? 'px-u-4' : 'rounded-md px-u-3',
+            flush ? 'px-u-4 -outline-offset-2' : 'rounded-md px-u-3',
             dense ? 'py-u-0.5' : flush ? 'py-u-2.5' : 'py-u-2',
             selected ? (flush ? 'bg-selected' : 'bg-accent-soft') : stretch ? 'hover:bg-hover' : '[&:is(button,a)]:hover:bg-hover',
             stretch && 'relative',

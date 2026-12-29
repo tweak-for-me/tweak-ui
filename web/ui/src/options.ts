@@ -26,3 +26,19 @@ export type Tone = (typeof TONES)[number] | (typeof HUES)[number]
 /** As the GPUI kit's `Size`: a control's height (`--control-h-*`, the style's), or a mark's own size. */
 export const SIZES = ['sm', 'md', 'lg'] as const
 export type Size = (typeof SIZES)[number]
+
+/** One of a few (a select, a segmented control, tabs): what it shows and what it stands for. */
+export interface Option<T extends string | number = string | number> {
+    label: string
+    value: T
+    icon?: string
+    disabled?: boolean
+}
+
+export function toOption<T extends string | number>(
+    item: Option<T> | T,
+): Option<T> {
+    return typeof item === 'object'
+        ? item
+        : { label: String(item), value: item }
+}

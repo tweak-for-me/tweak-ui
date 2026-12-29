@@ -20,7 +20,8 @@ export const Playground: Story = {
     }),
 }
 
-/** Sizes as a button's; sides; a password's eye; a frame a class narrows. */
+/** Sizes as a button's; sides; a password's eye; a value that checks out; a frame a class narrows; no face, in a surface
+ *  that has one. */
 export const States: Story = {
     render: () => ({
         components: { TwInput },
@@ -34,7 +35,9 @@ export const States: Story = {
                 </TwInput>
                 <TwInput v-model="secret" type="password" reveal aria-label="Password" />
                 <TwInput disabled placeholder="Disabled" />
+                <TwInput v-model="secret" type="password" valid aria-label="Repeat the password" />
                 <TwInput placeholder="A narrow frame" class="w-48!" />
+                <div class="tw-panel rounded-lg px-u-3"><TwInput bare placeholder="In a panel" /></div>
             </div>
         `,
     }),

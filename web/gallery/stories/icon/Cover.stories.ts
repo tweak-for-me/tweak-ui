@@ -12,7 +12,7 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
 
-/** Initials while there is no art, and when it fails to load. */
+/** Initials while there is no art, and when it fails to load; round for a person. */
 export const States: Story = {
     render: () => ({
         components: { TwCover },
@@ -21,6 +21,7 @@ export const States: Story = {
             <div class="flex items-center gap-u-3">
                 <TwCover v-for="size in SIZES" :key="size" :size name="Field notes" />
                 <TwCover name="Broken art" src="/missing.png" />
+                <TwCover name="Ada Lovelace" round />
             </div>
         `,
     }),

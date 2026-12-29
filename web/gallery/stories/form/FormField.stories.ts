@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { TwFormField, TwInput, TwSelect, TwSwitch } from '@tweak/ui'
+import { TwButton, TwFormField, TwInput, TwSelect, TwSwitch } from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
@@ -27,10 +27,11 @@ export const Playground: Story = {
     }),
 }
 
-/** Required; an error in place of the description; `error` true marks the control invalid and keeps the description. */
+/** Required; an error in place of the description; `error` true marks the control invalid and keeps the description; a
+ *  note or a link at the caption's end; no caption, the control named by itself. */
 export const States: Story = {
     render: () => ({
-        components: { TwFormField, TwInput },
+        components: { TwButton, TwFormField, TwInput },
         setup: () => ({
             name: ref(''),
             code: ref('12'),
@@ -46,6 +47,17 @@ export const States: Story = {
                 </TwFormField>
                 <TwFormField label="Host" description="Checked when you connect." :error="true">
                     <TwInput v-model="host" />
+                </TwFormField>
+                <TwFormField label="Alias">
+                    <template #trailing>Optional</template>
+                    <TwInput v-model="name" />
+                </TwFormField>
+                <TwFormField label="Password">
+                    <template #trailing><TwButton label="Use a code" variant="link" tone="accent" /></template>
+                    <TwInput type="password" reveal />
+                </TwFormField>
+                <TwFormField error="No such host.">
+                    <TwInput v-model="host" aria-label="Host" />
                 </TwFormField>
             </div>
         `,
