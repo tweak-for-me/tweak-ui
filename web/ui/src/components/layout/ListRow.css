@@ -38,7 +38,7 @@
         padding-inline-start: calc(var(--indent) * var(--level));
     }
 
-    /* One guide: a slot of one level (`.tw-indent`) with a hairline in its middle, as tall as the row's content. */
+    /* One guide: a slot of one level (`.tw-indent`) with a hairline in its middle, as tall as the row. */
     .tw-guide {
         flex: none;
         align-self: stretch;

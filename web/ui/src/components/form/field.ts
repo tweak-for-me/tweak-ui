@@ -8,12 +8,11 @@ import {
 } from 'vue'
 import type { Size } from '../../options'
 
-/** A field's height, as a button's of that size beside it; a finger's at least under one. Literal, so Tailwind finds
- *  them. */
+/** A field's height, a finger's at least under one. Literal, so Tailwind finds them. */
 export const HEIGHTS: Record<Size, string> = {
-    sm: 'touch-row h-control-sm',
-    md: 'touch-row h-control-md',
-    lg: 'touch-row h-control-lg',
+    sm: 'touch-row h-field-sm',
+    md: 'touch-row h-field-md',
+    lg: 'touch-row h-field-lg',
 }
 
 /** The caller's attributes less `keys`, which another element of the control takes. Called in a render, so it follows

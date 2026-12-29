@@ -44,9 +44,12 @@ export const States: Story = {
         template: `
             <div class="flex max-w-md flex-col gap-u-3">
                 <TwCallout icon="icon-[lucide--lock]" description="Open the file to edit it." />
+                <TwCallout tone="warning" icon="icon-[lucide--triangle-alert]" description="Two folders will move.">
+                    <template #actions><TwButton size="sm" tone="accent" label="Move" /></template>
+                </TwCallout>
                 <TwCallout tone="info" icon="icon-[lucide--info]" title="New here" />
                 <TwCallout tone="accent" title="Syncing">
-                    <template #leading><TwSpinner size="sm" class="mt-0.5 text-accent-ink" /></template>
+                    <template #leading><TwSpinner size="sm" class="text-accent-ink" /></template>
                     Three folders left. <strong class="text-fg-1">Keep this page open.</strong>
                 </TwCallout>
                 <TwCallout

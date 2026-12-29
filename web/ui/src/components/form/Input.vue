@@ -9,6 +9,8 @@ import { HEIGHTS, omit, useField } from './field'
 // `class` and `style` dress the frame; every other attribute is the native input's.
 defineOptions({ inheritAttrs: false })
 const FRAME = ['class', 'style']
+// Reserve the hit area beside the editor: tapping a caret must not reveal a password.
+const ACTION = 'touch-target flex min-w-(--touch) shrink-0 items-center justify-center text-fg-3 transition-colors hover:text-fg-1 touch:-ms-2'
 
 const props = withDefaults(
     defineProps<{
@@ -83,7 +85,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
     <!-- biome-ignore lint/a11y/noLabelWithoutControl: the label wraps the native input below -->
     <label
         class="flex w-full cursor-text items-center gap-2 text-fg-1"
-        :class="[!bare && ['tw-field px-3', HEIGHTS[size]], disabled && 'pointer-events-none opacity-50', $attrs.class]"
+        :class="[!bare && ['tw-field px-3 touch:has-[>button]:pe-0', HEIGHTS[size]], disabled && 'pointer-events-none opacity-50', $attrs.class]"
         :data-valid="valid || undefined"
         :style="$attrs.style as StyleValue">
         <span v-if="$slots.leading" class="flex shrink-0 items-center text-fg-3">
@@ -109,7 +111,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
         <button
             v-if="clearName && model !== '' && !readOnly($attrs)"
             type="button"
-            class="touch-target flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
+            :class="ACTION"
             :disabled
             :aria-label="clearName"
             @mousedown.prevent
@@ -120,7 +122,7 @@ defineExpose({ focus: () => input.value?.focus(), blur: () => input.value?.blur(
             v-if="type === 'password' && revealName"
             type="button"
             tabindex="-1"
-            class="flex shrink-0 items-center text-fg-3 transition-colors hover:text-fg-1"
+            :class="ACTION"
             :disabled
             :aria-label="revealName"
             :aria-pressed="revealed"

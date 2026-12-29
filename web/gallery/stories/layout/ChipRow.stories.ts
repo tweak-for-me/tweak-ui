@@ -45,7 +45,6 @@ export const Playground: Story = {
                         variant="outline"
                         :tone="HUES[at]"
                         icon="icon-[lucide--folder]"
-                        :solid="false"
                         :pressed="picked === chip"
                         :label="chip"
                         @click="picked = chip" />

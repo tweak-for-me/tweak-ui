@@ -46,6 +46,19 @@ export const Variants: Story = {
     }),
 }
 
+/** Home and End keep the focused row in view. */
+export const Long: Story = {
+    render: () => ({
+        components: { TwSelect },
+        setup() {
+            const pages = Array.from({ length: 60 }, (_, i) => i + 1)
+            return { pages, page: ref(pages.at(-1)) }
+        },
+        template:
+            '<TwSelect v-model="page" :items="pages" aria-label="Page" class="max-w-sm" />',
+    }),
+}
+
 /** Nothing picked yet; a glyph per option, one unavailable; locked; in a field with an error. */
 export const States: Story = {
     render: () => ({

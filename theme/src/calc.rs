@@ -24,8 +24,6 @@ pub trait Num:
     fn max(self, least: f32) -> Self;
     /// 1 above zero, else 0.
     fn step(self) -> Self;
-    /// Zero for good: a page's variable may change.
-    fn is_zero(self) -> bool;
     fn paint(color: Lch<Self>) -> Self::Color;
     /// Black or white, whichever reads better on `color`.
     fn ink(color: Lch<Self>) -> Self::Color;
@@ -91,10 +89,6 @@ impl Num for f32 {
 
     fn step(self) -> f32 {
         if self > 0. { 1. } else { 0. }
-    }
-
-    fn is_zero(self) -> bool {
-        self == 0.
     }
 
     fn paint(color: Lch<f32>) -> Rgba {

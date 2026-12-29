@@ -135,21 +135,52 @@ test('a segmented and cards pick one value; a disabled one is not picked', async
             { modelValue: side.value, 'onUpdate:modelValue': pick },
             () =>
                 ['a', 'c'].map((value) =>
-                    h(TwRadioCard, { value, label: value }),
+                    h(TwRadioCard, {
+                        value,
+                        label: value,
+                        icon: 'icon-[lucide--folder]',
+                    }),
                 ),
         ),
     ])
     const [a, b, c, cardA] = host.querySelectorAll<HTMLElement>('[role=radio]')
+    const tile = find(host, '.tw-radio-card [data-tone]')
+    expect(tile.dataset.tone).toBe('accent')
     b?.click()
     await nextTick()
     expect(side.value).toBe('a')
     c?.click()
     await nextTick()
     expect(side.value).toBe('c')
+    expect(tile.dataset.tone).toBe('neutral')
     expect(a?.ariaChecked ?? a?.getAttribute('aria-checked')).toBe('false')
     cardA?.click()
     await nextTick()
     expect(side.value).toBe('a')
+})
+
+test('a custom leading replaces the tile; a custom face replaces the mark too', async () => {
+    const choice = ref('a')
+    const icon = 'icon-[lucide--folder]'
+    const host = draw(() =>
+        h(TwRadioGroup<string>, { modelValue: choice.value }, () => [
+            h(
+                TwRadioCard,
+                { value: 'a', icon, label: 'A' },
+                {
+                    leading: ({ checked }: { checked: boolean }) =>
+                        checked ? '★' : '☆',
+                },
+            ),
+            h(TwRadioCard, { value: 'b', icon }, () => 'B'),
+        ]),
+    )
+    expect(host.querySelector('svg')).toBeNull()
+    expect(host.querySelectorAll('.tw-radio')).toHaveLength(1)
+    expect(host.textContent).toBe('★AB')
+    choice.value = 'b'
+    await nextTick()
+    expect(host.textContent).toBe('☆AB')
 })
 
 test('a checkbox goes from some to all, and its label presses it', async () => {

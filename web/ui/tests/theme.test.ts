@@ -85,6 +85,25 @@ test("the theme's names are never redeclared in Tailwind's layer, so a host's va
     expect(written.filter((name) => theme.includes(`${name}:`))).toEqual([])
 })
 
+test('a flat theme below a glass one takes nothing of its material', () => {
+    const names = (css: string) =>
+        [...css.matchAll(/(--[\w-]+):/g)].map(([, name]) => name)
+    const [reset = '', ...materials] = read(join(SRC, 'surface.css'))
+        .replace(/@layer[\s\S]*/, '')
+        .split(/(?<=^\})/m)
+    const own = new Set([
+        ...names(read(join(SRC, 'theme.generated.css'))),
+        ...names(reset),
+    ])
+    expect(reset).toContain(':where(:root, [data-theme])')
+    // Read only by a material that sets them itself.
+    const knobs = ['--frost', '--pop-frost', '--pop-veil']
+    const set = new Set(names(materials.join('')))
+    expect([...set].filter((name) => name && !own.has(name)).sort()).toEqual(
+        knobs,
+    )
+})
+
 test('a preset that picks solid draws its cells so without `data-pick`', () => {
     const solid = [
         ...read(join(SRC, 'theme.generated.css')).matchAll(

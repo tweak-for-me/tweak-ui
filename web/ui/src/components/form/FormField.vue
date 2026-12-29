@@ -28,7 +28,7 @@ provideField({
 <template>
     <div class="flex w-full flex-col gap-u-1.5">
         <div v-if="label" class="flex items-baseline justify-between gap-u-2">
-            <label :id="labelId" :for="id" class="type-name flex gap-0.75 text-fg-1">
+            <label :id="labelId" :for="id" class="type-hint flex gap-0.75 text-fg-2">
                 {{ label }}
                 <span v-if="required" class="text-danger-ink" aria-hidden="true">*</span>
             </label>

@@ -121,10 +121,6 @@ impl Num for Css {
         })
     }
 
-    fn is_zero(self) -> bool {
-        self.value == Some(0.)
-    }
-
     fn paint(color: Lch<Self>) -> &'static str {
         let Lch { l, c, h, a } = color;
         if let [Some(l), Some(c), Some(h), Some(a)] = [l, c, h, a].map(|part| part.value) {

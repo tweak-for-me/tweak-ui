@@ -27,6 +27,9 @@ export type Tone = (typeof TONES)[number] | (typeof HUES)[number]
 export const SIZES = ['sm', 'md', 'lg'] as const
 export type Size = (typeof SIZES)[number]
 
+export const BUTTON_SIZES = ['xs', ...SIZES] as const
+export type ButtonSize = (typeof BUTTON_SIZES)[number]
+
 /** One of a few (a select, a segmented control, tabs): what it shows and what it stands for. */
 export interface Option<T extends string | number = string | number> {
     label: string

@@ -124,6 +124,15 @@
     text-transform: var(--type-dialog-transform);
 }
 
+@utility type-note {
+    font-family: var(--type-note-family);
+    font-size: var(--type-note-size);
+    font-weight: var(--type-note-weight);
+    line-height: var(--type-note-leading);
+    letter-spacing: var(--type-note-tracking);
+    text-transform: var(--type-note-transform);
+}
+
 @utility type-headline {
     font-family: var(--type-headline-family);
     font-size: var(--type-headline-size);

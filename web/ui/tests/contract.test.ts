@@ -31,6 +31,7 @@ const TOKEN_SOURCES = new Set([
     'src/motion.css',
     'src/device.css',
     'src/base.css',
+    'src/surface.css',
 ])
 // The one home of the kit's stock glyphs and of its shared scales.
 const GLYPHS = 'src/components/icon/glyphs.ts'
@@ -260,6 +261,13 @@ const RULES: Rule[] = [
                 /\b(?:bg|text|border|ring|fill|stroke|outline|from|via|to|shadow)-(?:black|white)\b/g,
             ),
             decl(COLOR_PROPS, NAMED_COLORS),
+        ]),
+    },
+    {
+        id: 'touch-row-height',
+        why: 'A second min-height can override the touch minimum. Use tw-menu-row for menu and select items.',
+        scan: pattern([
+            re(/class="(?=[^"]*\btouch-row\b)[^"]*\bmin-h-[^"]*"/g),
         ]),
     },
     {

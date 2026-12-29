@@ -28,17 +28,19 @@ paths:
 ## Options
 
 One grammar for every component (`DESIGN.md`, Web kit, Options):
-- `tone` and `size` are `Tone` and `Size` (`options.ts`), never a component's own list; a `tone` defaults to neutral.
+- `tone` and `size` are `Tone` and `Size` (`options.ts`); a `tone` defaults to neutral. `TwButton` alone takes `ButtonSize` (`BUTTON_SIZES`): `xs` fits inside a field. Adjacent small squares need `touch` to keep their targets apart.
 - `label` is a caption one sees, `title` a block's heading, `description` the line under either; a slot replaces the
   prop of its name. `icon` is a glyph (`TwIcon` alone takes `name`); `#leading` replaces the leading visual, `#actions`
   holds the buttons.
-- `TwButton` fills a pressed glyph by default. `:solid="false"` keeps the leading glyph outlined when its inner strokes matter.
+- A pressed `TwButton` never fills its glyph: a power or a grid turns into a blob. A star or a pin that is on passes `:solid`.
+- The web's own, not GPUI's: a disabled solid button is gray, a field's caption is a muted hint, a checkbox is 18px with a corner too small to pass for a radio.
 - `TwTextarea` uses native `rows`, not a single-line control height. Enter inserts a newline, including inside forms.
 - A control takes its name, description and error from the `TwFormField` over it or the `TwFormRow` beside it (`useField`),
   alone from `aria-label`. A row draws no hairline: its list is `divide-y`.
 - One of a few: `TwSegmented` (words side by side), `TwRadioGroup` of `TwRadioCard`s (a description, a picture), `TwSelect`
   (many). Their model is spelled out (`useModel`): `defineModel` would type a pick as maybe empty.
-- A field is as wide as its place, 44px under a finger at least (`HEIGHTS`). `TwInput bare` has no face, height or inset: it
+- `TwRadioCard` with `icon` draws a tile in the selected tone and moves the mark to the end. `#leading` gets `checked` to draw its own visual. The default slot replaces the whole face.
+- A field is as wide as its place and taller than a button of its size (`h-field-*`, `HEIGHTS`; the web's own), 44px under a finger at least. A button joined to its end takes `h-field-*!`. `TwInput bare` has no face, height or inset: it
   stands in a surface that has them. `class` dresses the frame; the text takes `[&>input]:`.
 - `TwPinInput` is one native input under drawn cells: a paste, a message's code and a label are the browser's.
 - What cannot be taken back is held: `TwHoldButton`, or `useHold` for another gesture (`pans` inside a scroller).
@@ -50,7 +52,7 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
   `side` and `align`, sized by its `class`; it has no nose. A pick runs in its click; one that opens what takes the focus
   says `opens` and runs after the menu, with the focus back.
 - `TwCard` pads its content; `flush` leaves that to rows with insets of their own (`divide-y` draws their hairlines).
-- `TwCallout` has no stock glyph and no role: the caller gives `icon`, and `role="alert"` or `"status"` to one that appears.
+- `TwCallout` has no stock glyph and no role (with no title its text is `type-note`, not a hint): the caller gives `icon`, and `role="alert"` or `"status"` to one that appears.
 - `TwAsyncView` swaps the content for the slot of its `status`; the words of `#empty` and `#error` are the caller's.
 - `TwTabs` draws a slot per tab's `value`. `TwProgress` counts from 0 to 1, with no `value` it only runs.
 - `TwScrollArea` is as tall as its content up to the caller's bound, and exposes `viewport` for a virtual list.
@@ -61,6 +63,14 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 
 - The kit derives no color, size or font: a name it lacks goes into `tweak_theme::css` first, then the bless. Only
   `theme.generated.css` holds formulas, printed from `theme/src/resolve.rs`; its `:where` lets an app's `:root` win.
+- The exception is `surface.css`: the faces, and the web's own Subtle and Glass. The GPUI kit has others under the same
+  names; do not port one to the other. A name a material adds is reset in its first rule, or it leaks into a flat theme
+  below (tested). A page that takes a native host's values (`applyTheme`) sets no
+  `data-surface`: they carry no sheen and no gradient edge, and the two would mix.
+- A dark Subtle float is blur alone (`--pop-veil: 0`): a part drawn in its color takes `bg-pop`, the solid tone, never
+  `var(--pop-fill)`; a float inside a face, with no blur of its own, is filled with it too.
+- Glass's sheen and edge are background images over a transparent border: a color utility (`bg-panel`) keeps them, an image
+  of the caller's own or a `background` shorthand drops both, so it brings a border color.
 - A browser clips a color outside sRGB where the resolver lowers its chroma: vivid accent text and a status fill's hover
   differ a little from the desktop.
 - A preset that picks solid is listed in the `solid-pick:` variant (`base.css`; a test compares them).
@@ -91,6 +101,7 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 - An SFC `<style>` lands before Tailwind's layer order, so its `@layer components` sinks under `base`.
 - Tailwind sorts one property's utilities by name: a caller's `w-48` loses to the kit's `w-full` on the same element.
   The caller writes `w-48!`.
+- Menu and select items use `tw-menu-row`: `min-h-8` beats `touch-row` in compiled CSS. Keep `TwSelect`'s scroller height stable: mounting scroll arrows clips the focused item on End.
 - A density step off the scale (`--spacing-u-*` in `tokens.css`) draws nothing; a test lists every one the kit names.
 - Reka's portals draw only once mounted: no server render reaches a dialog, so `attrs.test.ts` mounts in jsdom.
 - Interrupting a modal drawer's exit can retain its layer through Reka's pointer guard. A host with an inert background can use `modal="trap-focus"`.

@@ -6,8 +6,6 @@ import {
     SelectItemText,
     SelectPortal,
     SelectRoot,
-    SelectScrollDownButton,
-    SelectScrollUpButton,
     SelectTrigger,
     SelectValue,
     SelectViewport,
@@ -49,6 +47,12 @@ const leading = computed(() => props.icon ?? current.value?.icon)
 const field = useField()
 const open = ref(false)
 useOverlayGate(open)
+
+// After manual scrolling, Reka skips focus() if the edge option still has focus.
+function revealFocused(event: KeyboardEvent) {
+    const item = event.target as HTMLElement
+    item.scrollIntoView({ block: 'nearest' })
+}
 </script>
 
 <template>
@@ -80,16 +84,16 @@ useOverlayGate(open)
                 align="start"
                 v-bind="STAND"
                 class="tw-pop tw-float tw-menu layer-float min-w-(--reka-select-trigger-width) rounded-lg">
-                <SelectScrollUpButton class="flex shrink-0 justify-center py-1 text-fg-3">
-                    <TwIcon :name="glyphs.chevronUp" />
-                </SelectScrollUpButton>
-                <SelectViewport class="tw-scroll p-u-1">
+                <!-- Reka hides the native bar. Its scroll buttons would resize the viewport under the focused row. -->
+                <SelectViewport
+                    class="tw-scroll rounded-[inherit] p-u-1 [scrollbar-width:thin]! [&::-webkit-scrollbar]:block!"
+                    @keydown.home.end="revealFocused">
                     <SelectItem
                         v-for="option in options"
                         :key="option.value"
                         :value="option.value"
                         :disabled="option.disabled"
-                        class="type-name touch-row flex min-h-8 items-center gap-2 rounded-md px-2.5 text-fg-1 outline-none data-highlighted:bg-hover data-[state=checked]:bg-accent-soft data-disabled:opacity-50">
+                        class="tw-menu-row type-name flex items-center gap-2 rounded-md px-2.5 text-fg-1 outline-none data-highlighted:bg-hover data-[state=checked]:bg-accent-soft data-disabled:opacity-50">
                         <TwIcon v-if="option.icon" :name="option.icon" class="shrink-0" />
                         <SelectItemText class="min-w-0 flex-1 truncate">{{ option.label }}</SelectItemText>
                         <SelectItemIndicator class="flex shrink-0 text-accent-ink">
@@ -97,9 +101,6 @@ useOverlayGate(open)
                         </SelectItemIndicator>
                     </SelectItem>
                 </SelectViewport>
-                <SelectScrollDownButton class="flex shrink-0 justify-center py-1 text-fg-3">
-                    <TwIcon :name="glyphs.chevronDown" />
-                </SelectScrollDownButton>
             </SelectContent>
         </SelectPortal>
     </SelectRoot>

@@ -67,7 +67,8 @@ export const States: Story = {
     }),
 }
 
-/** A section holding rows, a `level` sub-header with rows at its depth, a row with a child, and an `inline` fold line. */
+/** A section holding rows, a sub-header at their `level` with its own a level more, a row with a child, and an `inline`
+ *  fold line. */
 export const Nested: Story = {
     render: () => ({
         components: { TwCollapsible, TwListRow },
@@ -75,15 +76,15 @@ export const Nested: Story = {
         template: `
             <div class="tw-panel max-w-md overflow-hidden rounded-xl">
                 <TwCollapsible v-model:open="open[0]" title="Cheats" :count="6">
-                    <TwListRow title="God mode" description="Take no damage." />
-                    <TwCollapsible v-model:open="open[1]" :level="1" title="Movement" :count="3">
-                        <TwListRow title="Fly" :guides="1" />
-                        <TwListRow title="Speed" description="Scales the walk." :guides="1" />
-                        <TwListRow title="Sprint" description="Needs speed." :guides="2" />
+                    <TwListRow title="God mode" description="Take no damage." flush />
+                    <TwCollapsible v-model:open="open[1]" :level="0" title="Movement" :count="3">
+                        <TwListRow title="Fly" :level="1" flush />
+                        <TwListRow title="Speed" description="Scales the walk." :level="1" flush />
+                        <TwListRow title="Sprint" description="Needs speed." :level="1" :guides="1" flush />
                     </TwCollapsible>
                     <TwCollapsible v-model:open="open[2]" inline title="2 not supported: Lua, text">
-                        <TwListRow title="Lua" description="Not on this build." class="text-fg-3" />
-                        <TwListRow title="Text" description="Not on this build." class="text-fg-3" />
+                        <TwListRow title="Lua" description="Not on this build." class="text-fg-3" flush />
+                        <TwListRow title="Text" description="Not on this build." class="text-fg-3" flush />
                     </TwCollapsible>
                 </TwCollapsible>
             </div>

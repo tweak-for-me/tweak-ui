@@ -6,8 +6,9 @@ import TwIcon from '../icon/Icon.vue'
 
 /** A header over a body that grows and shrinks as a slide: the motion level snaps it. The header is the caller's
  *  (`trigger`, given `open`) or, with a `title`, a section's band: a `leading` glyph, the title, its `count`, an
- *  `aside` at the end and a chevron that turns. With a `title`, `level` makes it a sub-header of a group that deep (chevron
- *  first, sunken fill) and `inline` a fold line that opens hidden rows at `level`, so nested lists read as one outline. */
+ *  `aside` at the end and a chevron that turns. With a `title`, `level` makes it a sub-header among rows that deep, its
+ *  own one level more (chevron first, sunken fill) and `inline` a fold line that opens hidden rows at `level`, so nested
+ *  lists read as one outline. */
 const props = defineProps<{ disabled?: boolean; title?: string; count?: string | number; level?: number; inline?: boolean }>()
 const nested = computed(() => props.level !== undefined || props.inline)
 

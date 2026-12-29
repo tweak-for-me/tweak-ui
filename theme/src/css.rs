@@ -1,4 +1,5 @@
-//! The theme as CSS custom properties: the web kit's whole contract. The kit reads these names and derives no color.
+//! The theme as CSS custom properties: the web kit's contract. It derives no color but its own Subtle and Glass
+//! (`web/ui/src/surface.css`).
 
 use crate::{
     calc::{Num, hex, num},
@@ -77,11 +78,17 @@ pub fn write<N: Num>(theme: &Theme<N>) -> Vec<(String, String)> {
     for (name, step) in radii {
         put(&format!("--radius-{name}"), m.radius(step).px());
     }
+    // Inline buttons fit inside a field, outside the shared three-size control scale.
+    put("--control-h-xs", 24_f32.px());
+    put("--control-text-xs", m.text(c.types.tag.size).px());
     for (name, control) in ["sm", "md", "lg"].into_iter().zip(c.controls) {
         put(&format!("--control-h-{name}"), control.height.px());
         put(&format!("--control-text-{name}"), m.text(control.text).px());
     }
     put("--control-h-compact", c.compact.px());
+    for (name, height) in ["sm", "md", "lg"].into_iter().zip(c.fields) {
+        put(&format!("--field-h-{name}"), height.px());
+    }
 
     let t = &c.types;
     let roles = [
@@ -98,6 +105,7 @@ pub fn write<N: Num>(theme: &Theme<N>) -> Vec<(String, String)> {
         ("lead", t.lead),
         ("title", t.title),
         ("dialog", c.of_text(c.dialog_title)),
+        ("note", c.of_text(c.note)),
         ("headline", t.headline),
         ("display", t.display),
         ("figure", t.figure),

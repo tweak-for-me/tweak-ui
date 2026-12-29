@@ -5,7 +5,6 @@ import {
     dismissTop,
     provideOverlayGate,
     setWords,
-    TwButton,
     TwConfirm,
     TwDrawer,
     TwEmpty,
@@ -36,22 +35,6 @@ async function mount(
 const named = (el: Element | null) => el?.getAttribute('aria-label') ?? null
 
 afterEach(() => setWords({}))
-
-test('a pressed button can keep only its leading glyph outlined', async () => {
-    const props = {
-        icon: 'icon-[lucide--grid-3x3]',
-        iconEnd: 'icon-[lucide--chevron-down]',
-        pressed: true,
-    }
-    const toggle = await mount(TwButton, props)
-    expect(toggle.querySelector('[data-tw-outline]')).toBeNull()
-    const outlined = await mount(TwButton, { ...props, solid: false })
-    expect(outlined.getAttribute('aria-pressed')).toBe('true')
-    expect(outlined.querySelectorAll('[data-tw-outline]')).toHaveLength(1)
-    expect(outlined.firstElementChild?.hasAttribute('data-tw-outline')).toBe(
-        true,
-    )
-})
 
 test('the focus-only sheet still accepts taps above the scroll lock', async () => {
     await mount(TwDrawer, {

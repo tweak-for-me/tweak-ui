@@ -81,7 +81,8 @@
     --color-page: var(--stage-base);
     --color-panel: var(--panel-fill);
     --color-panel-stroke: var(--panel-stroke);
-    --color-pop: var(--pop-fill);
+    /* Solid: a part in a float's color stays when the float is blur alone. */
+    --color-pop: oklch(from var(--pop-fill) l c h / 1);
     --color-bar: var(--bar-fill);
 
     --shadow-panel: var(--panel-shadow);
@@ -98,10 +99,15 @@
     --font-mono: var(--font-mono);
 
     /* A control's height (`h-control-md`) and caption (`text-control-md`) by size; paddings follow `--unit`. */
+    --spacing-control-xs: var(--control-h-xs);
     --spacing-control-sm: var(--control-h-sm);
     --spacing-control-md: var(--control-h-md);
     --spacing-control-lg: var(--control-h-lg);
     --spacing-control-compact: var(--control-h-compact);
+    --spacing-field-sm: var(--field-h-sm);
+    --spacing-field-md: var(--field-h-md);
+    --spacing-field-lg: var(--field-h-lg);
+    --text-control-xs: var(--control-text-xs);
     --text-control-sm: var(--control-text-sm);
     --text-control-md: var(--control-text-md);
     --text-control-lg: var(--control-text-lg);

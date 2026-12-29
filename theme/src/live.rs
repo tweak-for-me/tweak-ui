@@ -1,5 +1,5 @@
 //! The web kit's `theme.generated.css`: the resolver's own formulas as CSS, over a property per knob, so a page that sets
-//! `--accent` or `data-surface` needs no engine. Written and checked by the tests here; nothing of it ships.
+//! `--accent` or `data-density` needs no engine. Written and checked by the tests here; nothing of it ships.
 
 use std::{collections::HashSet, fs, path::Path};
 
@@ -22,12 +22,9 @@ type Look = Vec<(&'static str, &'static str)>;
 
 const LIGHT: (&str, &str) = ("mode", "light");
 /// The options that differ from `web`'s own. `stage` lists them all, as a preset has its own.
-const AXES: [(&str, &[&str]); 4] = [
-    ("theme", &["hud", "oled"]),
-    ("surface", &["subtle", "glass"]),
-    ("density", &["compact", "spacious"]),
-    ("stage", &["plain", "clean", "noisy", "grid", "image"]),
-];
+/// No `surface`: the web kit's Subtle and Glass are its own (`surface.css`).
+const AXES: [(&str, &[&str]); 3] =
+    [("theme", &["hud", "oled"]), ("density", &["compact", "spacious"]), ("stage", &["plain", "clean", "noisy", "grid", "image"])];
 
 /// Every property under `look`: the knobs, then what derives from them.
 fn vars(look: &[(&str, &str)]) -> Vars {
@@ -54,10 +51,6 @@ fn vars(look: &[(&str, &str)]) -> Vars {
         ground: knob("--ground", knobs.ground.to_string()),
         lift: knob("--lift", knobs.lift.to_string()),
         pop_lift: knob("--pop-lift", knobs.pop_lift.to_string()),
-        veil: knob("--veil", knobs.veil.to_string()),
-        pop_veil: knob("--pop-veil", knobs.pop_veil.to_string()),
-        frost: knob("--frost", knobs.frost.px()),
-        pop_frost: knob("--pop-frost", knobs.pop_frost.px()),
         dim: knob("--dim", knobs.dim.to_string()),
         radius: knob("--radius", knobs.radius.px()),
         text: knob("--text", knobs.text.px()),
@@ -137,7 +130,7 @@ fn any_attributes_together_compute_what_the_resolver_does() {
             })
             .collect();
     }
-    assert_eq!(looks.len(), 2 * 3 * 3 * 3 * 6);
+    assert_eq!(looks.len(), 2 * 3 * 3 * 6);
     for look in looks {
         assert_eq!(differ(&cascade(&rules, &look), vars(&look)), [], "{look:?}");
     }
@@ -145,7 +138,7 @@ fn any_attributes_together_compute_what_the_resolver_does() {
 
 #[test]
 fn every_property_comes_down_to_the_knobs() {
-    let vars = vars(&[("surface", "glass"), ("stage", "image")]);
+    let vars = vars(&[("stage", "image")]);
     assert_eq!(vars.iter().map(|(name, _)| name).collect::<HashSet<_>>().len(), vars.len());
     assert!(vars.iter().all(|(_, value)| !value.is_empty() && !value.contains([';', '{', '}'])));
     // The app's own; it has a fallback.

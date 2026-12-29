@@ -24,6 +24,7 @@ const props = withDefaults(
     { as: 'div', level: 0, guides: 0 },
 )
 const nested = computed(() => props.level > 0 || props.guides > 0)
+const inset = computed(() => (props.dense ? 'py-u-0.5' : props.flush ? 'py-u-2.5' : 'py-u-2'))
 </script>
 
 <template>
@@ -32,16 +33,16 @@ const nested = computed(() => props.level > 0 || props.guides > 0)
         class="flex w-full flex-col gap-u-2 text-left transition-colors"
         :class="[
             flush ? 'px-u-4 -outline-offset-2' : 'rounded-md px-u-3',
-            dense ? 'py-u-0.5' : flush ? 'py-u-2.5' : 'py-u-2',
+            !nested && inset,
             selected ? (flush ? 'bg-selected' : 'bg-accent-soft') : stretch ? 'hover:bg-hover' : '[&:is(button,a)]:hover:bg-hover',
             stretch && 'relative',
         ]"
         :aria-current="selected || undefined">
-        <!-- Nested, the title line and the body share a column beside the guides, so the lines span both; at the top,
-             both wrappers leave the layout. -->
+        <!-- Nested, the title line and the body share a column beside the guides and hold the row's inset, so the lines
+             run through it and over the hairline above; at the top, both wrappers leave the layout. -->
         <div :class="nested ? 'tw-indent tw-list-row-nested flex w-full' : 'contents'" :style="nested ? { '--level': level } : undefined">
-            <div v-for="guide in guides" :key="guide" class="tw-guide" />
-            <div :class="nested ? 'flex min-w-0 flex-1 flex-col gap-u-2' : 'contents'">
+            <div v-for="guide in guides" :key="guide" class="tw-guide" :class="flush && '-mt-px'" />
+            <div :class="nested ? ['flex min-w-0 flex-1 flex-col gap-u-2', inset] : 'contents'">
                 <div class="flex w-full items-center" :class="flush ? 'min-h-control-lg gap-u-2' : 'min-h-10 gap-u-3'">
                     <slot name="leading">
                         <TwIconTile v-if="icon" :icon size="sm" />

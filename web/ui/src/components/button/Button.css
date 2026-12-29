@@ -15,6 +15,13 @@
     .tw-button[data-variant="solid"] {
         background: var(--tone-base);
         color: var(--tone-fg);
+
+        /* Dimmed, a bright face still reads as the button to press. */
+        &:is(:disabled, [aria-disabled="true"]):not([aria-busy]) {
+            background: var(--neutral-soft);
+            color: var(--text-4);
+            opacity: 1;
+        }
     }
 
     .tw-button[data-variant="soft"] {
@@ -39,10 +46,13 @@
         color: var(--text-2);
     }
 
-    /* A toggle that is on: its glyphs filled (base.css), so it reads without color too; the accent's ink where the face
-       allows. */
+    /* A toggle that is on: the accent's ink where the face allows, its soft fill on an outline. */
     .tw-button[aria-pressed="true"]:not([data-variant="solid"]) {
         color: var(--accent-ink);
+    }
+
+    .tw-button[aria-pressed="true"][data-variant="outline"] {
+        background: var(--accent-soft);
     }
 
     /* An outline in a hue wears it on its glyph; a toggle that is on, on its face too. */
@@ -74,15 +84,17 @@
                 background: var(--tone-soft-hover);
             }
 
-            &:is([data-variant="outline"], [data-variant="ghost"]) {
+            &[data-variant="ghost"],
+            &[data-variant="outline"]:not([aria-pressed="true"]) {
                 background: var(--hover);
             }
 
-            &[data-variant="ghost"],
+            /* A toggle keeps its look under the pointer that has just pressed it. */
+            &[data-variant="ghost"]:not([aria-pressed="true"]),
             &:is(
                     [data-variant="outline"],
                     [data-variant="link"]
-                )[data-tone="neutral"] {
+                )[data-tone="neutral"]:not([aria-pressed="true"]) {
                 color: var(--text-1);
             }
 

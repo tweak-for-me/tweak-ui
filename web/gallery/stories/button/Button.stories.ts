@@ -1,11 +1,18 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { type ButtonText, SIZES, TONES, TwButton, TwEyebrow } from '@tweak/ui'
+import {
+    BUTTON_SIZES,
+    type ButtonText,
+    TONES,
+    TwButton,
+    TwEyebrow,
+} from '@tweak/ui'
 import { ref } from 'vue'
 
 const meta = {
     title: 'Button/Button',
     component: TwButton,
     args: { label: 'Start' },
+    argTypes: { size: { control: 'inline-radio', options: BUTTON_SIZES } },
 } satisfies Meta<typeof TwButton>
 
 export default meta
@@ -43,13 +50,14 @@ export const Variants: Story = {
 export const States: Story = {
     render: () => ({
         components: { TwButton },
-        setup: () => ({ SIZES }),
+        setup: () => ({ BUTTON_SIZES }),
         template: `
-            <div class="flex flex-wrap items-center gap-u-2">
-                <TwButton v-for="size in SIZES" :key="size" :size :label="size" />
+            <div class="flex flex-wrap items-center gap-u-2 touch:gap-5">
+                <TwButton v-for="size in BUTTON_SIZES" :key="size" :size :label="size" />
+                <TwButton size="xs" variant="soft" wrap touch label="Touch" />
                 <TwButton loading tone="accent" label="Starting" />
                 <TwButton disabled label="Disabled" />
-                <TwButton variant="ghost" square aria-label="Close" icon="icon-[lucide--x]" />
+                <TwButton variant="ghost" size="xs" square aria-label="Close" icon="icon-[lucide--x]" />
                 <TwButton variant="outline" square touch aria-label="Zoom in" icon="icon-[lucide--plus]" />
                 <TwButton variant="soft" tone="accent" round square aria-label="Play" icon="icon-[lucide--play]" solid />
             </div>
@@ -64,15 +72,17 @@ export const IconsAndToggles: Story = {
             starred: ref(true),
             pinned: ref(false),
             grid: ref(true),
+            powered: ref(true),
         }),
         template: `
             <div class="flex max-w-md flex-col gap-u-3">
                 <TwEyebrow>Glyphs and toggles</TwEyebrow>
                 <div class="flex items-center gap-u-2">
                     <TwButton variant="outline" size="sm" icon="icon-[lucide--plus]" label="Folder" />
-                    <TwButton variant="outline" square aria-label="Star" icon="icon-[lucide--star]" :pressed="starred" @click="starred = !starred" />
-                    <TwButton variant="ghost" square aria-label="Pin" icon="icon-[lucide--pin]" :pressed="pinned" @click="pinned = !pinned" />
-                    <TwButton variant="ghost" square aria-label="Grid" icon="icon-[lucide--grid-3x3]" :pressed="grid" :solid="false" @click="grid = !grid" />
+                    <TwButton variant="outline" square aria-label="Star" icon="icon-[lucide--star]" :pressed="starred" :solid="starred" @click="starred = !starred" />
+                    <TwButton variant="ghost" square aria-label="Pin" icon="icon-[lucide--pin]" :pressed="pinned" :solid="pinned" @click="pinned = !pinned" />
+                    <TwButton variant="ghost" square aria-label="Grid" icon="icon-[lucide--grid-3x3]" :pressed="grid" @click="grid = !grid" />
+                    <TwButton variant="outline" label="Power" icon="icon-[lucide--power]" :pressed="powered" @click="powered = !powered" />
                 </div>
             </div>
         `,

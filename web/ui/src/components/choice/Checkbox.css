@@ -4,10 +4,11 @@
         flex-shrink: 0;
         align-items: center;
         justify-content: center;
-        width: 16px;
-        height: 16px;
-        border: 1px solid var(--stroke-2);
-        border-radius: var(--radius-sm);
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid var(--stroke-2);
+        /* Rounder, it would read as a radio. */
+        border-radius: min(var(--radius-sm), 5px);
         color: var(--accent-fg);
         transition:
             background-color var(--dur-fade) var(--ease-fade),

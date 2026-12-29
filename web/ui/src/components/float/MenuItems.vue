@@ -34,7 +34,7 @@ const groups = computed(() => menuGroups(props.items))
                         :key="item.key"
                         :value="item.key as string"
                         :disabled="item.disabled"
-                        class="type-hint flex h-control-sm min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm px-2 text-fg-3 outline-none data-highlighted:bg-hover data-disabled:opacity-50 data-[state=checked]:bg-pop data-[state=checked]:text-fg-1 data-[state=checked]:shadow-thumb"
+                        class="type-hint touch-row flex h-control-sm min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm px-2 text-fg-3 outline-none data-highlighted:bg-hover data-disabled:opacity-50 data-[state=checked]:bg-selected data-[state=checked]:text-fg-1 data-[state=checked]:shadow-thumb"
                         @select="$emit('pick', item)">
                         <TwIcon v-if="item.icon" :name="item.icon" class="shrink-0" />
                         <span class="truncate">{{ item.label }}</span>
@@ -48,7 +48,7 @@ const groups = computed(() => menuGroups(props.items))
                         v-bind="group.choice && { value: item.key }"
                         :disabled="item.disabled"
                         :data-tone="item.tone"
-                        class="type-name touch-row flex min-h-8 shrink-0 gap-2 rounded-md px-2.5 py-1 outline-none data-disabled:opacity-50 data-[state=checked]:bg-accent-soft"
+                        class="tw-menu-row type-name flex shrink-0 gap-2 rounded-md px-2.5 py-1 outline-none data-disabled:opacity-50 data-[state=checked]:bg-accent-soft"
                         :class="[
                             item.description ? 'items-start' : 'items-center',
                             item.tone ? 'text-tone-ink data-highlighted:bg-tone-soft' : 'text-fg-1 data-highlighted:bg-hover',

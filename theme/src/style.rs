@@ -91,6 +91,8 @@ pub struct Character {
     pub compact_name: Text,
     /// By `Size`: small, medium, large.
     pub controls: [Control; 3],
+    /// px of a web field by `Size`; the native kit's keep to `controls`.
+    pub fields: [f32; 3],
     /// px of a segmented control and of an off-on pair.
     pub compact: f32,
     /// The current option filled with the accent, not washed in it; a switch is an off-on pair.
@@ -143,6 +145,7 @@ const SOFT: Character = Character {
         code: Type { mono: true, ..CAPTION },
     },
     controls: [control(32., COMPACT.size), control(34., COMPACT.size), control(36., COMPACT.size)],
+    fields: [34., 40., 48.],
     compact: 34.,
     solid_pick: false,
     pills: true,
@@ -177,6 +180,7 @@ const HUD: Character = Character {
         code: face(12., 500., true, false, 0., 1.45),
     },
     controls: [control(26., 11.), control(30., 12.), control(38., 12.5)],
+    fields: [30., 38., 44.],
     compact: 24.,
     solid_pick: true,
     pills: false,

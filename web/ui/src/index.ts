@@ -70,6 +70,8 @@ export { default as TwDot } from './components/text/Dot.vue'
 export { default as TwEyebrow } from './components/text/Eyebrow.vue'
 export { default as TwKbd } from './components/text/Kbd.vue'
 export {
+    BUTTON_SIZES,
+    type ButtonSize,
     HUES,
     type Option,
     SIZES,

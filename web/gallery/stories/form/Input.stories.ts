@@ -33,7 +33,7 @@ export const States: Story = {
                     <template #leading><span class="type-field text-accent-ink">/</span></template>
                     <template #trailing><span class="type-meta">12</span></template>
                 </TwInput>
-                <TwInput v-model="secret" type="password" reveal aria-label="Password" />
+                <TwInput v-model="secret" type="password" reveal clear aria-label="Password" />
                 <TwInput disabled placeholder="Disabled" />
                 <TwInput v-model="secret" type="password" valid aria-label="Repeat the password" />
                 <TwInput placeholder="A narrow frame" class="w-48!" />

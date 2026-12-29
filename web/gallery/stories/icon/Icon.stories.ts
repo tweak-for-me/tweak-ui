@@ -18,7 +18,7 @@ export const Playground: Story = {
     }),
 }
 
-/** A set's outline, `solid`: its shapes filled (a play, a stop, a pressed toggle's), and a `tone`, a hue here. */
+/** A set's outline, `solid`: its shapes filled (a play, a stop, a star that is on), and a `tone`, a hue here. */
 export const Variants: Story = {
     render: () => ({
         components: { TwIcon },

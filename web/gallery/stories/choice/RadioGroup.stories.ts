@@ -50,7 +50,6 @@ export const Variants: Story = {
         components: {
             TwBadge,
             TwFormField,
-            TwIconTile,
             TwRadioCard,
             TwRadioGroup,
         },
@@ -59,8 +58,7 @@ export const Variants: Story = {
             <div class="flex max-w-sm flex-col gap-u-6">
                 <TwFormField label="Where to keep it">
                     <TwRadioGroup v-model="place">
-                        <TwRadioCard v-for="{ value, label, description, icon } in PLACES" :key="value" :value>
-                            <template #leading><TwIconTile :icon size="sm" /></template>
+                        <TwRadioCard v-for="{ value, label, description, icon } in PLACES" :key="value" :value :icon>
                             <template #label>{{ label }} <TwBadge v-if="value === 'cloud'" tone="accent" label="New" /></template>
                             <template #description><span class="type-hint text-fg-3">{{ description }}</span></template>
                         </TwRadioCard>
@@ -78,12 +76,20 @@ export const Variants: Story = {
 
 export const States: Story = {
     render: () => ({
-        components: { TwRadioCard, TwRadioGroup },
-        setup: () => ({ place: ref('disk') }),
+        components: { TwIconTile, TwRadioCard, TwRadioGroup },
+        setup: () => ({
+            place: ref('disk'),
+            disk: PLACES[0],
+            cloud: PLACES[1],
+        }),
         template: `
             <TwRadioGroup v-model="place" aria-label="Place" class="max-w-sm">
-                <TwRadioCard value="disk" label="This device" />
-                <TwRadioCard value="cloud" label="Cloud" description="No network now." disabled />
+                <TwRadioCard v-bind="disk">
+                    <template #leading="{ checked }">
+                        <TwIconTile round :icon="disk.icon" :tone="checked ? 'accent' : 'neutral'" />
+                    </template>
+                </TwRadioCard>
+                <TwRadioCard v-bind="cloud" description="No network now." disabled />
             </TwRadioGroup>
         `,
     }),

@@ -40,9 +40,11 @@ An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[pa
 }
 ```
 
-These knobs are properties: `--accent`, `--contrast`, `--tint`, `--ground`, `--lift`, `--veil`, `--frost` (and `--pop-lift`, `--pop-veil`, `--pop-frost` for what opens over the page), `--radius`, `--text` (the body's size), `--dim` (over an image stage). A choice is an attribute of the root: `data-mode="light"`, `data-surface="subtle | glass"`, `data-density="compact | spacious"`, `data-stage="plain | clean | noisy | grid | image"`, `data-theme="hud | oled"`. The browser computes the rest, so a change at runtime is one `setProperty` or one attribute. `<div class="tw-stage">` draws the stage; an image one shows `--stage-image`.
+These knobs are properties: `--accent`, `--contrast`, `--tint`, `--ground`, `--lift` (`--pop-lift` for what opens over the page), `--radius`, `--text` (the body's size), `--dim` (over an image stage). A translucent surface takes `--frost`, `--pop-frost` and `--pop-veil` (how much of its own color a float has: none in dark Subtle, all in light Subtle, which has no blur); its panels ignore `--lift`, its light pops `--pop-lift`. A choice is an attribute of the root: `data-mode="light"`, `data-surface="subtle | glass"`, `data-density="compact | spacious"`, `data-stage="plain | clean | noisy | grid | image"`, `data-theme="hud | oled"`. The browser computes the rest, so a change at runtime is one `setProperty` or one attribute. `<div class="tw-stage">` draws the stage; an image one shows `--stage-image`.
 
-The colors need relative color syntax (Chrome 119, Safari 18, Firefox 128).
+Subtle and Glass share their names with the GPUI kit, not their look: each kit draws what its renderer can. The web's are in `web/ui/src/surface.css`.
+
+The colors need relative color syntax (Chrome 119, Safari 18, Firefox 128). Glass's gradient border needs `background-clip: border-area`; elsewhere it is a solid one.
 
 ### Rust widgets in the browser
 

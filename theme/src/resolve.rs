@@ -16,7 +16,7 @@ mod tests;
 /// `Palette::hues`, around the wheel from red.
 const HUE: [f32; HUES] = [22., 52., 85., 130., 160., 195., 235., 268., 305., 345.];
 
-/// The knobs the formulas compute with; the others only choose between them.
+/// The knobs a page may turn too; the others are read as they are.
 pub struct Sources<N> {
     pub accent: Lch<N>,
     pub contrast: N,
@@ -24,10 +24,6 @@ pub struct Sources<N> {
     pub ground: N,
     pub lift: N,
     pub pop_lift: N,
-    pub veil: N,
-    pub pop_veil: N,
-    pub frost: N,
-    pub pop_frost: N,
     pub dim: N,
     pub radius: N,
     pub text: N,
@@ -42,10 +38,6 @@ pub fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) ->
         ground: within(knobs.ground, GROUND),
         lift: within(knobs.lift, LIFT),
         pop_lift: within(knobs.pop_lift, LIFT),
-        veil: within(knobs.veil, VEIL),
-        pop_veil: within(knobs.pop_veil, VEIL),
-        frost: within(knobs.frost, FROST),
-        pop_frost: within(knobs.pop_frost, FROST),
         dim: within(knobs.stage_dim(), (0., 1.)),
         radius: knobs.radius,
         text: knobs.text,
@@ -142,27 +134,31 @@ pub fn derive<N: Num>(knobs: &Knobs, overrides: &Overrides, sources: Sources<N>)
     };
     // A translucent face is its tone (`lift`) over the frosted stage, as much as `veil` asks; glass also bends its edge,
     // whose glint is the outline: the fill covers it as much as the veil does. A pop has its own veil and frost.
-    let fill = |lift: N, veil: N| {
+    let (veil, pop_veil) = (within(knobs.veil, VEIL), within(knobs.pop_veil, VEIL));
+    let fill = |lift: N, veil: f32| {
         let tone = step(page, lift * pick(0.05, 0.022));
-        if knobs.surface == Surface::Flat { tone.paint() } else { tone.with_a(veil).paint() }
+        if knobs.surface == Surface::Flat { tone.paint() } else { tone.with_a(N::from(veil)).paint() }
     };
-    let outline = |alpha, veil: N| {
+    let outline = |alpha, veil: f32| {
         let stroke = wash(over, alpha, k);
         if glass { stroke.with_a(stroke.a * veil).paint() } else { stroke.paint() }
     };
-    let behind = |blur: N| match knobs.surface {
-        Surface::Flat => None,
-        Surface::Subtle => (!blur.is_zero()).then_some(Backdrop { blur, saturation: 1., refraction: 0., rim: 0. }),
-        Surface::Glass => Some(Backdrop { blur, saturation: 1.5, refraction: within(knobs.lens, LENS), rim: pick(0.3, 0.6) }),
+    let behind = |frost: f32| {
+        let blur = within(frost, FROST);
+        match knobs.surface {
+            Surface::Flat => None,
+            Surface::Subtle => (blur > 0.).then_some(Backdrop { blur, saturation: 1., refraction: 0., rim: 0. }),
+            Surface::Glass => Some(Backdrop { blur, saturation: 1.5, refraction: within(knobs.lens, LENS), rim: pick(0.3, 0.6) }),
+        }
     };
-    let (surf, backdrop) = (fill(sources.lift, sources.veil), behind(sources.frost));
+    let (surf, backdrop) = (fill(sources.lift, veil), behind(knobs.frost));
     let material = Material {
-        panel: Face { fill: surf, stroke: outline(faint, sources.veil), shadows, backdrop },
+        panel: Face { fill: surf, stroke: outline(faint, veil), shadows, backdrop },
         pop: Face {
-            fill: fill(sources.pop_lift, sources.pop_veil),
-            stroke: outline(line, sources.pop_veil),
+            fill: fill(sources.pop_lift, pop_veil),
+            stroke: outline(line, pop_veil),
             shadows: vec![shadow(0., 16., 40., -12., 0.45)],
-            backdrop: behind(sources.pop_frost),
+            backdrop: behind(knobs.pop_frost),
         },
         bar: Face {
             fill: surf,

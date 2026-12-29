@@ -138,8 +138,8 @@ pub struct Shadow {
 
 /// CSS `backdrop-filter`, with glass's liquid edge; px.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Backdrop<N = f32> {
-    pub blur: N,
+pub struct Backdrop {
+    pub blur: f32,
     pub saturation: f32,
     pub refraction: f32,
     pub rim: f32,
@@ -151,7 +151,7 @@ pub struct Face<N: Num = f32> {
     pub fill: N::Color,
     pub stroke: N::Color,
     pub shadows: Vec<Shadow>,
-    pub backdrop: Option<Backdrop<N>>,
+    pub backdrop: Option<Backdrop>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
