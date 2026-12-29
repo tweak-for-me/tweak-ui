@@ -27,7 +27,7 @@ export function omit(
 }
 
 /** What a `TwFormField` tells the control inside it: its id, whether it is invalid, what describes it. */
-export interface FieldContext {
+interface FieldContext {
     id: string
     /** The caption's id, for a control a `<label for>` cannot name (a slider's grip). */
     labelId: ComputedRef<string | undefined>
