@@ -155,7 +155,6 @@
         opacity: 1;
     }
 
-    /* A thin track under a round knob. */
     .tw-slider[data-look="rail"] {
         --sl-h: 16px;
         --sl-r: 999px;

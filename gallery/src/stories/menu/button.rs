@@ -25,7 +25,6 @@ pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |_| Menus { last: "Nothing picked yet", sort: 0, columns: [true, false, true], wrap: true, marked: false })
 }
 
-/// `item`, whose pick is `set`.
 fn picks(this: &WeakEntity<Menus>, item: Item, set: impl Fn(&mut Menus) + 'static) -> Item {
     item.on_pick(sets(this, set))
 }

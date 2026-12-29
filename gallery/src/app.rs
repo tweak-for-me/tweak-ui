@@ -42,7 +42,6 @@ pub struct Gallery {
     tours: Entity<Tours>,
     /// The dock drawn apart: a video frame redraws the root, not it.
     tweaks_part: Entity<Part>,
-    /// The window's tooltips.
     tips: TipLayer,
     /// Its dialogs, a stack over the page.
     dialogs: Dialogs,

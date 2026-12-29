@@ -126,7 +126,6 @@ impl Run {
         Self { cx, window, at, drawn, owner }
     }
 
-    /// Draws again what its owner has changed.
     fn refresh(&mut self) {
         self.cx.update_window(self.window, |_, window, _| window.refresh()).unwrap();
         draw(&mut self.cx, self.window);
@@ -162,7 +161,6 @@ impl Run {
         self.cx.update_window(self.window, |_, window, _| f32::from(window.viewport_size().height)).unwrap()
     }
 
-    /// Tab to the trigger, Enter on it.
     fn open(&mut self) {
         self.press("tab enter");
     }

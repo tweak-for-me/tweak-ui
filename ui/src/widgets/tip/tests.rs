@@ -118,7 +118,6 @@ impl Run {
         draw(&mut self.cx, self.window);
     }
 
-    /// The pointer leaves the window.
     fn leave(&mut self) {
         self.cx
             .update_window(self.window, |_, window, cx| {

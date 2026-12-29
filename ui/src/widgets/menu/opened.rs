@@ -66,7 +66,6 @@ impl Opened {
         self.with_acts(row, at, cx)
     }
 
-    /// `row` with option `at`'s actions.
     fn with_acts(&self, row: Stateful<Div>, at: usize, cx: &App) -> Stateful<Div> {
         let Some(on_act) = self.shown.on_act.clone() else { return row };
         let Some((_, acts)) = self.acts.of.iter().find(|(of, _)| *of == at) else { return row };

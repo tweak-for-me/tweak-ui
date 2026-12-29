@@ -141,7 +141,6 @@ impl Watched {
     }
 }
 
-/// The id of a stateful element.
 pub(crate) fn id_of(element: &mut Stateful<Div>) -> ElementId {
     element.interactivity().element_id.clone().expect("a stateful element has an id")
 }

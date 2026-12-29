@@ -106,7 +106,6 @@ fn a_toast_follows_the_motion_level_set_after_its_window_was_made() {
 }
 
 impl Run {
-    /// How many frames the last draw asked for.
     fn frames_asked(&mut self) -> usize {
         draw(&mut self.cx, self.window);
         self.cx.update_window(self.window, |_, window, cx| window.simulate_next_frame(cx)).unwrap()
