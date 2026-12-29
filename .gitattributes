@@ -2,3 +2,6 @@
 * text=auto eol=lf
 
 *.ttf binary
+
+# Printed by a test: folded in GitHub's diffs.
+*.generated.* linguist-generated
