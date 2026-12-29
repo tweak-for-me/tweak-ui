@@ -85,6 +85,19 @@ test("the theme's names are never redeclared in Tailwind's layer, so a host's va
     expect(written.filter((name) => theme.includes(`${name}:`))).toEqual([])
 })
 
+test('a preset that picks solid draws the off-on pair without `data-pick`', () => {
+    const solid = [
+        ...read(join(SRC, 'theme.generated.css')).matchAll(
+            /\[data-theme="(\w+)"\]\) \{[^}]*--pick: solid/g,
+        ),
+    ].map(([, name]) => name)
+    expect(solid.length).toBeGreaterThan(0)
+    const pair = read(join(SRC, 'components/form/Switch.css'))
+    expect(
+        solid.filter((name) => !pair.includes(`[data-theme="${name}"]`)),
+    ).toEqual([])
+})
+
 test('every density step the kit names is on the scale', async () => {
     const css = await kitCss()
     const steps = [...candidates()].filter((word) =>

@@ -7,7 +7,6 @@
         "build": "storybook build"
     },
     "dependencies": {
-        "@tweak/theme": "workspace:*",
         "@tweak/ui": "workspace:*",
         "vue": "^3.5.44"
     },

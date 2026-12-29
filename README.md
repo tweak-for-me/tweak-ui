@@ -1,6 +1,6 @@
 # tweak-ui
 
-A themable UI kit for GPUI and the web (Vue): every color, shadow and size comes from a few knobs kept as JSON, so any scheme is a file, not a build.
+A themable UI kit for GPUI and the web (Vue): every color, shadow and size comes from a few knobs, so a scheme needs no build: a JSON file for GPUI, CSS properties for Vue.
 
 ```sh
 cargo run --release                         # the gallery: theme.json in the working dir is the patch over a preset
@@ -13,20 +13,36 @@ In the gallery Cmd+, (Ctrl+, on Windows) or the heading's switch shows or hides 
 
 ```sh
 pnpm --dir web install
-pnpm --dir web/gallery dev      # the web kit's storybook; its toolbar turns the same knobs through @tweak/theme
+pnpm --dir web/gallery dev      # the web kit's storybook; its toolbar turns the same knobs
 pnpm --dir web verify           # types, lint, tests
-pnpm --dir web/theme build      # dist/theme.wasm after a change to the theme (needs the wasm32 target, rust-toolchain.toml)
+TWEAK_BLESS=1 cargo test -p tweak-theme css   # the web kit's CSS after a change to the theme
 ```
 
-- `theme/` - `tweak-theme`, no GPUI: `color` (OKLCH: mixes, ink, gamut), `knobs` (what the user turns, source overrides), `style` (the widgets' character: text roles, control sizes), `file` (a patch over a preset: version, extends, a bad key skipped), `resolve` (`theme.css` as one pure function, run on a change) into `theme`'s plain data; presets `hud` (the default) and `web`.
+- `theme/` - `tweak-theme`, no GPUI: `color` (OKLCH: ink, gamut), `knobs` (what the user turns, source overrides), `style` (the widgets' character: text roles, control sizes), `file` (a patch over a preset: version, extends, a bad key skipped), `resolve` (one pure function, run on a change) into `theme`'s plain data, `live` (the same formulas as the web kit's CSS); presets `oled` (what a file extends by default), `hud`, `web` (the Vue kit's default) and `winter`.
 - `ui/` - `tweak-ui`, the kit: the resolved theme as tokens, gpui-component's theme, `widgets` (read only the tokens; folders by kind: `form/`, `menu/`, `nav/`, flat to the caller), the stage (its video decoders behind the `video` feature: AVFoundation on macOS, Media Foundation on Windows), tours.
 - `gallery/` - `tweak-gallery`, the kit's storybook, self-contained (its own fonts, stock icons): a tree of stories (`stories/`, one per kit control, in the kit's folders), the open story on a canvas, the tweaks docked at its right over the kit's `look`.
-- `web/` - the web kit, a pnpm workspace: `ui` (`@tweak/ui`: Vue 3 and Tailwind 4 components reading the theme as CSS custom properties, source only), `theme` (`@tweak/theme`: `theme/` built to WASM, committed, so a page resolves a theme file as the desktop does), `gallery` (Storybook).
+- `web/` - the web kit, a pnpm workspace: `ui` (`@tweak/ui`: Vue 3 and Tailwind 4 components reading the theme as CSS custom properties, source only) and `gallery` (Storybook).
 - `vendor/` - the GPUI fork the kit draws with (`vendor/README.md`).
 
 ## Using it
 
 An app depends on `tweak-theme` and `tweak-ui` and repeats this workspace's `[patch.crates-io]` lines, its paths pointing at `vendor/`: patches apply only from the root of the app's workspace. Use the same `gpui-kit` pin and features as this workspace. For GPUI derives, add `extern crate gpui_kit as gpui;` at the crate root.
+
+### The Vue kit
+
+```css
+@import "tailwindcss";
+@import "@tweak/ui/styles.css";
+
+:root {
+  --accent: #7c86f8;
+  --radius: 12px;
+}
+```
+
+These knobs are properties: `--accent`, `--contrast`, `--tint`, `--ground`, `--lift`, `--veil`, `--frost` (and `--pop-lift`, `--pop-veil`, `--pop-frost` for what opens over the page), `--radius`, `--text` (the body's size), `--dim` (over an image stage). A choice is an attribute of the root: `data-mode="light"`, `data-surface="subtle | glass"`, `data-density="compact | spacious"`, `data-stage="plain | clean | noisy | grid | image"`, `data-theme="hud | oled"`. The browser computes the rest, so a change at runtime is one `setProperty` or one attribute. `<div class="tw-stage">` draws the stage; an image one shows `--stage-image`.
+
+The colors need relative color syntax (Chrome 119, Safari 18, Firefox 128).
 
 ### Rust widgets in the browser
 

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::{
+    calc::Num,
     color::Rgba,
     knobs::{Motion, Popup},
     style::Character,
@@ -137,8 +138,8 @@ pub struct Shadow {
 
 /// CSS `backdrop-filter`, with glass's liquid edge; px.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Backdrop {
-    pub blur: f32,
+pub struct Backdrop<N = f32> {
+    pub blur: N,
     pub saturation: f32,
     pub refraction: f32,
     pub rim: f32,
@@ -146,20 +147,20 @@ pub struct Backdrop {
 
 /// A surface as drawn, resolved once.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Face {
-    pub fill: Rgba,
-    pub stroke: Rgba,
+pub struct Face<N: Num = f32> {
+    pub fill: N::Color,
+    pub stroke: N::Color,
     pub shadows: Vec<Shadow>,
-    pub backdrop: Option<Backdrop>,
+    pub backdrop: Option<Backdrop<N>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Material {
-    pub panel: Face,
-    pub pop: Face,
+pub struct Material<N: Num = f32> {
+    pub panel: Face<N>,
+    pub pop: Face<N>,
     /// The window's chrome: a panel's fill and backdrop, without its liquid edge or shadow, so bars and panels are one
     /// material.
-    pub bar: Face,
+    pub bar: Face<N>,
 }
 
 /// A soft ellipse of color on the stage; positions and radii are fractions of the window.
@@ -233,32 +234,32 @@ pub enum Radius {
 
 /// Sizes as the knobs and the style set them, px.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Metrics {
+pub struct Metrics<N = f32> {
     pub(crate) unit: f32,
-    pub(crate) text: f32,
+    pub(crate) text: N,
     pub(crate) body: f32,
-    pub(crate) radius: f32,
+    pub(crate) radius: N,
     pub(crate) pills: bool,
 }
 
-impl Metrics {
+impl<N: Num> Metrics<N> {
     /// `n` density units: paddings and gaps.
     pub fn u(&self, n: f32) -> f32 {
         n * self.unit
     }
 
     /// A text step named by its size at the style's body.
-    pub fn text(&self, step: f32) -> f32 {
-        step / self.body * self.text
+    pub fn text(&self, step: f32) -> N {
+        self.text * step / self.body
     }
 
-    pub fn radius(&self, step: Radius) -> f32 {
+    pub fn radius(&self, step: Radius) -> N {
         let k = match step {
             Radius::Sm => 0.4,
             Radius::Base => 0.5,
             Radius::Lg => 0.75,
             Radius::Xl => 1.,
-            Radius::Full if self.pills => return 9999.,
+            Radius::Full if self.pills => return N::from(9999.),
             Radius::Full => 1.,
         };
         self.radius * k
@@ -267,18 +268,18 @@ impl Metrics {
 
 /// Everything a renderer needs; made once per change.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Theme {
+pub struct Theme<N: Num = f32> {
     pub dark: bool,
     pub character: Character,
-    pub metrics: Metrics,
+    pub metrics: Metrics<N>,
     pub font: Arc<str>,
     pub mono: Arc<str>,
     pub fallbacks: Vec<Arc<str>>,
-    pub palette: Palette,
-    pub material: Material,
+    pub palette: Palette<N::Color>,
+    pub material: Material<N>,
     /// Under a switch's or slider's knob; a face's shadows are in its `Face`.
     pub thumb_shadow: Shadow,
-    pub stage: StageLook,
+    pub stage: StageLook<N::Color>,
     pub decor: crate::Decor,
     /// A pop points at its target with a nose.
     pub nose: bool,

@@ -1,5 +1,5 @@
 [workspace]
-members = ["theme", "ui", "gallery", "web/theme"]
+members = ["theme", "ui", "gallery"]
 default-members = ["gallery"]
 exclude = ["vendor"]
 resolver = "3"
@@ -66,12 +66,3 @@ gpui_util = { path = "vendor/gpui/crates/gpui_util" }
 
 [profile.dev.package."*"]
 opt-level = 2
-
-# `@tweak/theme`'s engine (`web/theme`): small over fast.
-[profile.wasm]
-inherits = "release"
-opt-level = "z"
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true

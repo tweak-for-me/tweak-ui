@@ -1,4 +1,4 @@
-//! OKLCH, the space every token is derived in: CSS's `oklch()`, `color-mix(in oklch)` and relative colors.
+//! OKLCH, the space every token is derived in: CSS's `oklch()` and relative colors.
 
 use serde::{Deserialize, Serialize};
 
@@ -58,11 +58,12 @@ fn opaque() -> f32 {
     1.
 }
 
-/// Below this chroma the hue is powerless: a mix takes the other color's (CSS "missing" hue).
-const ACHROMATIC: f32 = 1e-4;
+/// WCAG: a linear channel's share of the luminance, and what is added to it in a contrast.
+pub const LUMINANCE: [f32; 3] = [0.2126, 0.7152, 0.0722];
+pub const FLARE: f32 = 0.05;
 
-pub const WHITE: Oklch = Oklch::new(1., 0., 0.);
-pub const BLACK: Oklch = Oklch::new(0., 0., 0.);
+const WHITE: Oklch = Oklch::new(1., 0., 0.);
+const BLACK: Oklch = Oklch::new(0., 0., 0.);
 
 impl Oklch {
     pub const fn new(l: f32, c: f32, h: f32) -> Self {
@@ -80,11 +81,6 @@ impl Oklch {
         (channel(r) << 16) | (channel(g) << 8) | channel(b)
     }
 
-    /// `color-mix(in oklch, self, transparent)` keeps the color: only the alpha scales.
-    pub fn alpha(self, a: f32) -> Self {
-        Self { a: self.a * a, ..self }
-    }
-
     pub fn with_l(self, l: f32) -> Self {
         Self { l, ..self }
     }
@@ -93,26 +89,12 @@ impl Oklch {
         Self { c, ..self }
     }
 
-    /// `color-mix(in oklch, self, other t)`: premultiplied, hue the shorter way round.
-    pub fn mix(self, other: Self, t: f32) -> Self {
-        let a = lerp(self.a, other.a, t);
-        if a <= 0. {
-            return Self { a: 0., ..self };
-        }
-        let (h0, h1) = match (self.c < ACHROMATIC, other.c < ACHROMATIC) {
-            (true, false) => (other.h, other.h),
-            (false, true) => (self.h, self.h),
-            _ => (self.h, other.h),
-        };
-        let premultiplied = |x: f32, y: f32| lerp(x * self.a, y * other.a, t) / a;
-        Self { l: premultiplied(self.l, other.l), c: premultiplied(self.c, other.c), h: lerp_hue(h0, h1, t), a }
-    }
-
     /// Black or white, whichever has the higher WCAG contrast with this color as shown.
     pub fn ink(self) -> Self {
         let [r, g, b] = self.srgb().map(to_linear);
-        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
-        if 1.05 / y > y / 0.05 { WHITE } else { BLACK }
+        let [kr, kg, kb] = LUMINANCE;
+        let y = kr * r + kg * g + kb * b + FLARE;
+        if (1. + FLARE) / y > y / FLARE { WHITE } else { BLACK }
     }
 
     /// sRGB in 0..=1, the chroma reduced until the color fits (CSS gamut mapping, simplified).
@@ -145,15 +127,6 @@ impl From<Oklch> for Rgba {
         let [r, g, b] = color.srgb();
         Rgba { r, g, b, a: color.a.clamp(0., 1.) }
     }
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-fn lerp_hue(from: f32, to: f32, t: f32) -> f32 {
-    let delta = (to - from + 540.).rem_euclid(360.) - 180.;
-    (from + delta * t).rem_euclid(360.)
 }
 
 fn to_linear(v: f32) -> f32 {
@@ -215,24 +188,6 @@ mod tests {
         let white = Oklch::from_hex(0xFFFFFF);
         assert!((white.l - 1.).abs() < 1e-3 && white.c < 1e-3);
         assert!(Oklch::from_hex(0x000000).l.abs() < 1e-3);
-    }
-
-    #[test]
-    fn a_mix_with_transparent_keeps_the_color() {
-        let mixed = WHITE.mix(WHITE.alpha(0.), 0.92);
-        assert!((mixed.l - 1.).abs() < 1e-5 && (mixed.a - 0.08).abs() < 1e-5);
-    }
-
-    #[test]
-    fn a_grey_takes_the_hue_of_the_color_it_mixes_with() {
-        let accent = Oklch::from_hex(0x7C86F8);
-        assert!((accent.mix(WHITE, 0.1).h - accent.h).abs() < 1e-3);
-    }
-
-    #[test]
-    fn hue_goes_the_short_way() {
-        let mixed = Oklch::new(0.5, 0.1, 350.).mix(Oklch::new(0.5, 0.1, 10.), 0.5);
-        assert!(mixed.h.min(360. - mixed.h) < 1e-3);
     }
 
     #[test]

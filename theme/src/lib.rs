@@ -2,17 +2,20 @@
 //! No GPUI: an adapter converts the result once per change; `css` writes it for the web kit.
 
 mod accent;
+mod calc;
 mod color;
 mod css;
 mod file;
 mod knobs;
+#[cfg(test)]
+mod live;
 mod resolve;
 mod style;
 mod theme;
 
 pub use accent::{ACCENTS, Accent, Auto, MediaSource, Picked, accent_of};
 pub use color::{Oklch, Rgba};
-pub use css::{css, sheet};
+pub use css::css;
 pub use file::{BASE, PRESETS, Patch, VERSION, base, changes, defaults, edit, extending, parse, read, stored, upgrade};
 pub use knobs::*;
 pub use resolve::resolve;

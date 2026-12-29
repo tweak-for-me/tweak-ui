@@ -5,8 +5,8 @@ paths:
 
 # Web kit
 
-- `web/ui` (`@tweak/ui`, source only), `web/theme` (`@tweak/theme`: the theme crate's `css` as WASM), `web/gallery`
-  (Storybook): a pnpm workspace with its own lockfile. Decisions: `DESIGN.md` (Web kit).
+- `web/ui` (`@tweak/ui`, source only), `web/gallery` (Storybook): a pnpm workspace with its own lockfile. Decisions:
+  `DESIGN.md` (Web kit).
 - The spec is the GPUI kit and `DESIGN.md`; the code is ported from a Vue kit an app already has. A component comes
   when an app needs it, checked against its GPUI counterpart (look, states, motion); no parity for its own sake.
 
@@ -18,7 +18,10 @@ paths:
 - Its CSS for an app: the faces (`tw-panel`, `tw-pop`, `tw-bar`, `tw-field`), `type-*` (`type-dialog` for modal and drawer titles), the theme's colors (`text-fg-1`,
   `bg-tone-soft` under a `data-tone`), the density scale on any spacing utility (`p-u-4`, `-mt-u-1`), `layer-*`,
   `safe-*`, `touch-target`, `touch-row`, the `touch:` and `motion-full:` variants.
-- `@tweak/theme`: `loadTheme(wasm?)`, a theme file's text to `[name, value][]`.
+- The theme in a page: a property per knob (`--accent`, `--radius`, `--pop-lift`) and an attribute per choice (`data-mode`,
+  `data-surface`, `data-density`, `data-stage`, `data-theme` for a preset). A `data-theme` below the root is a theme of its
+  own: without it the root's colors are inherited already computed. Inside a `hud` one a `web` one keeps the off-on pair
+  of its switches. `.tw-stage` draws `--stage`.
 - A page reads the theme's names (`DESIGN.md`, Names); `tokens.css` maps Tailwind's onto them.
 
 ## Options
@@ -37,7 +40,11 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 
 ## Rules
 
-- The kit derives no color, size or font: a name it lacks goes into `tweak_theme::css` first, then the bless.
+- The kit derives no color, size or font: a name it lacks goes into `tweak_theme::css` first, then the bless. Only
+  `theme.generated.css` holds formulas, printed from `theme/src/resolve.rs`; its `:where` lets an app's `:root` win.
+- A browser clips a color outside sRGB where the resolver lowers its chroma: vivid accent text and a status fill's hover
+  differ a little from the desktop.
+- A preset that picks solid is listed in `Switch.css` (a test compares them).
 - A tint is `data-tone` with `--tone-*` (`base.css`); the prop is `tone`.
 - `class` and `style` dress the visible root (a field's frame, a switch's row, a dialog's card); other attributes go to
   reka's root where there is one (its options and events stay open), else to the control. A renderless root takes
@@ -54,8 +61,6 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 ## Generated, committed
 
 - `web/ui/src/theme.generated.css`: `TWEAK_BLESS=1 cargo test -p tweak-theme css`.
-- `web/theme/dist`: `pnpm --dir web/theme build` after a change under `theme/` or `web/theme/src`; a test compares
-  the sources' hash. Committed, so a git install builds no Rust.
 
 ## Traps
 
@@ -68,5 +73,4 @@ One grammar for every component (`DESIGN.md`, Web kit, Options):
 - Reka's portals draw only once mounted: no server render reaches a dialog, so `attrs.test.ts` mounts in jsdom.
 - Interrupting a modal drawer's exit can retain its layer through Reka's pointer guard. A host with an inert background can use `modal="trap-focus"`.
 - The icon plugin takes every literal `icon-[set--glyph]`, comments included.
-- The engine's exports carry `tw_`: a bare `free` replaces libc's in the native build clippy runs.
 - Reka sets `--reka-*` at runtime: the contract test exempts them.

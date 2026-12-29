@@ -40,7 +40,11 @@
 
     /* A solid pick (a HUD's) or a forced `pair`: the off-on pair, each cell a word, the lit one the state. Side by side,
        so a touch grows the cells: a hit area would reach into the other one. */
-    :is([data-pick="solid"] .tw-switch, .tw-switch[data-pair])[data-cells] {
+    :is(
+        :is([data-pick="solid"], [data-theme="hud"], [data-theme="oled"])
+            .tw-switch,
+        .tw-switch[data-pair]
+    )[data-cells] {
         width: auto;
         height: max(var(--control-h-compact), var(--touch));
         padding: 0;

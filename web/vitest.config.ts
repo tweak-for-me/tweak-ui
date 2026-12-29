@@ -5,10 +5,6 @@ export default defineConfig({
     // The kit's components render in its tests (`ui/tests/attrs.test.ts`).
     plugins: [vue()],
     test: {
-        include: [
-            'ui/src/**/*.test.ts',
-            'ui/tests/**/*.test.ts',
-            'theme/*.test.ts',
-        ],
+        include: ['ui/src/**/*.test.ts', 'ui/tests/**/*.test.ts'],
     },
 })

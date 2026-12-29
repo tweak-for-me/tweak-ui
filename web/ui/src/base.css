@@ -1,17 +1,26 @@
 @layer base {
     html {
         background: var(--stage-base);
-        color-scheme: var(--color-scheme);
-        font-family: var(--font-ui);
         -webkit-font-smoothing: antialiased;
-        scrollbar-color: var(--stroke-2) transparent;
     }
 
     body {
+        min-height: 100dvh;
+    }
+
+    /* A theme below the root too: what is inherited comes computed from the outer one. */
+    html,
+    [data-theme] {
+        color-scheme: var(--color-scheme);
+        font-family: var(--font-ui);
+        scrollbar-color: var(--stroke-2) transparent;
+    }
+
+    body,
+    body [data-theme] {
         color: var(--text-2);
         font-size: var(--type-body-size);
         line-height: var(--type-body-leading);
-        min-height: 100dvh;
     }
 
     /* iOS zooms into a field set below 16px. */
@@ -231,6 +240,16 @@
     .tw-button[aria-pressed="true"] .tw-icon:where(:not([data-tw-outline])),
     .tw-button[aria-pressed="true"] .tw-icon:where(:not([data-tw-outline])) * {
         fill: currentColor;
+    }
+
+    /* The page's stage, an element of its own behind everything: a filter or a blend on the root would flatten every
+       backdrop filter above it. */
+    .tw-stage {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: var(--stage);
     }
 
     /* The theme's faces: a panel, what opens over the page, the window's bars. */

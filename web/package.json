@@ -7,7 +7,7 @@
         "node": ">=24"
     },
     "scripts": {
-        "typecheck": "vue-tsc --noEmit -p ui && vue-tsc --noEmit -p gallery && vue-tsc --noEmit -p theme",
+        "typecheck": "vue-tsc --noEmit -p ui && vue-tsc --noEmit -p gallery",
         "lint": "biome check .",
         "format": "biome check --write .",
         "test": "vitest run",

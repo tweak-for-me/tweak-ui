@@ -1,15 +1,18 @@
 //! The theme as CSS custom properties: the web kit's whole contract. The kit reads these names and derives no color.
 
-use std::fmt::Write;
-
 use crate::{
-    color::Rgba,
+    calc::{Num, hex, num},
     knobs::Motion,
-    theme::{Radius, Shadow, Theme},
+    theme::{Pattern, Radius, Shadow, StageLook, Theme},
 };
 
-/// Every property the web kit reads, `--` included, in a stable order.
+/// Every property the web kit reads, `--` included, in a stable order, as a host with a resolved theme sends them.
 pub fn css(theme: &Theme) -> Vec<(String, String)> {
+    write(theme)
+}
+
+/// As values, or as the formulas a page computes (`live`).
+pub fn write<N: Num>(theme: &Theme<N>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut put = |name: &str, value: String| out.push((name.to_owned(), value));
     let (p, m, c) = (&theme.palette, &theme.metrics, &theme.character);
@@ -34,49 +37,51 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
             ("edge", t.edge),
         ];
         for (part, color) in parts {
-            put(&format!("--{role}-{part}"), hex(color));
+            put(&format!("--{role}-{part}"), N::css(color));
         }
     }
     for (i, color) in [p.text_1, p.text_2, p.text_3, p.text_4].into_iter().enumerate() {
-        put(&format!("--text-{}", i + 1), hex(color));
+        put(&format!("--text-{}", i + 1), N::css(color));
     }
     for (i, color) in [p.stroke_1, p.stroke_2, p.stroke_3].into_iter().enumerate() {
-        put(&format!("--stroke-{}", i + 1), hex(color));
+        put(&format!("--stroke-{}", i + 1), N::css(color));
     }
     for (name, color) in [("hover", p.hover), ("selected", p.selected), ("sunken", p.sunken), ("thumb", p.thumb), ("scrim", p.scrim)] {
-        put(&format!("--{name}"), hex(color));
+        put(&format!("--{name}"), N::css(color));
     }
     for (i, color) in p.series.into_iter().enumerate() {
-        put(&format!("--series-{}", i + 1), hex(color));
+        put(&format!("--series-{}", i + 1), N::css(color));
     }
     for (i, color) in p.hues.into_iter().enumerate() {
-        put(&format!("--hue-{}", i + 1), hex(color));
-        put(&format!("--hue-{}-soft", i + 1), hex(Rgba { a: 0.16, ..color }));
-        put(&format!("--hue-{}-edge", i + 1), hex(Rgba { a: 0.55, ..color }));
+        let name = format!("--hue-{}", i + 1);
+        put(&name, N::css(color));
+        put(&format!("{name}-soft"), N::faded(color, &name, 0.16));
+        put(&format!("{name}-edge"), N::faded(color, &name, 0.55));
     }
 
     let faces = [("panel", &theme.material.panel), ("pop", &theme.material.pop), ("bar", &theme.material.bar)];
     for (name, face) in faces {
-        put(&format!("--{name}-fill"), hex(face.fill));
-        put(&format!("--{name}-stroke"), hex(face.stroke));
+        put(&format!("--{name}-fill"), N::css(face.fill));
+        put(&format!("--{name}-stroke"), N::css(face.stroke));
         put(&format!("--{name}-shadow"), shadows(&face.shadows));
-        let backdrop = face.backdrop.map(|b| format!("blur({}) saturate({})", px(b.blur), num(b.saturation)));
+        let backdrop = face.backdrop.map(|b| format!("blur({}) saturate({})", b.blur.px(), num(b.saturation)));
         put(&format!("--{name}-backdrop"), backdrop.unwrap_or_else(|| "none".into()));
     }
     put("--thumb-shadow", shadows(&[theme.thumb_shadow]));
-    put("--stage-base", hex(theme.stage.base));
+    put("--stage-base", N::css(theme.stage.base));
+    put("--stage", stage::<N>(&theme.stage));
 
-    put("--unit", px(m.u(1.)));
-    put("--body-size", px(m.text(c.body)));
+    put("--unit", m.u(1.).px());
+    put("--body-size", m.text(c.body).px());
     let radii = [("sm", Radius::Sm), ("md", Radius::Base), ("lg", Radius::Lg), ("xl", Radius::Xl), ("full", Radius::Full)];
     for (name, step) in radii {
-        put(&format!("--radius-{name}"), px(m.radius(step)));
+        put(&format!("--radius-{name}"), m.radius(step).px());
     }
     for (name, control) in ["sm", "md", "lg"].into_iter().zip(c.controls) {
-        put(&format!("--control-h-{name}"), px(control.height));
-        put(&format!("--control-text-{name}"), px(m.text(control.text)));
+        put(&format!("--control-h-{name}"), control.height.px());
+        put(&format!("--control-text-{name}"), m.text(control.text).px());
     }
-    put("--control-h-compact", px(c.compact));
+    put("--control-h-compact", c.compact.px());
 
     let t = &c.types;
     let roles = [
@@ -99,7 +104,7 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
         ("code", t.code),
     ];
     for (role, face) in roles {
-        put(&format!("--type-{role}-size"), px(m.text(face.size)));
+        put(&format!("--type-{role}-size"), m.text(face.size).px());
         put(&format!("--type-{role}-weight"), num(face.weight));
         put(&format!("--type-{role}-family"), (if face.mono { "var(--font-mono)" } else { "var(--font-ui)" }).into());
         put(&format!("--type-{role}-transform"), (if face.caps { "uppercase" } else { "none" }).into());
@@ -121,34 +126,41 @@ pub fn css(theme: &Theme) -> Vec<(String, String)> {
     out
 }
 
-/// `vars` as one CSS rule: a static `theme.css`.
-pub fn sheet(selector: &str, vars: &[(String, String)]) -> String {
-    let mut out = format!("{selector} {{\n");
-    for (name, value) in vars {
-        let _ = writeln!(out, "  {name}: {value};");
+/// The stage as a `background`: its pattern over the accent's soft ellipses, or an app's `--stage-image` under the page's
+/// color.
+fn stage<N: Num>(look: &StageLook<N::Color>) -> String {
+    let mut layers = Vec::new();
+    match look.pattern {
+        Some(Pattern::Dots { step, color }) => {
+            let (color, step) = (N::css(color), step.px());
+            layers.push(format!("radial-gradient(circle, {color} 1px, transparent 1.5px) 0 0 / {step} {step}"));
+        }
+        Some(Pattern::Grid { step, color }) => {
+            let (color, step) = (N::css(color), step.px());
+            for turn in ["", "90deg, "] {
+                layers.push(format!("linear-gradient({turn}{color} 1px, transparent 1px) -1px -1px / {step} {step}"));
+            }
+        }
+        None => {}
     }
-    out + "}\n"
-}
-
-fn hex(Rgba { r, g, b, a }: Rgba) -> String {
-    let [r, g, b, a] = [r, g, b, a].map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
-    if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") }
-}
-
-/// At most 3 decimals, none trailing.
-fn num(v: f32) -> String {
-    ((v * 1000.).round() / 1000.).to_string()
-}
-
-fn px(v: f32) -> String {
-    format!("{}px", num(v))
+    for blob in &look.blobs {
+        let [x, y, rx, ry] = [blob.at.0, blob.at.1, blob.radii.0, blob.radii.1].map(|part| num(part * 100.));
+        layers.push(format!("radial-gradient(ellipse {rx}% {ry}% at {x}% {y}%, {}, transparent 70%)", N::css(blob.color)));
+    }
+    if let Some(media) = &look.media {
+        let dim = N::css(media.dim);
+        layers.push(format!("linear-gradient({dim}, {dim})"));
+        layers.push("var(--stage-image, none) center / cover no-repeat".into());
+    }
+    layers.push("var(--stage-base)".into());
+    layers.join(", ")
 }
 
 fn shadows(list: &[Shadow]) -> String {
     if list.is_empty() {
         return "none".into();
     }
-    let one = |s: &Shadow| format!("{} {} {} {} {}", px(s.x), px(s.y), px(s.blur), px(s.spread), hex(s.color));
+    let one = |s: &Shadow| format!("{} {} {} {} {}", s.x.px(), s.y.px(), s.blur.px(), s.spread.px(), hex(s.color));
     list.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
@@ -173,28 +185,8 @@ fn stack(face: &str, fallbacks: &[std::sync::Arc<str>], generic: &str) -> String
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashSet, fs, path::Path};
-
     use super::*;
-    use crate::{
-        file::{extending, read},
-        knobs::Mode,
-        resolve::resolve,
-    };
-
-    fn web(mode: Mode) -> Vec<(String, String)> {
-        let (knobs, overrides) = read(&[&extending("web")]);
-        css(&resolve(&crate::Knobs { mode, ..knobs }, &overrides, None))
-    }
-
-    #[test]
-    fn css_names_are_unique_and_values_stay_inside_their_declaration() {
-        let vars = web(Mode::Dark);
-        assert_eq!(vars.iter().map(|(name, _)| name).collect::<HashSet<_>>().len(), vars.len());
-        for (name, value) in &vars {
-            assert!(name.starts_with("--") && !value.is_empty() && !value.contains([';', '{', '}']), "{name}: {value}");
-        }
-    }
+    use crate::color::Rgba;
 
     #[test]
     fn css_writes_colors_as_hex_and_fonts_as_a_stack() {
@@ -203,24 +195,5 @@ mod tests {
         assert_eq!(stack("system-ui", &["Exo 2".into()], "sans-serif"), r#"system-ui, "Exo 2", sans-serif"#);
         assert_eq!(stack("A\"};b", &[], "monospace"), r#""A};b", monospace"#, "a name cannot end its string");
         assert_eq!(shadows(&[]), "none");
-    }
-
-    /// The kit's defaults: `TWEAK_BLESS=1 cargo test -p tweak-theme css` rewrites them.
-    #[test]
-    fn css_defaults_in_the_web_kit_are_the_web_preset() {
-        let (dark, light) = (web(Mode::Dark), web(Mode::Light));
-        let changed: Vec<_> = light.into_iter().filter(|var| !dark.contains(var)).collect();
-        let written = format!(
-            "/* Written by `TWEAK_BLESS=1 cargo test -p tweak-theme css`: the `web` preset, dark then light. */\n{}{}",
-            sheet(":root", &dark),
-            sheet("[data-mode=\"light\"]", &changed)
-        );
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/ui/src/theme.generated.css");
-        if std::env::var_os("TWEAK_BLESS").is_some() {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, &written).unwrap();
-        }
-        let kept = fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
-        assert!(kept == written, "{} is stale: TWEAK_BLESS=1 cargo test -p tweak-theme css", path.display());
     }
 }
