@@ -27,6 +27,7 @@ Shapes and effects:
 - Drop shadows outside their box, as CSS: `Shadow::outside`, `Window::paint_outer_shadows`, `paint_nosed_inset_shadows`, `paint_nosed_quad`.
 - `Styled::backdrop_filter(BackdropFilter)`, `Window::paint_backdrop`: blur with a liquid glass edge. `Scene::opaque_prefix_quad_count`: the opaque prepass stops at the first backdrop.
 - `Window::paint_image_transformed`: an image turned by a matrix.
+- `Window::paint_svg`: a turned one ends half a texel inside its atlas tile, so its edge shows nothing of the next.
 - `Window::paint_ordered_sprites`: native-size images in paint order, batching long runs on the same atlas texture.
 - `Window::paint_effect(EffectLayer)`, `Styled::snow`: a night sky, snow, lights, drawn by one D3D11 shader (`effects.hlsl`) from one clock per window. A frame moves the clock and presents the kept scene: no view renders. Up to 75 fps in an active window; `Window::hold_effects` and `App::reduce_motion` stop it.
 - `Window::paint_sprite_buffer`: D3D11 retains ordered points and equal-size images per `SpriteBuffer`. `set_visible` and `is_visible` address a packed mask by instance index. Other renderers decline before scene insertion.

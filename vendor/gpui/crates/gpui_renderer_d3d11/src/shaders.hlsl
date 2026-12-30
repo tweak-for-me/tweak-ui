@@ -1353,10 +1353,21 @@ struct MonochromeSpriteFragmentInput {
 
 StructuredBuffer<MonochromeSprite> mono_sprites: register(t1);
 
+bool is_unit(TransformationMatrix m) {
+    return all(m.rotation_scale == float2x2(1.0, 0.0, 0.0, 1.0)) && all(m.translation == float2(0.0, 0.0));
+}
+
+// Fork: a turned sprite ends half a texel inside its tile: nearer the edge the filter mixes in the atlas's next one.
+float2 within_tile(float2 unit_vertex, AtlasTile tile, TransformationMatrix transformation) {
+    float2 inset = is_unit(transformation) ? float2(0.0, 0.0) : 0.5 / float2(tile.bounds.size);
+    return lerp(inset, 1.0 - inset, unit_vertex);
+}
+
 MonochromeSpriteFragmentInput monochrome_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint sprite_id = batch_start_index + instance_id;
     MonochromeSprite sprite = mono_sprites[sprite_id];
+    unit_vertex = within_tile(unit_vertex, sprite.tile, sprite.transformation);
     float4 device_position =
         to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
     float4 clip_distance = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
@@ -1473,10 +1484,6 @@ struct PolychromeSpriteFragmentInput {
 StructuredBuffer<PolychromeSprite> poly_sprites: register(t1);
 
 // Fork: a turned sprite is clipped by the rasterizer, as a monochrome one; an upright one keeps its cut quad.
-bool is_unit(TransformationMatrix m) {
-    return all(m.rotation_scale == float2x2(1.0, 0.0, 0.0, 1.0)) && all(m.translation == float2(0.0, 0.0));
-}
-
 PolychromeSpriteFragmentInput polychrome_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint sprite_id = batch_start_index + instance_id;
