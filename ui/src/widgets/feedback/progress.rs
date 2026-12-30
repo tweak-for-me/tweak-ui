@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::base::StyledExt;
+use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, Window, div, pattern_slash, prelude::*, px, relative};
 
 use crate::{
@@ -69,6 +70,12 @@ pub fn progress(id: impl Into<ElementId>, name: impl Into<SharedString>, value: 
     let id = id.into();
     let root = div().id(id.clone()).role(Aria::ProgressIndicator).aria_label(name);
     Progress { root, id, bar: Bar::Value(value.clamp(0., 1.)), role: Role::Accent, thin: false }
+}
+
+/// `progress` as a ring `side` px across, filled clockwise from the top; its children stand in its middle.
+pub fn progress_ring(id: impl Into<ElementId>, name: impl Into<SharedString>, value: f32, side: f32, cx: &App) -> ProgressCircle {
+    let ring = ProgressCircle::new(id).accessibility_label(name).value(value * 100.);
+    ring.color(tokens(cx).color.accent.base).size(px(side))
 }
 
 impl Progress {

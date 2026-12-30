@@ -1,7 +1,7 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
 use tweak_ui::{
     Role, tokens,
-    widgets::{Press, Progress, Shade, Size, Variant, button, hint, progress, spinner},
+    widgets::{Press, Progress, Shade, Size, Variant, button, hint, progress, progress_ring, spinner},
 };
 
 use crate::stories::{page, row, section, view};
@@ -55,6 +55,13 @@ impl Render for Progresses {
                             .child(Shade::Hatched(t.color.text_4).square(10.)),
                     )
                     .child(hint("A part in stripes is what is the user's own, apart from what the app keeps; `thin` is the track of a row; `Shade::square` is the legend's mark.", cx)),
+            )
+            .child(
+                section("RING", cx)
+                    .child(row(cx).children([0., 0.25, 0.6, 1.].map(|value| {
+                        progress_ring(("ring", (value * 100.) as usize), "Ring", value, 40., cx).child(hint(format!("{:.0}", value * 100.), cx))
+                    })))
+                    .child(hint("`progress_ring`: a value around something small, a glyph or a number.", cx)),
             )
             .child(
                 section("SPINNER", cx)

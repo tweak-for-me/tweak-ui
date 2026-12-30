@@ -59,7 +59,7 @@ pub use control::{Dismiss, KEY_CONTEXT, Press, bind_keys, control, navigable, ro
 pub use dialog::{Dialog, DialogCard, DialogHandle, Dialogs, Modal, dialog, dialog_card, modal};
 pub use edge_toast::{EDGE_AREA, EdgeLook, EdgeToast, EdgeToasts, Trail, edge_card, edge_stack, edge_toast, edge_value};
 pub use entrance::{Genie, genie};
-pub use feedback::{Callout, DropTarget, Progress, Shade, callout, drop_target, progress, spinner};
+pub use feedback::{Callout, DropTarget, Progress, Shade, callout, drop_target, progress, progress_ring, spinner};
 pub use form::{
     Check, CheckTile, Checkbox, Field, NumberInput, RadioGroup, RadioLook, Slider, SliderLook, Switch, TextField, Textarea, check_tile,
     checkbox, field, input, number_input, radio_group, segmented, swatch, switch, switch_pair, text_field, textarea,

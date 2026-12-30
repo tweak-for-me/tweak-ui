@@ -7,5 +7,5 @@ mod spinner;
 
 pub use callout::{Callout, callout};
 pub use drop_target::{DropTarget, drop_target};
-pub use progress::{Progress, Shade, progress};
+pub use progress::{Progress, Shade, progress, progress_ring};
 pub use spinner::spinner;
