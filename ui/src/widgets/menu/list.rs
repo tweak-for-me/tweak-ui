@@ -25,6 +25,7 @@ use crate::{
 pub(crate) const MENU_ROW: Pixels = px(32.);
 pub(super) const CHECK: f32 = 14.;
 pub(super) const HEAD: Pixels = px(28.);
+const INSET: f32 = 2.5;
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
 /// the arrows, Home and End move the focus, Enter and Space activate. A row is `control(.., ListBoxOption, ..)` with
@@ -275,13 +276,22 @@ pub(super) fn menu_item(id: impl Into<ElementId>, checked: bool, cx: &App) -> St
 
 /// A menu row of a setting: its name, cut where it does not fit, then its `control` (a switch, a keycap).
 pub fn menu_control(id: impl Into<ElementId>, name: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
-    let name = caption(id, name, Size::Md, cx).min_w_0().text_color(tokens(cx).color.text_2);
-    row_box(cx).justify_between().child(name).child(control)
+    let t = tokens(cx);
+    setting_row(caption(id, name, Size::Md, cx).min_w_0().text_color(t.color.text_2), control, cx).px(t.u(INSET))
+}
+
+/// `menu_control` in a panel, whose inset is its own; `name` is any element.
+pub fn setting_row(name: impl IntoElement, control: impl IntoElement, cx: &App) -> Div {
+    // A name of two lines, or in large text, stands taller.
+    line(cx).h_auto().min_h(MENU_ROW).justify_between().child(name).child(control)
+}
+
+fn line(cx: &App) -> Div {
+    div().flex().flex_none().items_center().h(MENU_ROW).gap(tokens(cx).u(2.5))
 }
 
 fn row_box(cx: &App) -> Div {
-    let t = tokens(cx);
-    div().flex().flex_none().items_center().h(MENU_ROW).px(t.u(2.5)).gap(t.u(2.5))
+    line(cx).px(tokens(cx).u(INSET))
 }
 
 /// A menu row's trailing words, at its end.
@@ -298,7 +308,7 @@ pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: 
         .flex_none()
         .items_center()
         .h(HEAD)
-        .px(t.u(2.5))
+        .px(t.u(INSET))
         .gap(t.u(2.))
         .text_color(t.color.text_3)
         .child(text.into())

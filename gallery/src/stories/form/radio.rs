@@ -1,5 +1,8 @@
-use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*, px};
-use tweak_ui::widgets::{RadioLook, radio_group};
+use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
+use tweak_ui::{
+    Radius, tokens,
+    widgets::{RadioLook, radio_group},
+};
 
 use crate::stories::{page, section, setter, view};
 
@@ -14,14 +17,27 @@ struct Radios {
     quality: usize,
     side: usize,
     source: usize,
+    shape: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Radios { quality: 1, side: 0, source: 0 })
+    view(cx, |_| Radios { quality: 1, side: 0, source: 0, shape: 0 })
 }
 
 impl Render for Radios {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tk = tokens(cx);
+        let shape = |round: f32| {
+            div()
+                .w_full()
+                .h(px(56.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_t(tk.radius(Radius::Base))
+                .bg(tk.color.hover)
+                .child(div().size(px(24.)).rounded(px(round)).bg(tk.color.accent.base))
+        };
         page(cx)
             .child(section("VERTICAL", cx).child(radio_group(
                 "quality",
@@ -47,6 +63,20 @@ impl Render for Radios {
                     .hints(SOURCES.map(|(_, hint)| hint))
                     .w_full()
                     .max_w(px(480.)),
+                ),
+            )
+            .child(
+                section("TILES", cx).child(
+                    radio_group(
+                        "shape",
+                        "Shape",
+                        ["Round", "Soft", "Square"],
+                        self.shape,
+                        setter(cx, |this: &mut Self, at| this.shape = at),
+                    )
+                    .look(RadioLook::Tiles(3))
+                    .pictures([12., 6., 0.].map(shape))
+                    .w(px(300.)),
                 ),
             )
     }

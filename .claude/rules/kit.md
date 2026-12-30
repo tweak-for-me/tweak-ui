@@ -31,6 +31,8 @@ paths:
 - Commands are `Item`s of a `Menu` or a `ContextMenu`, each with its own action; a `Dropdown` picks a value. `menu/commands.rs` is the one open list of both. A `Menu`'s trigger is made in a closure told whether it is open, so the builder forwards no style: the caller's goes on the trigger.
 - A menu's leading icon is decoration, never a focus stop or a replacement for the trailing check. Rows without icons keep their inset.
 - A switch's `.dense()` tightens the pair's cells, never the thumb track. Translated labels can widen either cell.
+- A key at a control's end stands as far from the end as from the top and bottom: `capped` and `toggle_chip` share `cap_inset`. Never a bare `keycap` child with paddings of its own.
+- A `toggle_chip` is one choice and one focus stop. The key is part of its face; only `capped_with` takes a separate binding button.
 - A panel's edge is `grip` over gpui-base's `resize_handle` (the band, its cursor, the drag); the kit draws the line and resolves a `Span`, the caller keeps the size. It is laid out after what it borders, so their hitboxes do not cover it.
 - Motion is a policy (durations, easings, springs, the user's level, reduced motion) over gpui-base's engine, never an engine of the kit's: a control animates through `motion::{fade, slide, fade_in, slide_in, arrive}`, never `with_animation` or a timer of its own. A lifecycle (a toast's time, its exit) runs on deadlines, drawn or not; motion only draws it.
 - The wheel's glide is the kit's: an app gives its strength (`motion::set_glide`), never calls `set_smooth_wheel`, which the next theme change overrides.

@@ -194,6 +194,8 @@ sends commands back, nothing else.
    A disabled `Dropdown` is
    dimmed like any unavailable control. `keycap_button(id, text, name, cx)` is a `keycap` that presses (a button, a ring,
    a pointer and a stronger border under it); `capped_with(face, cap, variant, role, size, cx)` ends a control with such a cap (`capped` is it with a look-only one), and a press on the cap is its alone, never the face's: a `toggle` takes one the same way (`toggle_look(on)` gives the variant and role it draws); `grid(step, color)` fills a `relative` box with the stage's grid.
+   `toggle_chip(id, name, glyph, keys, on, cx)` is a compact independent toggle with a leading glyph and a passive shortcut. `setting_row(name, control, cx)` is a panel's row of a setting, as tall as a menu's (`menu_control` is it with a menu's inset): the panel gives the inset and the gap.
+   Its name shortens before its key; wrapping a set of them is the caller's.
    `tabs(..)` is a strip along the top, or a rail down the side (`.vertical()`, its mark at the left). `.icons(paths)`
    leads each label with its glyph; a badge at the end gives the tab its accessible description. Each `.live(index)`
    adds a dot to that tab independently of the selection. `.compact()` uses the
@@ -258,8 +260,9 @@ Where a control can be drawn in more than one way, the way is a `Look` enum on i
 behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and says which value a point is, `mod.rs` presses, drags and
 steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
 of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side), `Segmented` (cells in a
-track: the accent's wash in a well, or its solid fill in a hairline frame) and `Rows` (a dialog's choice: a row per option,
-its mark before its label and `.hints(..)` line, which is also its accessible description); `segmented(..)` is a group with
+track: the accent's wash in a well, or its solid fill in a hairline frame), `Rows` (a dialog's choice: a row per option,
+its mark before its label and `.hints(..)` line, which is also its accessible description) and `Tiles(columns)` (what
+`.pictures(..)` gives over each label, for a choice made by eye); `segmented(..)` is a group with
 the second (`.divided()` puts a hairline between the cells of a framed track; a well keeps its gaps). `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
 `Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
 the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the

@@ -2,18 +2,17 @@ use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude:
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Press, Size, Variant, badge, button, button_with_icon, capped, capped_with, caption, cover, dot, hint, icon, icon_button, keycap,
-        keycap_button, pressable, readout, ring, text, tile, toggle, toggle_look,
+        Press, Size, Variant, WithTip, badge, button, button_with_icon, capped, capped_with, caption, cover, dot, hint, icon, icon_button,
+        keycap, keycap_button, pressable, readout, ring, text, tile, tip, toggle, toggle_chip, toggle_look,
     },
 };
 
 use super::{page, row, section, view};
 
-/// The plain toggles' states, then the capped ones'.
-struct Buttons([bool; 5]);
+struct Buttons([bool; 7]);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Buttons([true, false, false, true, false]))
+    view(cx, |_| Buttons([true, false, false, true, false, true, false]))
 }
 
 impl Render for Buttons {
@@ -32,11 +31,14 @@ impl Render for Buttons {
         // The stock bundle's (`gpui_kit::assets::Assets`): a glyph outside it draws nothing.
         let glyphs =
             [("Star", "icons/star.svg"), ("Copy", "icons/copy.svg"), ("Search", "icons/search.svg"), ("Settings", "icons/settings.svg")];
-        let flip = |id: &'static str, at: usize, name: &'static str, cx: &Context<Self>| {
-            toggle((id, at), name, self.0[at], Size::Md, cx).on_press(cx.listener(move |this: &mut Self, _, _, cx| {
+        let change = |at: usize| {
+            cx.listener(move |this: &mut Self, _, _, cx| {
                 this.0[at] = !this.0[at];
                 cx.notify();
-            }))
+            })
+        };
+        let flip = |id: &'static str, at: usize, name: &'static str, cx: &Context<Self>| {
+            toggle((id, at), name, self.0[at], Size::Md, cx).on_press(change(at))
         };
         page(cx)
             .child(section("VARIANTS", cx).children(roles.iter().enumerate().map(|(r, &role)| {
@@ -49,6 +51,12 @@ impl Render for Buttons {
             })))
             .child(section("SIZES", cx).child(row(cx).children(
                 sizes.iter().enumerate().map(|(at, &(size, name))| button(("size", at), name, Variant::Solid, Role::Accent, size, cx)),
+            )))
+            .child(section("TOGGLE CHIPS", cx).child(row(cx).gap(t.u(1.5)).children(
+                glyphs[..2].iter().zip(["S", "Ctrl+C"]).enumerate().map(|(at, (&(name, path), keys))| {
+                    toggle_chip(("chip", at), name, path, keys, self.0[5 + at], cx).on_press(change(5 + at))
+                        .tip(tip(format!("Show {name} on the toolbar")))
+                }),
             )))
             .child(section("WITH AN ICON", cx).child(row(cx).children(variants.iter().take(4).enumerate().map(
                 |(at, &(variant, name))| button_with_icon(("icon", at), name, "icons/plus.svg", variant, Role::Neutral, Size::Md, cx),

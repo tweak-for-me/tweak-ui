@@ -54,9 +54,12 @@ impl RenderOnce for Clipped {
 /// A key or a chord: shrinks with its row, its text cut, and keeps its own height in a row that stretches its items;
 /// made taller (a text field's side with `.h_full()`), its text stays centered.
 pub fn keycap(id: impl Into<ElementId>, text: impl Into<SharedString>, cx: &App) -> Clipped {
+    cap_style(clipped(id, Text::Tag, text), cx)
+}
+
+pub(super) fn cap_style<E: Styled>(cap: E, cx: &App) -> E {
     let t = tokens(cx);
-    clipped(id, Text::Tag, text)
-        .flex()
+    cap.flex()
         .flex_col()
         .justify_center()
         .self_center()

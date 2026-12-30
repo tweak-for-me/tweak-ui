@@ -51,7 +51,7 @@ pub use badge::{Badge, badge};
 pub use button::glyph::WidgetAssets;
 pub use button::{
     Size, Variant, button, button_with_icon, capped, capped_with, caption, icon, icon_button, pressable, pressable_on_media, toggle,
-    toggle_look,
+    toggle_chip, toggle_look,
 };
 pub use clipped::{Clipped, clipped, keycap, keycap_button};
 pub use collapsible::{Collapsible, collapsible};
@@ -67,7 +67,7 @@ pub use form::{
 pub use grip::{Span, grip};
 pub use menu::{
     ContextMenu, Dropdown, Item, ListBox, LongList, Menu, MenuEvent, MultiSelection, drives, drives_grouped, flush_row, list_option,
-    list_row, long_list, menu_control, menu_head, menu_meta, menu_row, quiet_select, select,
+    list_row, long_list, menu_control, menu_head, menu_meta, menu_row, quiet_select, select, setting_row,
 };
 pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};

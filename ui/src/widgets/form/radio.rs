@@ -1,7 +1,10 @@
 use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
-use gpui_kit::{App, Axis, BorderStyle, Div, ElementId, Pixels, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px, quad};
+use gpui_kit::{
+    AnyElement, App, Axis, BorderStyle, Div, ElementId, Hsla, Pixels, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px,
+    quad,
+};
 
 use super::choice::{cell, cell_box, sized};
 use crate::{
@@ -35,6 +38,8 @@ pub enum RadioLook {
     Segmented,
     /// A row per option, its mark before its label and hint (`hints`), a hairline under each: a dialog's choice.
     Rows,
+    /// A picture (`pictures`) over each option's label, so many in a row.
+    Tiles(u16),
 }
 
 /// One of a few options, a radio group: one tab stop, at the current option; the arrows, Home and End pick. An option's
@@ -50,6 +55,7 @@ pub struct RadioGroup {
     divided: bool,
     icons: Vec<&'static str>,
     hints: Vec<SharedString>,
+    pictures: Vec<AnyElement>,
     on_pick: Handler<usize>,
     root: Stateful<Div>,
 }
@@ -75,6 +81,7 @@ pub fn radio_group(
         divided: false,
         icons: Vec::new(),
         hints: Vec::new(),
+        pictures: Vec::new(),
         on_pick: Rc::new(on_pick),
     }
 }
@@ -126,21 +133,28 @@ impl RadioGroup {
         self.hints = hints.into_iter().map(Into::into).collect();
         self
     }
+
+    /// Tiles: what each shows over its label, in option order; it rounds its own upper corners.
+    pub fn pictures(mut self, pictures: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.pictures = pictures.into_iter().map(IntoElement::into_any_element).collect();
+        self
+    }
 }
 
 element!(RadioGroup, root, stateful);
 
 impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, options, current, look, size, horizontal, divided, icons, hints, on_pick, root } = self;
+        let Self { id, options, current, look, size, horizontal, divided, icons, hints, pictures, on_pick, root } = self;
         let (root, style) = bare(root);
-        let across = look == RadioLook::Segmented || (look == RadioLook::Circles && horizontal);
+        let across = matches!(look, RadioLook::Segmented | RadioLook::Tiles(_)) || (look == RadioLook::Circles && horizontal);
         let axis = if across { Axis::Horizontal } else { Axis::Vertical };
         let mark = Mark::of(&id, current, options.len(), axis, window, cx);
         let handles = roving::stops(id, options.iter().cloned().map(ElementId::from), Some(current), window, cx);
         let t = tokens(cx);
         let (height, least) = sized(size, t);
         let solid = t.character.solid_pick;
+        let mut pictures = pictures.into_iter();
         let items = options.into_iter().zip(&handles).enumerate().map(|(index, (option, handle))| {
             let picked = index == current;
             let glyph = icons.get(index).copied().filter(|_| look == RadioLook::Segmented);
@@ -152,6 +166,7 @@ impl RenderOnce for RadioGroup {
                     mark.item(index, cell.when(line, |cell| cell.border_l_1().border_color(t.color.stroke_1)))
                 }
                 RadioLook::Rows => row(&option, hint, socket(&mark, index, Some(&option), t), t),
+                RadioLook::Tiles(_) => mark.item(index, tile(&option, pictures.next(), mark.covers(index), t)),
                 RadioLook::Circles => circle(&option, picked, mark.covers(index), socket(&mark, index, None, t), t),
             };
             let item = control(item.id(option.clone()), Aria::RadioButton, option.clone(), cx).aria_toggled(picked.into());
@@ -169,8 +184,13 @@ impl RenderOnce for RadioGroup {
             RadioLook::Circles => root.flex().flex_col().gap(t.u(2.)),
             RadioLook::Segmented => track(root, height, t),
             RadioLook::Rows => root.flex().flex_col(),
+            RadioLook::Tiles(columns) => root.grid().grid_cols(columns).gap(t.u(1.5)),
         };
-        let shown = if look == RadioLook::Segmented { filled(&mark, t).into_any_element() } else { dot(&mark, t).into_any_element() };
+        let shown = match look {
+            RadioLook::Segmented => filled(&mark, t).into_any_element(),
+            RadioLook::Tiles(_) => framed(&mark, t).into_any_element(),
+            RadioLook::Circles | RadioLook::Rows => dot(&mark, t).into_any_element(),
+        };
         roving::pick_keys(group.refine_style(&style).child(shown).children(items), handles, on_pick)
     }
 }
@@ -180,6 +200,13 @@ fn filled(mark: &Mark, t: &Tokens) -> impl IntoElement {
     let radius = t.radius(Radius::Sm);
     let (color, thinner) = if t.character.solid_pick { (t.color.accent.base, 0.) } else { (t.color.accent.soft, 1.5) };
     mark.drawn(px(thinner), move |at| quad(at, radius, color, px(0.), color, BorderStyle::Solid))
+}
+
+/// The mark of tiles: the picked one's wash and edge.
+fn framed(mark: &Mark, t: &Tokens) -> impl IntoElement {
+    let (radius, accent) = (t.radius(Radius::Base), t.color.accent);
+    // Over the tile's own edge, which its box leaves out.
+    mark.drawn(px(0.), move |at| quad(at.dilate(px(1.)), radius, accent.soft, px(1.), accent.edge, BorderStyle::Solid))
 }
 
 /// The mark of circles: a thick accent edge, which closes up and draws out to a thread on its way.
@@ -241,6 +268,25 @@ fn row(option: &SharedString, hint: Option<&SharedString>, socket: Div, t: &Toke
         .cursor_pointer()
         .child(socket)
         .child(words)
+}
+
+/// An option as its picture, up to its edges, over its label.
+fn tile(option: &SharedString, picture: Option<AnyElement>, covered: f32, t: &Tokens) -> Div {
+    let c = t.color;
+    let edge = move |color: Hsla| color.opacity(1. - covered);
+    styled(div(), Text::Hint, t)
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .rounded(t.radius(Radius::Base))
+        .border_1()
+        .border_color(edge(c.stroke_2))
+        .cursor_pointer()
+        .text_color(mix(c.text_2, c.text_1, covered))
+        .hover(move |style| style.border_color(edge(c.text_3)).text_color(c.text_1))
+        .children(picture)
+        .child(div().max_w_full().px(t.u(1.)).py(t.u(1.)).truncate().child(option.clone()))
 }
 
 /// A cell of the track, as tall as it: its label, or its glyph when given, lit under the pointer;

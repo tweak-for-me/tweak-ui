@@ -5,7 +5,7 @@ use tweak_ui::{
     tokens,
     widgets::{
         Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop, rounded_grid,
-        rows, text, well,
+        rows, setting_row, text, well,
     },
 };
 
@@ -145,6 +145,16 @@ impl Render for Surfaces {
                             .child(sample(bar(Edge::Top, cx), "bar", 320., 36., cx)),
                     )
                     .child(hint("As a bar, but opaque: a view that covers the page between the bars.", cx)),
+            )
+            .child(
+                section("SETTING ROWS", cx)
+                    .child(
+                        panel(cx).w(px(320.)).flex().flex_col().gap(t.u(1.)).px(t.u(3.5)).py(t.u(3.)).children(
+                            [("Search", "Ctrl+K"), ("Next", "Enter")]
+                                .map(|(name, keys)| setting_row(text(Text::Meta, name, cx), keycap(name, keys, cx), cx)),
+                        ),
+                    )
+                    .child(hint("As tall as a menu's row, with the panel's own inset.", cx)),
             )
             .child(
                 section("GRID", cx)

@@ -1,10 +1,10 @@
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Rgba, Role as Aria, SharedString, Stateful,
-    Styled, Svg, Toggled, div, prelude::*, px, svg,
+    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Pixels, Rgba, Role as Aria, SharedString,
+    Stateful, Styled, Svg, Toggled, div, prelude::*, px, svg,
 };
 
 use super::{
-    clipped::{Clipped, clipped, keycap},
+    clipped::{Clipped, cap_style, clipped, keycap},
     control::control,
     text::styled,
 };
@@ -138,11 +138,15 @@ pub fn capped_with(face: Stateful<Div>, cap: Clipped, variant: Variant, role: Ro
     end(face, cap.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()), variant, role, size, cx)
 }
 
+/// A key's distance from its button's end, top and bottom, over a 1 px edge drawn or not. A small one has no room for more.
+fn cap_inset(size: Size, cx: &App) -> Pixels {
+    tokens(cx).u(if size == Size::Sm { 0.75 } else { 1.25 }) + px(1.)
+}
+
 /// A look-only cap's press is the face's.
 fn end(face: Stateful<Div>, cap: Clipped, variant: Variant, role: Role, size: Size, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
-    // Inside a 1 px edge, drawn or not.
-    let inset = t.u(1.25) + px(1.);
+    let inset = cap_inset(size, cx);
     let height = px(t.character.controls[size as usize].height) - inset * 2.;
     // At the end of a face wider than its content too.
     let cap = cap.flex_none().ml_auto().h(height).py(px(0.)).px(t.u(1.5));
@@ -166,6 +170,50 @@ pub fn toggle_look(on: bool) -> (Variant, Role) {
 pub fn toggle(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool, size: Size, cx: &App) -> Stateful<Div> {
     let (variant, role) = toggle_look(on);
     button(id, name, variant, role, size, cx).aria_toggled(if on { Toggled::True } else { Toggled::False })
+}
+
+/// An independent choice. The shortcut is part of the face, not a second button.
+pub fn toggle_chip(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    glyph: &'static str,
+    keys: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let t = tokens(cx);
+    let name = name.into();
+    let (variant, role) = toggle_look(on);
+    let (ink, edge) = if on { (t.color.text_1, t.color.accent.edge) } else { (t.color.text_3, t.color.stroke_1) };
+    let size = t.text(t.character.controls[Size::Md as usize].text);
+    let label = styled(div(), Text::Name, t)
+        .text_size(size)
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .when(!on, |label| label.line_through())
+        .child(name.clone());
+    let cap = cap_style(styled(div(), Text::Tag, t), cx).px(t.u(1.25)).py_0().min_h(t.u(5.)).truncate().child(keys.into());
+    let inset = cap_inset(Size::Sm, cx);
+    pressable(id, name, variant, role, Size::Sm, cx)
+        .aria_toggled(on.into())
+        .h_auto()
+        .min_h(px(t.character.controls[Size::Sm as usize].height))
+        .py(inset)
+        .max_w_full()
+        .overflow_hidden()
+        .pl(t.u(2.))
+        .pr(inset)
+        .gap(t.u(1.5))
+        .shadow(vec![outline(edge)])
+        .text_color(ink)
+        .child(icon(glyph, f32::from(size).round(), ink))
+        .child(label)
+        .child(cap)
+}
+
+fn outline(color: Hsla) -> BoxShadow {
+    BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset()
 }
 
 /// A button's face and caption style with no content: the caller adds icons, text and `on_press`.
@@ -195,7 +243,6 @@ pub fn pressable_on_media(
     let tone = t.color.tone(role);
     let sizing = t.character.controls[size as usize];
     let (rest, lit) = inks(t, variant, role);
-    let ring = |color| BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset();
     let base = |text| styled(div(), text, t).id(id).flex().flex_none().items_center().justify_center().cursor_pointer();
     // A link reads as the text around it; a button has a face of its size.
     if variant == Variant::Link {
@@ -215,7 +262,7 @@ pub fn pressable_on_media(
         let style = style.bg(lifted);
         if lights { style.text_color(lit) } else { style }
     });
-    let face = if variant == Variant::Outline { face.shadow(vec![ring(tone.edge)]) } else { face };
+    let face = if variant == Variant::Outline { face.shadow(vec![outline(tone.edge)]) } else { face };
     let face = if variant == Variant::Solid { face.decorate(Surface::SolidButton, cx) } else { face };
     control(face, Aria::Button, name, cx)
 }
@@ -280,7 +327,7 @@ mod tests {
 
     use gpui_kit::{App, AssetSource, ClickEvent, Context, IntoElement, Render, Window, assets::Assets, div, prelude::*, px};
 
-    use super::{Size, Variant, capped, capped_with, fills, glyph, inks, pressable, toggle, toggle_look};
+    use super::{Size, Variant, capped, capped_with, fills, glyph, inks, pressable, toggle, toggle_chip, toggle_look};
     use crate::{
         Role,
         testing::{app, click, draw, release_at, window_of},
@@ -328,6 +375,7 @@ mod tests {
     enum Face {
         Button,
         Toggle,
+        Chip(bool),
         /// `capped`'s keycap, a look only.
         Looked,
     }
@@ -352,6 +400,7 @@ mod tests {
                     let (variant, role) = toggle_look(true);
                     capped_with(toggle("face", "Freeze", true, Size::Md, cx).w(px(300.)).on_press(on), cap, variant, role, Size::Md, cx)
                 }
+                Face::Chip(selected) => toggle_chip("face", "Star", "icons/star.svg", "K", selected, cx).w(px(300.)).on_press(on),
                 Face::Looked => capped(button().on_press(on), "cap", "K", variant, role, Size::Md, cx),
             })
         }
@@ -381,6 +430,8 @@ mod tests {
         for face in [Face::Button, Face::Toggle] {
             assert_eq!(presses(face), [(0, 1), (1, 1), (1, 1)], "{face:?}");
         }
-        assert_eq!(presses(Face::Looked)[..2], [(1, 0), (2, 0)]);
+        for face in [Face::Looked, Face::Chip(true), Face::Chip(false)] {
+            assert_eq!(presses(face)[..2], [(1, 0), (2, 0)], "{face:?}");
+        }
     }
 }
