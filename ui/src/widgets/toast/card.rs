@@ -85,7 +85,9 @@ fn wash(id: u64, ink: Hsla, radius: Pixels) -> impl IntoElement {
                 corners.top_right = px(0.);
                 corners.bottom_right = px(0.);
             }
-            let _ = window.paint_image(bounds, area, corners, image, 0, false);
+            // All but the last row and column of texels: there the filter mixes in the next picture of the atlas.
+            let seen = bounds.intersect(&Bounds::new(area.origin, area.size - size(px(3.), px(3.))));
+            let _ = window.paint_image(seen, area, corners, image, 0, false);
         },
     )
     .absolute()
