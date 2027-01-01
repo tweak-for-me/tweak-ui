@@ -157,6 +157,9 @@ sends commands back, nothing else.
    drives such a list is `drives_grouped`, told where the headings are, so it scrolls to the row); `.menu()` makes
    it a menu of commands. `ListBox::windowed` uses the page's scroll for one run of options of known heights.
    It shares viewport layout with `Rows::uniform`, keeping the current tab stop and focused neighbors by key.
+   `RowOffsets::windowed` gives mixed-height rows their own scroll. Cache heights with the heading in its first row
+   (`MENU_HEAD_HEIGHT` for `menu_head`). Rows use stable keys and take Tab in order or not at all. Placement follows
+   the wheel step. A driving field calls `RowOffsets::reveal` to show a row without moving focus.
    `Dropdown::windowed` shares the labels across draws. Long flat menus have a fixed width and make only mounted
    rows, including their `details` (metadata and actions). A new snapshot resets the filtered list.
    `Dropdown::windowed_multi(id, name, MultiSelection, width, on_event, cx)` is a multiselect on that list. `MultiSelection::new(options,
@@ -679,8 +682,10 @@ The tab order is sorted on demand. Truncated text keeps its measurement. Cached 
 and replay only the last frame's ranges, including inside a redrawn parent. Assistive technology disables replay.
 Tours use `paint_spotlight`, `cache_views`, `capture_focus` and `hold_outside`. Deferred draws sort by the path of
 priorities from the outermost layer in. Prepaint follows paint order so hitboxes stack as drawn.
-`App::set_smooth_wheel` opts into a bounded cubic glide for wheel lines in scroll containers and lists. The duration
-sets its initial speed; zero, reduced motion and precise touchpad deltas scroll immediately. `ScrollHandle::adjust_for_reflow`
+`App::set_smooth_wheel` opts into a cubic glide for wheel lines in scroll containers and lists. Each notch sets a
+shorter duration for longer travel (200 to 100 ms over 120 to 480 px at 120 ms strength). The first notch moves
+immediately; another keeps the speed on that axis unless it reverses direction.
+Zero, reduced motion and precise touchpad deltas scroll immediately. `ScrollHandle::adjust_for_reflow`
 keeps the remaining distance while measured rows settle.
 `Window::paint_ordered_sprites` paints overlapping images back to front at native resolution. Long runs on one
 atlas texture share a layer. On frequent texture switches, the scene can still merge disjoint draws.

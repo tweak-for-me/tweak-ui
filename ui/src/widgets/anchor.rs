@@ -27,7 +27,7 @@ const SPOT_FADE: Duration = Duration::from_millis(500);
 const SPOT_PAD: (f32, f32) = (3., 1.);
 
 /// A name the app declares as a const; `item` tells a list's rows or a select's options apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Anchor {
     name: &'static str,
     item: Option<usize>,

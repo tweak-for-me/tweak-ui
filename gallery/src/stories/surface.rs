@@ -4,17 +4,22 @@ use tweak_ui::{
     effects::{garland, snowfall},
     tokens,
     widgets::{
-        Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop, rounded_grid,
-        rows, setting_row, text, well,
+        Edge, MeasuredRows, RowOffsets, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop,
+        rounded_grid, rows, setting_row, text, well,
     },
 };
 
 use super::{page, row, section, view};
 
-struct Surfaces(ScrollHandle);
+struct Surfaces {
+    measured: ScrollHandle,
+    mixed: ScrollHandle,
+    offsets: RowOffsets,
+}
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Surfaces(ScrollHandle::new()))
+    let offsets = RowOffsets::new([px(32.), px(48.)].into_iter().cycle().take(2000));
+    view(cx, |_| Surfaces { measured: ScrollHandle::new(), mixed: ScrollHandle::new(), offsets })
 }
 
 fn sample(face: Div, caption: &'static str, width: f32, height: f32, cx: &App) -> Div {
@@ -58,6 +63,15 @@ impl Render for Surfaces {
                     .child(swatches(&t.color.hues))
                     .child(hint("Ten colors a user marks things with; another accent leaves them as they are.", cx)),
             )
+            .child(section("MIXED ROWS", cx).child(self.offsets.windowed(
+                div().id("mixed").w(px(360.)).h(px(160.)),
+                &self.mixed,
+                |i, _| i.into(),
+                |i, _, cx| {
+                    let row = div().px(tokens(cx).u(3.)).flex().items_center().child(text(Text::Body, format!("Row {}", i + 1), cx));
+                    row.when(i % 2 == 1, |row| row.bg(tokens(cx).color.hover))
+                },
+            )))
             .child(
                 section("ROWS", cx).child(
                     row(cx)
@@ -86,10 +100,10 @@ impl Render for Surfaces {
                 |at, _, cx| div().px(tokens(cx).u(3.)).flex().items_center().child(text(Text::Body, format!("Row {}", at + 1), cx)),
             )))
             .child(section("MEASURED ROWS", cx).child(
-                div().w(px(360.)).h(px(200.)).id("preview").overflow_y_scroll().track_scroll(&self.0).child(rows().measured(
+                div().w(px(360.)).h(px(200.)).id("preview").overflow_y_scroll().track_scroll(&self.measured).child(rows().measured(
                     "notes",
                     MeasuredRows {
-                        scroll: self.0.clone(),
+                        scroll: self.measured.clone(),
                         count: 2000,
                         revision: 0,
                         estimate: px(44.),

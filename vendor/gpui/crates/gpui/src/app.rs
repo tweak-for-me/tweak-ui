@@ -1546,8 +1546,8 @@ impl App {
         }
     }
 
-    /// Fork: ease line deltas to rest over three time constants. Zero (default) is
-    /// immediate. Pixel deltas already have device-specific inertia.
+    /// Fork: scale wheel easing by this time constant. Longer moves settle faster.
+    /// Zero (default) is immediate. Pixel deltas already have device-specific inertia.
     pub fn set_smooth_wheel(&mut self, time_constant: Duration) {
         self.smooth_wheel = time_constant;
     }

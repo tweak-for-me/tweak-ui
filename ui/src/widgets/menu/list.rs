@@ -24,7 +24,7 @@ use crate::{
 /// A menu row's height and its check column's width.
 pub(crate) const MENU_ROW: Pixels = px(32.);
 pub(super) const CHECK: f32 = 14.;
-pub(super) const HEAD: Pixels = px(28.);
+pub const HEAD: Pixels = px(28.);
 const INSET: f32 = 2.5;
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;

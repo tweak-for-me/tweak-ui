@@ -1,3 +1,6 @@
+mod response;
+mod rows;
+
 use std::{cell::Cell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
@@ -36,28 +39,42 @@ impl Render for Page {
     }
 }
 
-struct Run {
+struct Run<P> {
     cx: TestAppContext,
     window: AnyWindowHandle,
-    page: Page,
+    page: P,
     x: f32,
 }
 
-impl Run {
+impl Run<Page> {
     fn new(x: f32) -> Self {
-        let mut cx = app();
-        cx.update(|cx| motion::set_glide(Duration::ZERO, cx));
         let page = Page {
             scroll: ScrollHandle::new(),
             list: ListState::new(0, ListAlignment::Bottom, px(100.)),
             mounted: Rc::new(Cell::new(true)),
         };
+        let mut run = Self::mount(x, page);
+        // First layout invalidates size hints when it establishes the width.
+        run.page.list.reset_with_uniform_height(2000, px(50.));
+        hover(&mut run.cx, run.window, x, 50.);
+        run
+    }
+
+    fn immediate_y(&mut self, lines: f32) -> gpui_kit::Pixels {
+        self.wheel(lines);
+        let y = self.page.scroll.offset().y;
+        self.page.scroll.set_offset(Default::default());
+        y
+    }
+}
+
+impl<P: Render + Clone> Run<P> {
+    fn mount(x: f32, page: P) -> Self {
+        let mut cx = app();
+        cx.update(|cx| motion::set_glide(Duration::ZERO, cx));
         let view = page.clone();
         let window = window_of(&mut cx, move |_| view);
         draw(&mut cx, window);
-        // First layout invalidates size hints when it establishes the width.
-        page.list.reset_with_uniform_height(2000, px(50.));
-        hover(&mut cx, window, x, 50.);
         Self { cx, window, page, x }
     }
 
@@ -84,8 +101,7 @@ impl Run {
 fn strength_changes_the_glide_not_the_distance() {
     let mut run = Run::new(50.);
     let scroll = run.page.scroll.clone();
-    run.wheel(-3.);
-    let target = scroll.offset().y;
+    let target = run.immediate_y(-3.);
     assert!(target < px(0.));
     let mut previous = target;
     for millis in [100, 200] {
@@ -108,9 +124,7 @@ fn strength_changes_the_glide_not_the_distance() {
 fn an_edge_stays_idle_and_a_reversal_replaces_remaining_travel() {
     let mut run = Run::new(50.);
     let scroll = run.page.scroll.clone();
-    run.wheel(-1.);
-    let line = -scroll.offset().y;
-    scroll.set_offset(Default::default());
+    let line = -run.immediate_y(-1.);
     run.smooth(100);
     run.wheel(1.);
     run.frame(16);
@@ -128,9 +142,7 @@ fn an_edge_stays_idle_and_a_reversal_replaces_remaining_travel() {
 fn hitting_one_edge_does_not_stop_the_other_axis() {
     let mut run = Run::new(50.);
     let scroll = run.page.scroll.clone();
-    run.wheel(-3.);
-    let target = scroll.offset().y;
-    scroll.set_offset(Default::default());
+    let target = run.immediate_y(-3.);
     run.smooth(100);
     run.wheel(-3.);
     run.send(ScrollDelta::Lines(point(-100., 0.)));
@@ -146,9 +158,7 @@ fn hitting_one_edge_does_not_stop_the_other_axis() {
 fn reflow_keeps_the_wheel_but_precise_input_and_manual_navigation_cancel_it() {
     let mut run = Run::new(50.);
     let scroll = run.page.scroll.clone();
-    run.wheel(-2.);
-    let target = scroll.offset().y;
-    scroll.set_offset(Default::default());
+    let target = run.immediate_y(-2.);
     run.smooth(100);
     run.wheel(-2.);
     run.frame(50);

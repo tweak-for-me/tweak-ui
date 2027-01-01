@@ -66,8 +66,8 @@ pub use form::{
 };
 pub use grip::{Span, grip};
 pub use menu::{
-    ContextMenu, Dropdown, Item, ListBox, LongList, Menu, MenuEvent, MultiSelection, drives, drives_grouped, flush_row, list_option,
-    list_row, long_list, menu_control, menu_head, menu_meta, menu_row, quiet_select, select, setting_row,
+    ContextMenu, Dropdown, Item, ListBox, LongList, MENU_HEAD_HEIGHT, Menu, MenuEvent, MultiSelection, drives, drives_grouped, flush_row,
+    list_option, list_row, long_list, menu_control, menu_head, menu_meta, menu_row, quiet_select, select, setting_row,
 };
 pub use nav::{Tabs, separator, steps, tabs, toolbar};
 pub use pager::{PAGER_CONTEXT, Pager, pager};
@@ -82,3 +82,4 @@ pub use surface::{
 pub use text::{cover, dot, eyebrow, figure, hint, markdown, markdown_as, name, readout, ring, styled, text, tile, title};
 pub use tip::{Pinned, Tip, TipLayer, Tipped, WithTip, pinned, tip, tipped};
 pub use toast::{Spot, Toast, ToastHandle, ToastLook, Toasts, note, toast};
+pub use viewport::RowOffsets;
