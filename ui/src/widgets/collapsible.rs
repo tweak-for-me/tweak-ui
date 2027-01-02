@@ -25,6 +25,10 @@ const GLYPH: f32 = 14.;
 /// A header with the chevron first: its start and end padding, and the gap after the chevron.
 const SIDE: f32 = 16.;
 const AFTER: f32 = 8.;
+/// The least heights of a section's header, a sub-header and the fold line of a hidden group.
+const SECTION: f32 = 40.;
+const SUB: f32 = 34.;
+const INLINE: f32 = 36.;
 /// A fold's button, which lights its chevron on hover.
 const GROUP: &str = "fold";
 
@@ -183,7 +187,7 @@ impl RenderOnce for Collapsible {
         let (row, column) = match look {
             None => (row.justify_between().gap(gap).child(header).children(chevron), column),
             // The height is the root's, a list's divider in it; the button fills what is left.
-            Some(Look::Section) => (row.flex_1().gap(gap).px(px(SIDE)).child(header).children(chevron), column.min_h(px(40.))),
+            Some(Look::Section) => (row.flex_1().gap(gap).px(px(SIDE)).child(header).children(chevron), column.min_h(px(SECTION))),
             Some(Look::Tree { level, inset, pitch }) => {
                 let slot = div().flex().flex_none().w(indent(1, cx)).justify_center().children(chevron);
                 let row = row.flex_1().pl(inset).pr(px(SIDE)).children(Rows::guides(level, cx)).child(slot).child(header.ml(t.u(1.)));
@@ -194,7 +198,7 @@ impl RenderOnce for Collapsible {
                 let header = if sub { header } else { styled(header, Text::Meta, t).text_color(ink) };
                 // Without a fold (a filter on) the chevron's room stays, so the name does not move.
                 let chevron = chevron.unwrap_or_else(|| div().w(px(GLYPH)).flex_none().into_any_element());
-                let row = row.min_h(px(if sub { 34. } else { 36. })).gap(px(AFTER)).pl(px(SIDE) + indent(level, cx)).pr(px(SIDE));
+                let row = row.min_h(px(if sub { SUB } else { INLINE })).gap(px(AFTER)).pl(px(SIDE) + indent(level, cx)).pr(px(SIDE));
                 // The fill is the root's: a list rounds the root at its ends.
                 (row.child(chevron).child(header), column.when(sub, |column| column.bg(t.color.sunken)))
             }

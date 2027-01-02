@@ -21,6 +21,13 @@ struct Look {
 
 impl Global for Look {}
 
+impl Look {
+    /// The theme its knobs, overrides and picked art resolve to.
+    fn resolved(&self) -> Theme {
+        resolve(&self.knobs, &self.overrides, self.picked.as_ref())
+    }
+}
+
 struct Defaults(Patch);
 
 impl Global for Defaults {}
@@ -73,7 +80,7 @@ pub fn tweak(cx: &mut App, edit_fn: impl FnOnce(&mut Knobs)) {
     }
     look.session.retain(|key, _| !delta.contains_key(key));
     look.file.extend(delta);
-    let theme = resolve(&look.knobs, &look.overrides, look.picked.as_ref());
+    let theme = look.resolved();
     crate::set(cx, &theme);
     save(cx);
 }
@@ -86,8 +93,7 @@ pub fn accent(cx: &App) -> Oklch {
 
 /// The theme drawn, resolved again: for a page outside the window (`tweak_theme::css`), on a change, not per frame.
 pub fn theme(cx: &App) -> Theme {
-    let look = cx.global::<Look>();
-    resolve(&look.knobs, &look.overrides, look.picked.as_ref())
+    cx.global::<Look>().resolved()
 }
 
 /// The file as it is saved.
@@ -117,7 +123,7 @@ fn suggest(cx: &mut App, picked: Picked) {
     let auto = look.knobs.accent == Accent::AUTO;
     look.picked = Some(picked);
     if auto {
-        let theme = resolve(&look.knobs, &look.overrides, look.picked.as_ref());
+        let theme = look.resolved();
         crate::set(cx, &theme);
     }
 }

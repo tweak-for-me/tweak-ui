@@ -4,7 +4,7 @@ use gpui_kit::{App, Bounds, Div, Entity, MouseButton, Pixels, Point, SharedStrin
 
 use super::{
     Item,
-    commands::{Commands, Kept, Make},
+    commands::{Commands, Kept, Make, WIDTH},
     pop::closes_by_keys,
 };
 use crate::widgets::{Side, control::id_of, forward::element, place::Over, surface::overlay};
@@ -62,7 +62,7 @@ impl RenderOnce for ContextMenu {
             // Of an area in another's, the inner menu alone.
             cx.stop_propagation();
         });
-        let Some((over, list)) = menu.list(name, items, px(180.), window, cx) else { return area };
+        let Some((over, list)) = menu.list(name, items, WIDTH, window, cx) else { return area };
         over.opened_from(within, menu.entrance.leaving());
         let close = menu.closes();
         let point = Bounds { origin: *at.read(cx), size: Default::default() };

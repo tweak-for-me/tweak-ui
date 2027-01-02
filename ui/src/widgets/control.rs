@@ -197,11 +197,7 @@ pub trait Press: StatefulInteractiveElement + Sized {
     where
         Self: Styled + InteractiveElement,
     {
-        self.opacity(DISABLED)
-            .cursor_default()
-            .no_hover()
-            .aria_disabled(true)
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        self.opacity(DISABLED).cursor_default().no_hover().aria_disabled(true).keeps_focus()
     }
 
     /// `handler` for a click, Enter, Space and assistive tech, without a tab stop: a collection's item, whose

@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyElement, App, Div, Hsla, ObjectFit, SharedString, Window, div, img, prelude::*, px, relative};
+use gpui_kit::{AnyElement, App, Div, Hsla, ObjectFit, SharedString, Stateful, Window, div, img, prelude::*, px, relative};
 
 use super::{EdgeLook, EdgeToast, Lead, Line, Tone, Trail};
 use crate::{
@@ -115,20 +115,17 @@ fn dot(toast: &EdgeToast, tone: Hsla, flash: f32) -> Div {
 
 /// The action and the close after the trail. A press leaves the focus where the app has it: the toast goes with it.
 fn buttons(id: u64, toast: &EdgeToast, leave: Option<&OnLeave>, cx: &App) -> (Option<impl IntoElement>, Option<impl IntoElement>) {
-    let action = toast.action.as_ref().map(|(label, _)| {
-        let face = button(("edge-toast-act", id), label.clone(), Variant::Ghost, Role::Neutral, Size::Sm, cx);
-        match leave.cloned() {
-            Some(leave) => face.keeps_focus().on_press(move |_, window, cx| leave(&true, window, cx)),
-            None => face,
-        }
-    });
+    let pressed = |face: Stateful<Div>, acted: bool| match leave.cloned() {
+        Some(leave) => face.keeps_focus().on_press(move |_, window, cx| leave(&acted, window, cx)),
+        None => face,
+    };
+    let action = toast
+        .action
+        .as_ref()
+        .map(|(label, _)| pressed(button(("edge-toast-act", id), label.clone(), Variant::Ghost, Role::Neutral, Size::Sm, cx), true));
     let close = toast.closable.then(|| {
         let glyph = icon(glyph::X, CLOSE_GLYPH, tokens(cx).color.text_3);
-        let face = icon_button(("edge-toast-close", id), "Dismiss", glyph, CLOSE, cx);
-        match leave.cloned() {
-            Some(leave) => face.keeps_focus().on_press(move |_, window, cx| leave(&false, window, cx)),
-            None => face,
-        }
+        pressed(icon_button(("edge-toast-close", id), "Dismiss", glyph, CLOSE, cx), false)
     });
     (action, close)
 }

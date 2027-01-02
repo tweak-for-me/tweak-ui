@@ -8,7 +8,7 @@ use gpui_kit::{
     anchored, black, canvas, deferred, div, fill, point, prelude::*, px,
 };
 
-use super::{Does, Fact, Route, Side, Signal, Tour};
+use super::{Does, Fact, Route, Side, Signal, Step, Tour};
 use crate::{
     Radius, Role, Text, tokens,
     widgets::{Callback, Press, Size, Target, Variant, button, eyebrow, hint, pop, pop_toward, sync_anchor, target, text},
@@ -85,6 +85,12 @@ struct Run {
     _patience: Option<Task<()>>,
 }
 
+impl Run {
+    fn step(&self) -> Step {
+        self.tour.steps[self.at]
+    }
+}
+
 impl EventEmitter<TourEvent> for Tours {}
 
 impl Tours {
@@ -133,7 +139,7 @@ impl Tours {
     /// The app reports `signal`: a step waiting for it is done.
     pub fn signal(&mut self, signal: Signal, cx: &mut Context<Self>) {
         self.later(cx, move |tours, window, cx| {
-            if tours.run.as_ref().is_some_and(|run| run.tour.steps[run.at].does == Does::Wait(signal)) {
+            if tours.run.as_ref().is_some_and(|run| run.step().does == Does::Wait(signal)) {
                 tours.next(window, cx);
             }
         });
@@ -228,7 +234,7 @@ impl Tours {
     }
 
     fn pressing(&self) -> bool {
-        self.run.as_ref().is_some_and(|run| matches!(run.tour.steps[run.at].does, Does::Press(_)))
+        self.run.as_ref().is_some_and(|run| matches!(run.step().does, Does::Press(_)))
     }
 
     /// A press step's Next: Enter on the target, as the user's own press, so its action happens and the step moves on by
@@ -279,7 +285,7 @@ impl Tours {
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(run) = &self.run else { return };
         let (modifiers, required) = (keystroke.modifiers, run.required);
-        if matches!(run.tour.steps[run.at].does, Does::Wait(_)) {
+        if matches!(run.step().does, Does::Wait(_)) {
             return;
         }
         match keystroke.key.as_str() {
@@ -314,7 +320,7 @@ impl Tours {
 
     /// What a blocking step's keys reach, a press's target then the tip's buttons, and which has the focus.
     fn stops(&self, window: &Window, cx: &App) -> (Vec<FocusHandle>, Option<usize>) {
-        let pressing = self.run.as_ref().is_some_and(|run| matches!(run.tour.steps[run.at].does, Does::Press(_)));
+        let pressing = self.pressing();
         let target = self.target.borrow();
         let entry = target.entry().filter(|_| pressing).cloned();
         let inside = entry.is_some() && target.focused(window, cx);
@@ -341,11 +347,12 @@ impl Tours {
         let Some(run) = &self.run else { return &[] };
         let found = self.target.borrow().drawn.is_some();
         let back = run.trail.last().is_some_and(|&at| matches!(run.tour.steps[at].does, Does::Show(_)));
-        match run.tour.steps[run.at].does {
+        let step = run.step();
+        match step.does {
             Does::Wait(_) => &[Exit],
             Does::Show(_) if found && back => &[Back, Exit, Next],
             Does::Show(_) if found => &[Exit, Next],
-            Does::Press(_) if found && run.tour.steps[run.at].next => &[Exit, Next],
+            Does::Press(_) if found && step.next => &[Exit, Next],
             Does::Press(_) if found => &[Exit],
             _ if run.lost => &[Skip, Exit],
             _ => &[],
@@ -378,7 +385,7 @@ impl Render for Tours {
         let layer = div().absolute().top_0().left_0().size_full();
         let Some(run) = &mut self.run else { return layer };
         let (tour, lost) = (run.tour, run.lost);
-        let step = tour.steps[run.at];
+        let step = run.step();
         let last = run.at + 1 == tour.steps.len();
         let hole = {
             let mut target = self.target.borrow_mut();

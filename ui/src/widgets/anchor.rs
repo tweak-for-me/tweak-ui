@@ -277,13 +277,7 @@ impl Element for AnchorNode {
         let washed = |window: &mut Window, cx: &App| {
             spotted(self.anchor, window, cx).and_then(|spotted| wash(&mut spotted.borrow_mut(), bounds, window, cx))
         };
-        let target = cx.try_global::<Targets>().and_then(|targets| {
-            if !targets.active {
-                return None;
-            }
-            let target = targets.windows.get(&window.window_handle().window_id())?;
-            (target.borrow().anchor == Some(self.anchor)).then(|| Rc::clone(target))
-        });
+        let target = of(window, cx).filter(|target| target.borrow().anchor == Some(self.anchor));
         let Some(target) = target else {
             self.element.prepaint(window, cx);
             return washed(window, cx);

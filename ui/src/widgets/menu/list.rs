@@ -1,6 +1,5 @@
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful,
-    Window,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
     component::input::{MoveDown, MoveUp},
     div,
     prelude::*,
@@ -13,7 +12,7 @@ use crate::{
         Size,
         anchor::{Anchor, anchor_if},
         button::{caption, glyph, icon},
-        control::{control, id_of},
+        control::{Press, control, id_of},
         forward::element,
         place::Over,
         roving,
@@ -151,7 +150,7 @@ impl RenderOnce for ListBox {
                 let row = match handles.get(at) {
                     Some(handle) => row.track_focus(handle),
                     // The page's focus would take the press otherwise.
-                    None => row.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default()),
+                    None => row.keeps_focus(),
                 };
                 let row = if role == Aria::ListBox { row.aria_selected(Some(at) == current) } else { row };
                 anchor_if(anchor.map(|anchor| anchor.item(at)), row)

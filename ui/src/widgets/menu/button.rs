@@ -4,12 +4,11 @@ use gpui_kit::{
     App, Div, Pixels, Role as Aria, SharedString, Stateful, Window,
     base::{Align, ElementExt},
     prelude::*,
-    px,
 };
 
 use super::{
     Item,
-    commands::{Commands, Kept, Make},
+    commands::{Commands, Kept, Make, WIDTH},
     pop::closes_by_keys,
 };
 use crate::{
@@ -54,7 +53,7 @@ impl Menu {
             name: name.into(),
             trigger: Box::new(trigger),
             items: Box::new(move |cx| items(cx).into_iter().collect()),
-            width: px(180.),
+            width: WIDTH,
             align: Align::Start,
             disabled: false,
             tip: None,
