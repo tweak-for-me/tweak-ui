@@ -18,6 +18,7 @@ use crate::{
         control::{DISABLED, Focus, OnPress, Primitive, gate, ring},
         forward::{bare, element},
         mark::Mark,
+        surface::inner_radius,
     },
     words::words,
 };
@@ -162,7 +163,7 @@ fn pair(face: Base, mark: &Mark, size: Size, dense: bool, disabled: bool, cx: &A
     };
     let (height, least) = sized(Some(size), t);
     // Inside the frame's corners: a cell's fill would cover a round one.
-    let inner = (t.radius(Radius::Base) - px(1.)).max(px(0.));
+    let inner = inner_radius(Radius::Base, cx);
     // A longer word (a language's) widens its cell.
     let (least, pad) = if dense { (t.u(6.), t.u(1.)) } else { (least, t.u(1.5)) };
     let cell = |text: SharedString, at: usize| mark.item(at, cell(text, mix(rest, ink, mark.covers(at)), t).min_w(least).h_full().px(pad));

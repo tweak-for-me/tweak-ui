@@ -139,10 +139,7 @@ impl RenderOnce for Checkbox {
                 .when_some(mark, |face, path| face.child(icon(path, GLYPH, c.accent.fg))),
             true => {
                 let boxed = tick(mark, c.stroke_2, t).when_some(wash, |boxed, wash| boxed.group_hover(GROUP, move |style| style.bg(wash)));
-                let words = styled(div(), Text::Label, t)
-                    .text_size(t.text(t.character.controls[Size::Md as usize].text))
-                    .text_color(c.text_2)
-                    .child(name);
+                let words = styled(div(), Text::Label, t).text_size(t.text(t.control(Size::Md).text)).text_color(c.text_2).child(name);
                 face.group(GROUP).flex().items_center().gap(t.u(2.)).child(boxed).child(words)
             }
         };

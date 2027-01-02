@@ -16,7 +16,7 @@ use crate::{
         button::glyph,
         forward::{bare, dress, element},
         icon,
-        surface::frame,
+        surface::{frame, inner_radius},
     },
     words::words,
 };
@@ -65,9 +65,9 @@ impl RenderOnce for NumberInput {
         let (root, style) = bare(root);
         let (t, words) = (tokens(cx), words(cx));
         let c = t.color;
-        let sizing = t.character.controls[Size::Md as usize];
+        let sizing = t.control(Size::Md);
         // The buttons sit inside the frame's border, so their outer corners are a pixel tighter.
-        let inside = (t.radius(Radius::Base) - px(1.)).max(px(0.));
+        let inside = inner_radius(Radius::Base, cx);
         let side = move |button: Button, label: SharedString, path: &'static str| {
             button
                 .accessibility_label(label)

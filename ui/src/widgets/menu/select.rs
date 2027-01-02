@@ -17,7 +17,7 @@ pub fn select(id: impl Into<ElementId>, label: impl IntoElement, cx: &App) -> St
     let t = tokens(cx);
     styled(frame(cx), Text::Field, t)
         .id(id)
-        .h(px(t.character.controls[Size::Md as usize].height))
+        .h(px(t.control(Size::Md).height))
         .flex()
         .items_center()
         .justify_between()

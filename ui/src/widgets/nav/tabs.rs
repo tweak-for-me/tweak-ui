@@ -18,6 +18,7 @@ use crate::{
         icon,
         mark::Mark,
         roving,
+        surface::inner_radius,
         text::styled,
         tip::{WithTip, tip},
     },
@@ -180,7 +181,7 @@ impl RenderOnce for Tabs {
         };
         let t = tokens(cx);
         let c = t.color;
-        let sizing = t.character.controls[if boxed { Size::Lg } else { Size::Md } as usize];
+        let sizing = t.control(if boxed { Size::Lg } else { Size::Md });
         // A strip of words, not a row of buttons: a few pixels more than a control's height, which follows the style.
         let (role, pad, height) = match (compact, boxed) {
             (true, _) => (Text::Tag, 2.5, sizing.height + 10.),
@@ -190,7 +191,7 @@ impl RenderOnce for Tabs {
         let last = labels.len().saturating_sub(1);
         let line = px(UNDERLINE);
         // The frame clips square: the picked tab's wash rounds its own outer corners, inside the frame's hairline.
-        let inner = (t.radius(Radius::Base) - px(1.)).max(px(0.));
+        let inner = inner_radius(Radius::Base, cx);
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
             let picked = index == current;
             let badge = by_tab.get_mut(index).and_then(Option::take);

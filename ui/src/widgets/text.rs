@@ -7,6 +7,7 @@ use gpui_kit::{
 
 use tweak_theme::Type;
 
+use super::surface::inner_radius;
 use crate::{Radius, Role, Text, Tokens, tokens};
 
 /// `element` in `face`'s family and the fallbacks for the scripts it does not cover.
@@ -81,7 +82,7 @@ pub fn cover(name: &str, art: Option<ImageSource>, side: f32, face: Text, cx: &A
         Some(art) => img(art)
             .size_full()
             .object_fit(ObjectFit::Cover)
-            .rounded((radius - px(1.)).max(px(0.)))
+            .rounded(inner_radius(Radius::Sm, cx))
             .with_loading(letters.clone())
             .with_fallback(letters)
             .into_any_element(),

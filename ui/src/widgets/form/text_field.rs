@@ -110,7 +110,7 @@ impl RenderOnce for TextField {
         let (root, style) = bare(root);
         let t = tokens(cx);
         let inset = t.u(1.25);
-        let medium = px(t.character.controls[Size::Md as usize].height);
+        let medium = px(t.control(Size::Md).height);
         let mut field = dress(root, frame(cx))
             .flex()
             .items_center()

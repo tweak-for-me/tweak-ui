@@ -27,7 +27,7 @@ impl Render for Buttons {
         ];
         let sizes = [(Size::Sm, "Small"), (Size::Md, "Medium"), (Size::Lg, "Large")];
         let t = tokens(cx);
-        let side = t.character.controls[Size::Md as usize].height;
+        let side = t.control(Size::Md).height;
         // The stock bundle's (`gpui_kit::assets::Assets`): a glyph outside it draws nothing.
         let glyphs =
             [("Star", "icons/star.svg"), ("Copy", "icons/copy.svg"), ("Search", "icons/search.svg"), ("Settings", "icons/settings.svg")];

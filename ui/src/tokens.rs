@@ -3,7 +3,11 @@
 use std::sync::Arc;
 
 use gpui_kit::{BackdropFilter, BoxShadow, Font, FontFallbacks, Hsla, Pixels, SharedString, px};
-use tweak_theme::{self as theme, Character, Metrics, Motion, Palette, Popup, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type};
+use tweak_theme::{
+    self as theme, Character, Control, Metrics, Motion, Palette, Popup, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type,
+};
+
+use crate::widgets::Size;
 
 /// A surface as drawn: `panel`, `pop` and `bar` only apply it.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +112,11 @@ impl Tokens {
 
     pub fn radius(&self, step: Radius) -> Pixels {
         px(self.metrics.radius(step))
+    }
+
+    /// The height and caption of a control of `size`.
+    pub fn control(&self, size: Size) -> Control {
+        self.character.controls[size as usize]
     }
 }
 

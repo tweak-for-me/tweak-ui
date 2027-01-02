@@ -224,7 +224,7 @@ impl RenderOnce for Slider {
         let Self { id, name, low, value, range, steps, wheel, look, axis, label, muted, disabled, on_change, mut root } = self;
         let t = tokens(cx);
         let look = SliderLook::resolve(look, steps, t.character.ticks);
-        let control = t.character.controls[Size::Md as usize].height;
+        let control = t.control(Size::Md).height;
         let share = |value| share_of(range, steps, value);
         let chosen = low.map_or(Chosen::upto(share(value)), |low| Chosen::between(share(low), share(value)));
         let box_of = |root, cx: &App| {

@@ -34,6 +34,6 @@ pub(super) fn cell_box(base: Div) -> Div {
 pub(super) fn sized(size: Option<Size>, t: &Tokens) -> (Pixels, Pixels) {
     match size {
         None => (px(t.character.compact), t.u(7.)),
-        Some(size) => (px(t.character.controls[size as usize].height), t.u([7., 10., 12.][size as usize])),
+        Some(size) => (px(t.control(size).height), t.u([7., 10., 12.][size as usize])),
     }
 }

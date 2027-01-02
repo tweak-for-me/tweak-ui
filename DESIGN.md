@@ -97,8 +97,8 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
 3. Everything derived from sources: tones (hover, soft, ink), text levels, faces (fill, stroke, shadows, backdrop),
    the stage. An override therefore reaches every face that draws it.
 
-- Widgets read tokens, never knobs or literals; control heights follow `style` and `scale`, paddings and gaps
-  `density`.
+- Widgets read tokens, never knobs or literals; control heights follow `style` and `scale` (`Tokens::control` gives
+  a `Size`'s height and caption), paddings and gaps `density`.
 - Every fill is a face or a wash. `surface` draws every face by one recipe: the chrome (bars), panels and pops are
   one material that differ only by their step off the page. What covers the page's text (`chrome`, `plate`) is that
   material over the page's color, opaque, as a translucent one would show the text. A wash (hover, selected, a well, strokes, a tone's soft)

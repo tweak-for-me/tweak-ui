@@ -108,7 +108,7 @@ impl RenderOnce for DialogCard {
         debug_assert!(!headed || (description.is_none() && actions.is_empty()), "a headed card's body brings its own text and buttons");
         let (root, style) = bare(root);
         let cross = close.map(|handle| {
-            let side = t.character.controls[Size::Md as usize].height;
+            let side = t.control(Size::Md).height;
             icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), side, cx)
                 .on_press(move |_, window, cx| handle.close(window, cx))
         });

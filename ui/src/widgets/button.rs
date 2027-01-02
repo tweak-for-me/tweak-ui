@@ -64,7 +64,7 @@ pub(super) fn leading_icon(face: Stateful<Div>, glyph: &'static str, variant: Va
     const GROUP: &str = "button-icon";
     let t = tokens(cx);
     let (rest, lit) = inks(t, variant, role);
-    let side = (f32::from(t.text(t.character.controls[size as usize].text)) * 1.3).round();
+    let side = (f32::from(t.text(t.control(size).text)) * 1.3).round();
     face.group(GROUP).child(icon(glyph, side, rest).group_hover(GROUP, move |style| style.text_color(lit)))
 }
 
@@ -114,7 +114,7 @@ fn over(top: Hsla, under: Hsla) -> Hsla {
 /// A `pressable`'s caption cut where it does not fit, as `button` draws its text at `size`.
 pub fn caption(id: impl Into<ElementId>, text: impl Into<SharedString>, size: Size, cx: &App) -> Clipped {
     let t = tokens(cx);
-    clipped(id, Text::Label, text).text_size(t.text(t.character.controls[size as usize].text))
+    clipped(id, Text::Label, text).text_size(t.text(t.control(size).text))
 }
 
 /// Ends `face`, a control of `size` drawn as `variant` in `role`, with a keycap of `keys` as a text field's side: as far
@@ -147,7 +147,7 @@ fn cap_inset(size: Size, cx: &App) -> Pixels {
 fn end(face: Stateful<Div>, cap: Clipped, variant: Variant, role: Role, size: Size, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
     let inset = cap_inset(size, cx);
-    let height = px(t.character.controls[size as usize].height) - inset * 2.;
+    let height = px(t.control(size).height) - inset * 2.;
     // At the end of a face wider than its content too.
     let cap = cap.flex_none().ml_auto().h(height).py(px(0.)).px(t.u(1.5));
     let cap = match variant {
@@ -185,7 +185,7 @@ pub fn toggle_chip(
     let name = name.into();
     let (variant, role) = toggle_look(on);
     let (ink, edge) = if on { (t.color.text_1, t.color.accent.edge) } else { (t.color.text_3, t.color.stroke_1) };
-    let size = t.text(t.character.controls[Size::Md as usize].text);
+    let size = t.text(t.control(Size::Md).text);
     let label = styled(div(), Text::Name, t)
         .text_size(size)
         .flex_1()
@@ -198,7 +198,7 @@ pub fn toggle_chip(
     pressable(id, name, variant, role, Size::Sm, cx)
         .aria_toggled(on.into())
         .h_auto()
-        .min_h(px(t.character.controls[Size::Sm as usize].height))
+        .min_h(px(t.control(Size::Sm).height))
         .py(inset)
         .max_w_full()
         .overflow_hidden()
@@ -241,7 +241,7 @@ pub fn pressable_on_media(
 ) -> Stateful<Div> {
     let t = tokens(cx);
     let tone = t.color.tone(role);
-    let sizing = t.character.controls[size as usize];
+    let sizing = t.control(size);
     let (rest, lit) = inks(t, variant, role);
     let base = |text| styled(div(), text, t).id(id).flex().flex_none().items_center().justify_center().cursor_pointer();
     // A link reads as the text around it; a button has a face of its size.

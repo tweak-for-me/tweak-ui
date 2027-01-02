@@ -48,7 +48,7 @@ pub fn plate(cx: &App) -> Div {
 }
 
 /// Flush children paint their own corners inside the face's border.
-fn inner_radius(outer: Radius, cx: &App) -> Pixels {
+pub(crate) fn inner_radius(outer: Radius, cx: &App) -> Pixels {
     (tokens(cx).radius(outer) - EDGE).max(px(0.))
 }
 
