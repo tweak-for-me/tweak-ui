@@ -155,6 +155,12 @@ fn transition_of(level: Motion, kind: Kind) -> Transition {
     }
 }
 
+/// A move of `time` along `easing` while `runs` (motion at its full level, and whatever else the caller needs), at once
+/// otherwise; the system's reduced motion finishes it.
+pub(crate) fn eased(time: Duration, easing: Easing, runs: bool) -> Transition {
+    Transition::new(if runs { time } else { Duration::ZERO }).easing(easing).reduced_motion(ReducedMotion::Finish)
+}
+
 /// 0 to 1 along `at`, held at both ends, with no jolt at either.
 pub(crate) fn smooth(at: f32) -> f32 {
     let at = at.clamp(0., 1.);

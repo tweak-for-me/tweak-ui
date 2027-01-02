@@ -6,11 +6,14 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
     ParentElement, Pixels, Size, Styled, Window,
-    base::motion::{Easing, ReducedMotion, Transition, TransitionState},
+    base::motion::{Easing, TransitionState},
     div, point,
 };
 
-use crate::{motion::full, widgets::surface::EDGE};
+use crate::{
+    motion::{eased, full},
+    widgets::surface::EDGE,
+};
 
 const FRONT: Duration = Duration::from_millis(170);
 const BACK: Duration = Duration::from_millis(260);
@@ -47,7 +50,7 @@ impl Stand {
         let mut edges = [1.; 2];
         if self.before.is_some() {
             for ((edge, state), time) in edges.iter_mut().zip(&self.edges).zip([FRONT, BACK]) {
-                let way = Transition::new(if full(cx) { time } else { Duration::ZERO }).easing(PACE).reduced_motion(ReducedMotion::Finish);
+                let way = eased(time, PACE, full(cx));
                 if taken.is_some() {
                     state.sample(0., way.clone(), window, cx);
                 }

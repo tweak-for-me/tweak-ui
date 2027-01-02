@@ -6,11 +6,11 @@ use std::{hash::Hash, time::Duration};
 use gpui_kit::{
     Along, AnyElement, App, Axis, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, InspectorElementId, IntoElement,
     LayoutId, Picture, Pixels, Point, RenderOnce, Window,
-    base::motion::{Easing, ReducedMotion, Transition, TransitionState},
+    base::motion::{Easing, TransitionState},
     px,
 };
 
-use crate::motion::{full, smooth};
+use crate::motion::{eased, full, smooth};
 
 /// How long a page's whole length takes, and a step of it.
 const WHOLE: Duration = Duration::from_millis(380);
@@ -76,8 +76,7 @@ impl RenderOnce for Pages {
         });
         let place = held.entity_id();
         let time = if step.is_some() { STEP } else { WHOLE };
-        let way =
-            Transition::new(if full(cx) { time } else { Duration::ZERO }).easing(Easing::Linear).reduced_motion(ReducedMotion::Finish);
+        let way = eased(time, Easing::Linear, full(cx));
         let turn = held.update(cx, |held, cx| {
             if held.page != page {
                 // Leafed through faster than they turn, pages change on the way of the first one.

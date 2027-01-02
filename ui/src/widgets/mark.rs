@@ -8,14 +8,14 @@ use gpui_kit::{
     Along, App, Axis, Bounds, ElementId, IntoElement, PaintQuad, Pixels, Point, Styled, Window,
     base::{
         ElementExt,
-        motion::{Easing, ReducedMotion, Transition, TransitionState},
+        motion::{Easing, TransitionState},
     },
     canvas, point,
     prelude::*,
     px,
 };
 
-use crate::motion::full;
+use crate::motion::{eased, full};
 
 const FRONT: Duration = Duration::from_millis(190);
 const BACK: Duration = Duration::from_millis(340);
@@ -61,7 +61,7 @@ impl Mark {
         let moves = runs && full(cx);
         let mut edge = |state: &TransitionState<f32>, front: bool| {
             let (time, pace) = if front { (FRONT, FRONT_PACE) } else { (BACK, BACK_PACE) };
-            let way = Transition::new(if moves { time } else { Duration::ZERO }).easing(pace).reduced_motion(ReducedMotion::Finish);
+            let way = eased(time, pace, moves);
             state.sample(at as f32, way, window, cx).value
         };
         let [near, far] = [edge(&edges[0], !onward), edge(&edges[1], onward)];

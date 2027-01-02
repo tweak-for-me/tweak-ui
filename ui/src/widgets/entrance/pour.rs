@@ -4,13 +4,13 @@ use std::time::Duration;
 
 use gpui_kit::{
     App, Bounds, Morph, Pixels, Size, Window,
-    base::motion::{Easing, ReducedMotion, Transition, TransitionState},
+    base::motion::{Easing, TransitionState},
     point, px, size,
 };
 
 use crate::{
     Radius,
-    motion::{full, smooth},
+    motion::{eased, full, smooth},
     tokens,
 };
 
@@ -40,8 +40,7 @@ const BEAD: [Pixels; 2] = [px(44.), px(68.)];
 pub(super) fn progress(state: &TransitionState<f32>, pace: Pace, fresh: bool, on: bool, window: &mut Window, cx: &mut App) -> f32 {
     let (time, easing) = if on { (pace.times[0], Easing::Linear) } else { (pace.times[1], pace.back) };
     // Motion turned down while it was open: it goes at once.
-    let time = if full(cx) { time } else { Duration::ZERO };
-    let way = Transition::new(time).easing(easing).reduced_motion(ReducedMotion::Finish);
+    let way = eased(time, easing, full(cx));
     if fresh {
         // One that is open when first drawn comes in all the same.
         state.sample(0., way.clone(), window, cx);
