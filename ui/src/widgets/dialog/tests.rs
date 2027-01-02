@@ -234,6 +234,26 @@ fn closing_the_top_hands_the_focus_to_the_card_under_it() {
     assert_eq!(run.take(), ["b-1"], "closing it hands the focus to the card under");
 }
 
+/// A focus the card keeps: a control's own goes with what a covered card drew.
+#[test]
+fn a_dialog_opened_from_a_card_returns_to_the_control_that_opened_it() {
+    let mut run = Run::new(Motion::None);
+    let (log, focus) = (run.log.clone(), run.cx.update(|cx| cx.focus_handle()));
+    let kept = focus.clone();
+    run.open_made(dialog("a", move |_, _, cx| {
+        let log = log.clone();
+        button("a", "a", Variant::Outline, Role::Neutral, Size::Md, cx)
+            .track_focus(&kept)
+            .on_press(move |_, _, _| log.borrow_mut().push("a"))
+    }));
+    run.cx.update_window(run.window, |_, window, cx| focus.focus(window, cx)).unwrap();
+    run.open("b", ["b-1", "b-2"], false);
+    run.press("escape");
+    run.cx.update_window(run.window, |_, window, cx| window.simulate_next_frame(cx)).unwrap();
+    run.press("enter");
+    assert_eq!(run.take(), ["a"]);
+}
+
 #[test]
 fn a_layer_declared_in_a_dialog_is_over_it() {
     let mut run = Run::new(Motion::Full);

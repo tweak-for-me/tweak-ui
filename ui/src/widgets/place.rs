@@ -24,7 +24,7 @@ use crate::tokens;
 /// Between the window's edge and a popup.
 pub(crate) const MARGIN: Pixels = px(8.);
 /// Between a nose's tip and what it points at.
-const AIR: Pixels = px(2.);
+const AIR: f32 = 2.;
 
 /// The most a popup shows before it scrolls: all of it where the window has the room.
 pub(crate) fn room(window: &Window) -> Pixels {
@@ -44,7 +44,7 @@ pub(crate) fn positioner(target: Bounds<Pixels>, side: Side, align: Align, gap: 
 /// A `pop_toward` for a popup beside `target`, and the gap to leave.
 pub(crate) fn pop_beside(target: Bounds<Pixels>, cx: &App) -> (Div, Pixels) {
     let (pop, gap) = pop_toward(target, cx);
-    (pop, if tokens(cx).nose { gap + AIR } else { gap })
+    (pop, if tokens(cx).nose { gap + tokens(cx).px(AIR) } else { gap })
 }
 
 /// What to place a popup with a nose by, for one aligned to `target`'s start or end: as wide as the nose needs to stand

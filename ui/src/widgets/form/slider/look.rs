@@ -36,12 +36,13 @@ pub enum SliderLook {
 }
 
 /// Where a slider is drawn, with how many steps, and which way it runs: a horizontal one from the left, a vertical one from
-/// the bottom up. A span is `along` it, from its start, or `across` it, from its top or its left edge, in px.
+/// the bottom up. A span is `along` it, from its start, or `across` it, from its top or its left edge, in px at `zoom`.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
     pub bounds: Bounds<Pixels>,
     pub steps: Option<u8>,
     pub axis: Axis,
+    pub zoom: f32,
 }
 
 impl Frame {
@@ -50,11 +51,15 @@ impl Frame {
     }
 
     fn length(self) -> f32 {
-        f32::from(if self.vertical() { self.bounds.size.height } else { self.bounds.size.width })
+        f32::from(if self.vertical() { self.bounds.size.height } else { self.bounds.size.width }) / self.zoom
     }
 
     fn thickness(self) -> f32 {
-        f32::from(if self.vertical() { self.bounds.size.width } else { self.bounds.size.height })
+        f32::from(if self.vertical() { self.bounds.size.width } else { self.bounds.size.height }) / self.zoom
+    }
+
+    fn px(self, n: f32) -> Pixels {
+        px(n * self.zoom)
     }
 
     /// A bar's thickness: the slider's less what its stick stands out; a caller who sizes the slider sizes the bar.
@@ -64,10 +69,11 @@ impl Frame {
 
     pub(super) fn along(self, at: Point<Pixels>) -> f32 {
         let bounds = self.bounds;
-        f32::from(if self.vertical() { bounds.bottom() - at.y } else { at.x - bounds.left() })
+        f32::from(if self.vertical() { bounds.bottom() - at.y } else { at.x - bounds.left() }) / self.zoom
     }
 
     fn rect(self, along: (f32, f32), across: (f32, f32)) -> Bounds<Pixels> {
+        let px = |n| self.px(n);
         let (long, wide) = (px(along.1 - along.0), px(across.1 - across.0));
         let bounds = self.bounds;
         if self.vertical() {
@@ -96,7 +102,7 @@ impl Frame {
     }
 
     fn corners(self, start: f32, end: f32) -> Corners<Pixels> {
-        let (start, end) = (px(start), px(end));
+        let (start, end) = (self.px(start), self.px(end));
         if self.vertical() {
             Corners { top_left: end, top_right: end, bottom_left: start, bottom_right: start }
         } else {
@@ -258,7 +264,7 @@ impl SliderLook {
         let (before, after) = (first - reach, last + reach);
         let between = (chosen.ranged && last - reach > first + reach).then(|| {
             let span = (first + reach, last - reach);
-            Slab { shown: span, cast: span, lit: true, corners: Corners::all(px(EDGE.min((span.1 - span.0) / 2.))) }
+            Slab { shown: span, cast: span, lit: true, corners: Corners::all(frame.px(EDGE.min((span.1 - span.0) / 2.))) }
         });
         [
             (before > 0.).then(|| Slab {
@@ -304,12 +310,12 @@ impl SliderLook {
             }
             Self::Rail => {
                 let across = (mid - TRACK / 2., mid + TRACK / 2.);
-                window.paint_quad(fill(frame.rect((start, start + width), across), paint.track).corner_radii(px(TRACK / 2.)));
-                window.paint_quad(fill(frame.rect((x_from, x_to), across), paint.lit).corner_radii(px(TRACK / 2.)));
+                window.paint_quad(fill(frame.rect((start, start + width), across), paint.track).corner_radii(frame.px(TRACK / 2.)));
+                window.paint_quad(fill(frame.rect((x_from, x_to), across), paint.lit).corner_radii(frame.px(TRACK / 2.)));
                 for share in knobs {
                     let knob = self.knob(frame, share);
-                    window.paint_drop_shadows(knob, px(THUMB / 2.).into(), std::slice::from_ref(&paint.shadow));
-                    window.paint_quad(fill(knob, paint.thumb).corner_radii(px(THUMB / 2.)));
+                    window.paint_drop_shadows(knob, frame.px(THUMB / 2.).into(), std::slice::from_ref(&paint.shadow));
+                    window.paint_quad(fill(knob, paint.thumb).corner_radii(frame.px(THUMB / 2.)));
                 }
             }
             Self::Bar => {
@@ -329,11 +335,11 @@ impl SliderLook {
                     // The one a stick stands at is under it, and its gap is empty.
                     if knobs.clone().all(|knob| (at - (start + width * knob)).abs() >= REACH) {
                         let color = if (from..=to).contains(&share) { paint.dot_lit } else { paint.dot_unlit };
-                        window.paint_quad(fill(frame.centered(at, DOT, DOT), color).corner_radii(px(DOT / 2.)));
+                        window.paint_quad(fill(frame.centered(at, DOT, DOT), color).corner_radii(frame.px(DOT / 2.)));
                     }
                 }
                 for share in knobs {
-                    window.paint_quad(fill(self.knob(frame, share), paint.lit).corner_radii(px(STICK / 2.)));
+                    window.paint_quad(fill(self.knob(frame, share), paint.lit).corner_radii(frame.px(STICK / 2.)));
                 }
             }
         }

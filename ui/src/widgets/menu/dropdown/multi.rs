@@ -143,9 +143,21 @@ impl Dropdown {
         on_event: impl Fn(MenuEvent, &mut Window, &mut App) + 'static,
         cx: &App,
     ) -> Self {
-        let options = Options::Shared(selection.options().clone(), width);
         let trigger = face(id.into(), &selection, width, cx);
+        Self::multi(trigger, name, selection, width, on_event)
+    }
+
+    /// Like `windowed_multi`, on the caller's own trigger (a `quiet_select` in a row).
+    pub fn multi(
+        trigger: Stateful<Div>,
+        name: impl Into<SharedString>,
+        selection: MultiSelection,
+        width: Pixels,
+        on_event: impl Fn(MenuEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        let options = Options::Shared(selection.options().clone(), width);
         let mut dropdown = Self::make(move |_| trigger, name.into(), options, None, on_event);
+        dropdown.width = Some(width);
         dropdown.shown.multi = Some(selection);
         dropdown
     }

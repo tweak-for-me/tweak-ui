@@ -1,10 +1,9 @@
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful,
-    Window,
+    AnyElement, App, Axis, Div, ElementId, Hsla, InteractiveElement, MouseButton, Pixels, Role as Aria, ScrollHandle, SharedString,
+    Stateful, Window,
     component::input::{MoveDown, MoveUp},
     div,
     prelude::*,
-    px,
 };
 
 use crate::{
@@ -22,9 +21,10 @@ use crate::{
 };
 
 /// A menu row's height and its check column's width.
-pub(crate) const MENU_ROW: Pixels = px(32.);
+/// How tall a row is, and a head over a group of them.
+pub(crate) const MENU_ROW: f32 = 32.;
 pub(super) const CHECK: f32 = 14.;
-pub(super) const HEAD: Pixels = px(28.);
+pub(super) const HEAD: f32 = 28.;
 const INSET: f32 = 2.5;
 
 /// Rows to pick from in `list`, the caller's box: one tab stop, at the row focused, else the current, else the first;
@@ -67,7 +67,7 @@ impl ListBox {
             return list;
         }
         let rest = current.unwrap_or(0).min(count - 1);
-        let rows = crate::widgets::viewport::run(id.clone(), count, Some(rest), offset, key, move |batch, window, cx| {
+        let rows = crate::widgets::viewport::run(id.clone(), Axis::Vertical, count, Some(rest), offset, key, move |batch, window, cx| {
             let stop = batch.iter().position(|(at, _)| *at == rest);
             let keys = batch.iter().map(|(_, key)| key.clone());
             let handles = std::rc::Rc::new(roving::stops(id, keys, stop, window, cx));
@@ -232,12 +232,18 @@ fn child_of(row: usize, heads: &[usize]) -> usize {
 /// A row's look: washed while `selected`, else lit on hover. Its collection gives it a role (`control`) and decides
 /// whether it is a tab stop.
 pub fn list_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful<Div> {
+    washed(div().id(id).flex().items_center(), selected, false, cx)
+}
+
+/// `row` with a list row's corners and wash, but its own hover where it has one.
+pub(in crate::widgets) fn washed(row: Stateful<Div>, selected: bool, own_hover: bool, cx: &App) -> Stateful<Div> {
     let t = tokens(cx);
     let c = t.color;
     // A filled pick marks the row itself and takes a grey wash; a soft one takes the accent's.
     let wash = if t.character.solid_pick { c.selected } else { c.accent.soft };
-    div().id(id).flex().items_center().rounded(t.radius(Radius::Base)).cursor_pointer().map(|row| match selected {
+    row.rounded(t.radius(Radius::Base)).cursor_pointer().map(|row| match selected {
         true => row.bg(wash),
+        false if own_hover => row,
         false => row.hover(move |style| style.bg(c.hover)),
     })
 }
@@ -251,7 +257,7 @@ pub fn flush_row(id: impl Into<ElementId>, selected: bool, cx: &App) -> Stateful
 /// medium size) and trailing parts (`menu_meta`, a chevron). Lit under the pointer; its collection gives it a role and a
 /// press.
 pub fn menu_row(id: impl Into<ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
-    let column = div().w(px(CHECK)).flex_none().when(checked, |column| column.child(check(cx)));
+    let column = div().w(tokens(cx).px(CHECK)).flex_none().when(checked, |column| column.child(check(cx)));
     menu_item(id, checked, cx).child(column)
 }
 
@@ -283,11 +289,11 @@ pub fn menu_control(id: impl Into<ElementId>, name: impl Into<SharedString>, con
 /// `menu_control` in a panel, whose inset is its own; `name` is any element.
 pub fn setting_row(name: impl IntoElement, control: impl IntoElement, cx: &App) -> Div {
     // A name of two lines, or in large text, stands taller.
-    line(cx).h_auto().min_h(MENU_ROW).justify_between().child(name).child(control)
+    line(cx).h_auto().min_h(tokens(cx).px(MENU_ROW)).justify_between().child(name).child(control)
 }
 
 fn line(cx: &App) -> Div {
-    div().flex().flex_none().items_center().h(MENU_ROW).gap(tokens(cx).u(2.5))
+    div().flex().flex_none().items_center().h(tokens(cx).px(MENU_ROW)).gap(tokens(cx).u(2.5))
 }
 
 fn row_box(cx: &App) -> Div {
@@ -307,7 +313,7 @@ pub fn menu_head(text: impl Into<SharedString>, meta: Option<SharedString>, cx: 
         .flex()
         .flex_none()
         .items_center()
-        .h(HEAD)
+        .h(t.px(HEAD))
         .px(t.u(INSET))
         .gap(t.u(2.))
         .text_color(t.color.text_3)

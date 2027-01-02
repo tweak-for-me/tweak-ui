@@ -35,7 +35,7 @@ impl Render for Fields {
                         .required()
                         .hint("Never shown: the error takes its place")
                         .error("Not an email address")
-                        .child(text_field(&self.wrong, "Email").w(px(280.))),
+                        .child(text_field(&self.wrong, "Email").invalid(true).w(px(280.))),
                 ),
             )
     }

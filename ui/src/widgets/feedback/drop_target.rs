@@ -1,11 +1,13 @@
 use gpui_kit::{
-    Div, ElementId, Empty, IntoElement, ParentElement, RenderOnce, Role as Aria, SharedString, Styled, Window, base::StyledExt, div,
-    prelude::*, px,
+    App, Div, ElementId, Empty, IntoElement, ParentElement, RenderOnce, Role as Aria, SharedString, Stateful, Styled, Window,
+    base::StyledExt, div, prelude::*,
 };
 
 use crate::{
     Role, Text, motion, tokens,
     widgets::{
+        button::outline,
+        clipped,
         forward::{bare, element},
         icon, text, tile, title,
     },
@@ -33,6 +35,28 @@ pub fn drop_target(id: impl Into<ElementId>, shown: bool, glyph: &'static str, t
 }
 
 impl DropTarget {
+    /// Add a drop hint at this point in a flex row. The caller takes the drop with `on_drop::<T>`.
+    pub fn row<T: 'static>(row: Stateful<Div>, glyph: Option<&'static str>, hint: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+        const GROUP: &str = "drop-row";
+        if cx.dragged::<T>().is_none() {
+            return row;
+        }
+        let t = tokens(cx);
+        let accent = t.color.accent;
+        let hint = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(t.u(1.5))
+            // A group drag style is only evaluated for children with their own hitbox.
+            .cursor_default()
+            .opacity(0.)
+            .group_drag_over::<T>(GROUP, |style| style.opacity(1.))
+            .when_some(glyph, |hint, path| hint.child(icon(path, 14., accent.ink)))
+            .child(clipped("drop-hint", Text::Hint, hint).min_w_0().text_color(accent.ink));
+        row.group(GROUP).drag_over::<T>(move |style, _, _, _| style.bg(accent.soft).shadow(vec![outline(accent.base)])).child(hint)
+    }
+
     /// Accent by default; a drop that would do nothing says so in another tone.
     pub fn role(mut self, role: Role) -> Self {
         self.role = role;
@@ -62,7 +86,7 @@ impl RenderOnce for DropTarget {
             .aria_label(caption.clone())
             .when_some(detail.clone(), |root, detail| root.aria_description(detail))
             .absolute()
-            .inset(px(INSET))
+            .inset(t.px(INSET))
             .flex()
             .flex_col()
             .items_center()
@@ -77,5 +101,38 @@ impl RenderOnce for DropTarget {
             .children(detail.map(|detail| text(Text::Hint, detail, cx).text_color(t.color.text_2)))
             .refine_style(&style)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{draw, sample};
+    use gpui_kit::{ExternalPaths, FileDropEvent, PlatformInput, point, px};
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn a_drop_goes_to_the_row_under_it_only() {
+        let hit = Rc::new(Cell::new(None));
+        let hits = hit.clone();
+        let (mut cx, window, _) = sample(300., move |_, cx| {
+            div()
+                .flex()
+                .flex_col()
+                .children((0..2).map(|at| {
+                    let hits = hits.clone();
+                    let row = div().id(at).flex().h(px(36.)).child(div().flex_1());
+                    DropTarget::row::<ExternalPaths>(row, None, "Drop here", cx)
+                        .on_drop(move |paths: &ExternalPaths, _, _| hits.set(Some((at, paths.paths().len()))))
+                }))
+                .into_any_element()
+        });
+        let position = point(px(50.), px(53.));
+        let paths = ExternalPaths(["first".into(), "second".into()].into());
+        for event in [FileDropEvent::Entered { position, paths }, FileDropEvent::Pending { position }, FileDropEvent::Submit { position }] {
+            cx.update_window(window, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(event), cx)).unwrap();
+            draw(&mut cx, window);
+        }
+        assert_eq!(hit.get(), Some((1, 2)));
     }
 }

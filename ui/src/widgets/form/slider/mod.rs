@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::{
     AccessibleAction, App, Axis, Bounds, CursorStyle, Deferred, DispatchPhase, ElementId, Entity, HitboxBehavior, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, RenderOnce, Role as Aria, ScrollEvent, ScrollSource, SharedString,
-    Styled, TouchPhase, Window, base::Align, canvas, div, prelude::*, px,
+    Styled, TouchPhase, Window, base::Align, canvas, div, prelude::*, px, zoom,
 };
 use gpui_kit::{Div, FocusHandle, Stateful, base::StyledExt};
 
@@ -224,20 +224,23 @@ impl RenderOnce for Slider {
         let Self { id, name, low, value, range, steps, wheel, look, axis, label, muted, disabled, on_change, mut root } = self;
         let t = tokens(cx);
         let look = SliderLook::resolve(look, steps, t.character.ticks);
-        let control = t.character.controls[Size::Md as usize].height;
+        let zoom = zoom();
+        let thickness = t.px(look.thickness(t.character.controls[Size::Md as usize].height / zoom));
+        let length = look.length(steps, axis).map(|length| t.px(length));
         let share = |value| share_of(range, steps, value);
         let chosen = low.map_or(Chosen::upto(share(value)), |low| Chosen::between(share(low), share(value)));
         let box_of = |root, cx: &App| {
-            told(ring(root, false, cx), 0, chosen, range, axis).map(|shown| match (look.length(steps, axis), axis) {
-                (None, _) => shown.w_full().h(px(look.thickness(control))),
-                (Some(length), Axis::Horizontal) => shown.flex_none().w(px(length)).h(px(look.thickness(control))),
-                (Some(length), Axis::Vertical) => shown.flex_none().h(px(length)).w(px(look.thickness(control))),
+            told(ring(root, false, cx), 0, chosen, range, axis).map(|shown| match (length, axis) {
+                (None, _) => shown.w_full().h(thickness),
+                (Some(length), Axis::Horizontal) => shown.flex_none().w(length).h(thickness),
+                (Some(length), Axis::Vertical) => shown.flex_none().h(length).w(thickness),
             })
         };
         if disabled {
             let (root, style) = bare(root);
             let paint = Paint::of(chosen, muted, t);
-            let paint_only = canvas(|_, _, _| (), move |bounds, (), window, _| look.paint(Frame { bounds, steps, axis }, &paint, window));
+            let paint_only =
+                canvas(|_, _, _| (), move |bounds, (), window, _| look.paint(Frame { bounds, steps, axis, zoom }, &paint, window));
             // A press of any button would focus it, as it is focusable.
             return box_of(root, cx)
                 .child(paint_only.size_full())
@@ -286,7 +289,7 @@ impl RenderOnce for Slider {
                 window.insert_hitbox(bounds, HitboxBehavior::Normal)
             },
             move |bounds: Bounds<Pixels>, hitbox, window, _| {
-                let frame = Frame { bounds, steps, axis };
+                let frame = Frame { bounds, steps, axis, zoom };
                 look.paint(frame, &paint, window);
                 window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
 
@@ -377,16 +380,16 @@ impl RenderOnce for Slider {
             .zip(seen)
             .and_then(|(label, seen)| {
                 let keyed = window.last_input_was_keyboard() && handles.iter().take(knobs).any(|handle| handle.is_focused(window));
-                let frame = Frame { bounds: seen.read(cx).bounds().filter(|_| grabbed || keyed)?, steps, axis };
+                let frame = Frame { bounds: seen.read(cx).bounds().filter(|_| grabbed || keyed)?, steps, axis, zoom };
                 let side = if axis == Axis::Vertical { Side::Right } else { Side::Top };
                 Some(displayed.knobs().map(|share| bubble(look.knob(frame, share), label(real(range, share)), side, cx)).collect())
             })
             .unwrap_or_default();
         let second = chosen.ranged.then(|| {
             let high = div().id((id, "high")).absolute().size_full().role(Aria::Slider).aria_label(name).track_focus(&handles[1]);
-            moved_by(told(ring(high, false, cx), 1, chosen, range, axis), 1, &nudge)
+            moved_by(told(ring(high, false, cx), 1, chosen, range, axis), 1, axis, &nudge)
         });
-        moved_by(shown.track_focus(&handles[0]), 0, &nudge).children(bubbles).children(second)
+        moved_by(shown.track_focus(&handles[0]), 0, axis, &nudge).children(bubbles).children(second)
     }
 }
 
@@ -421,11 +424,15 @@ fn told(element: Stateful<Div>, knob: usize, chosen: Chosen, range: (f32, f32), 
 }
 
 /// `element` with the arrows and assistive tech's steps that move `knob`.
-fn moved_by(element: Stateful<Div>, knob: usize, nudge: &Nudge) -> Stateful<Div> {
+fn moved_by(element: Stateful<Div>, knob: usize, axis: Axis, nudge: &Nudge) -> Stateful<Div> {
     let (keys, up, down) = (nudge.clone(), nudge.clone(), nudge.clone());
+    // From afar the other axis is the way to the next control.
+    let far = zoom() == crate::FAR;
     element
         .on_key_down(move |event, window, cx| {
             let by = match event.keystroke.key.as_str() {
+                "up" | "down" if far && axis == Axis::Horizontal => return,
+                "left" | "right" if far && axis == Axis::Vertical => return,
                 "left" | "down" => -1.,
                 "right" | "up" => 1.,
                 _ => return,

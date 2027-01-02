@@ -7,7 +7,6 @@ use gpui_kit::{
     App, Deferred, Div, ElementId, Entity, FocusHandle, Focusable, Pixels, ScrollHandle, SharedString, Stateful, Window,
     base::{Align, ElementExt, PopoverState},
     prelude::*,
-    px,
 };
 use rustc_hash::FxHashMap;
 
@@ -29,7 +28,7 @@ use crate::{
 };
 
 /// A branch's list, at least.
-const BRANCH: Pixels = px(180.);
+const BRANCH: f32 = 180.;
 
 /// Whether a menu is open, as its caller says, and who hears what it asks.
 pub(super) type Kept = (bool, Handler<bool>);
@@ -237,7 +236,7 @@ impl Commands {
         let focus = self.held.update(cx, |held, cx| held.inside.get_or_insert_with(|| cx.focus_handle()).clone());
         let scroll = self.held.read(cx).scrolls.get(&at).cloned().unwrap_or_default();
         let (escape, left) = (self.leaves_branch(), self.leaves_branch());
-        let list = bare_list(("branch", at), BRANCH, LIST.min(room(window)), &scroll, cx)
+        let list = bare_list(("branch", at), tokens(cx).px(BRANCH), tokens(cx).px(LIST).min(room(window)), &scroll, cx)
             .on_action(move |_: &Dismiss, window, cx| escape(window, cx))
             .on_key_down(move |event, window, cx| match event.keystroke.key.as_str() {
                 "left" => {

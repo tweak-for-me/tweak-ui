@@ -86,7 +86,7 @@ pub fn set_glide(strength: Duration, cx: &mut App) {
 
 /// Puts the wheel's glide in force under the theme's level, once there is one. The system's reduced motion is GPUI's to add.
 pub(crate) fn glide(cx: &mut App) {
-    let Some(level) = cx.try_global::<Current>().map(|current| current.0.motion) else { return };
+    let Some(level) = cx.try_global::<Current>().map(|current| current.near.motion) else { return };
     let strength = cx.try_global::<Glide>().map_or(GLIDE, |glide| glide.0);
     cx.set_smooth_wheel(if level == Motion::Full { strength } else { Duration::ZERO });
 }
@@ -103,6 +103,22 @@ pub fn cycle(id: impl Into<TransitionId>, period: Duration, window: &mut Window,
     let elapsed = now.saturating_duration_since(*started.read(cx));
     window.request_animation_frame();
     Some(Timing::new(period).iterations(IterationCount::Infinite).ease(Easing::EaseInOut).sample(elapsed).directed_progress)
+}
+
+/// How much of `time` (0 to 1) has passed since `on`, at an even pace and at every level of motion: it tells how long to
+/// wait. Off, none has.
+pub fn passed(id: impl Into<TransitionId>, on: bool, time: Duration, window: &mut Window, cx: &mut App) -> f32 {
+    let now = cx.background_executor().now();
+    let since = window.use_keyed_state(id.into(), cx, |_, _| None);
+    let from = since.update(cx, |since, _| {
+        *since = on.then(|| since.unwrap_or(now));
+        *since
+    });
+    let past = from.map_or(0., |from| (now.saturating_duration_since(from).as_secs_f32() / time.as_secs_f32()).min(1.));
+    if on && past < 1. {
+        window.request_animation_frame();
+    }
+    past
 }
 
 fn entering(id: impl Into<TransitionId>, kind: Kind, window: &mut Window, cx: &mut App) -> f32 {
@@ -171,11 +187,13 @@ pub fn mix(from: Hsla, to: Hsla, progress: f32) -> Hsla {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use gpui_kit::{Context, IntoElement, Render, TestAppContext, div, prelude::*};
     use tweak_theme::Knobs;
 
     use super::*;
-    use crate::testing::{app, draw, set_knobs, window_of};
+    use crate::testing::{app, draw, sample, set_knobs, window_of};
 
     /// What `fade` and `slide` say while a view is drawn toward `on`.
     struct Moves {
@@ -208,6 +226,26 @@ mod tests {
         cx.executor().advance_clock(SLIDE / 4);
         draw(&mut cx, window);
         view.read_with(&cx, |view, _| view.seen).unwrap()
+    }
+
+    #[test]
+    fn what_has_passed_is_even_at_every_level_and_starts_anew() {
+        let (on, seen) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0.)));
+        let (view_on, view_seen) = (on.clone(), seen.clone());
+        let (mut cx, window, _) = sample(10., move |window, cx| {
+            view_seen.set(passed("held", view_on.get(), Duration::from_secs(1), window, cx));
+            div().into_any_element()
+        });
+        cx.update(|cx| set_knobs(cx, Knobs { motion: Motion::None, ..Knobs::default() }));
+        let mut at = |held, later| {
+            on.set(held);
+            cx.executor().advance_clock(Duration::from_millis(later));
+            cx.update(|cx| cx.refresh_windows());
+            draw(&mut cx, window);
+            (seen.get() * 100f32).round()
+        };
+        assert_eq!([at(true, 0), at(true, 500), at(true, 900)], [0., 50., 100.]);
+        assert_eq!([at(false, 0), at(true, 100)], [0., 0.], "let go, it is forgotten");
     }
 
     /// What `cycle` says as the clock runs, a second a loop, at `motion`.

@@ -51,9 +51,31 @@ pub enum EffectKind {
     Snow,
     Cap,
     Garland,
+    Shader,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Fork: a host-compiled effect. The vertex and pixel shaders share b2 (`LayerParams`).
+#[derive(Clone, Debug)]
+pub struct EffectShader {
+    /// Locally compiled SM5 code. Never pass bytes supplied by a package.
+    pub vertex: Arc<[u8]>,
+    /// Returns premultiplied sRGB.
+    pub pixel: Arc<[u8]>,
+    /// The vertex shader places this many strips of four vertices.
+    pub count: u32,
+    /// Accent, page, ink and panel, straight sRGB.
+    pub colors: [[f32; 4]; 4],
+    /// Parameters supplied by the host.
+    pub numbers: [f32; 16],
+}
+
+/// Fork: one stack of shader layers per style slot. Refresh windows when replacing it.
+#[derive(Default)]
+pub struct EffectShaders(pub Vec<Vec<Arc<EffectShader>>>);
+
+impl crate::Global for EffectShaders {}
+
+#[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct PaintEffect {
     pub order: DrawOrder,
@@ -62,6 +84,7 @@ pub struct PaintEffect {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub kind: EffectKind,
+    pub shader: Option<Arc<EffectShader>>,
     pub count: u32,
     pub params: [f32; 4],
     pub opacity: f32,
@@ -231,6 +254,7 @@ impl Window {
             bounds: self.snap_bounds(bounds),
             content_mask: self.snapped_content_mask(),
             kind,
+            shader: None,
             count,
             params,
             opacity: self.element_opacity(),
@@ -239,6 +263,39 @@ impl Window {
         self.next_frame
             .scene
             .insert_primitive(Primitive::Effect(painted));
+    }
+
+    /// Fork: paint a host's shader stack in order, between the fill and content of a styled face.
+    pub fn paint_shaders(&mut self, bounds: Bounds<Pixels>, radius: Pixels, slot: u8, cx: &App) {
+        self.invalidator.debug_assert_paint();
+        let Some(layers) = cx
+            .try_global::<EffectShaders>()
+            .and_then(|all| all.0.get(slot as usize))
+        else {
+            return;
+        };
+        if bounds.is_empty() || layers.is_empty() || !self.platform_window.supports_effects() {
+            return;
+        }
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        for shader in layers {
+            let effect = PaintEffect {
+                order: 0,
+                reach: bounds,
+                bounds,
+                content_mask,
+                kind: EffectKind::Shader,
+                count: shader.count,
+                shader: Some(shader.clone()),
+                params: [radius.0, 0., 0., 0.],
+                opacity: self.element_opacity(),
+                scale: self.scale_factor(),
+            };
+            self.next_frame
+                .scene
+                .insert_primitive(Primitive::Effect(effect));
+        }
     }
 
     /// The element's id path and its turn among the caps that share it: a drift told apart by these keeps its shape
@@ -321,6 +378,40 @@ mod tests {
             window.draw(cx).clear(cx);
             assert_eq!(window.rendered_frame.scene.effects.len(), 5);
             assert_eq!(faces(&window.rendered_frame.scene), before);
+        });
+    }
+
+    #[gpui::test]
+    fn a_replayed_face_keeps_its_program_and_opacity_after_a_stack_change(cx: &mut TestAppContext) {
+        struct Face;
+        impl Render for Face {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut face = div().size(px(40.)).bg(rgb(1));
+                face.style().effect_slot = Some(0);
+                div().opacity(0.5).child(face)
+            }
+        }
+        let (_, cx) = cx.add_window_view(|_, _| Face);
+        cx.update(|window, cx| {
+            let shader = Arc::new(EffectShader {
+                vertex: Arc::from([0]),
+                pixel: Arc::from([1]),
+                count: 8,
+                colors: [[0.; 4]; 4],
+                numbers: [0.; 16],
+            });
+            cx.set_global(EffectShaders(vec![vec![shader.clone()]]));
+            window.draw(cx).clear(cx);
+            let mut replay = Scene::default();
+            let scene = &window.rendered_frame.scene;
+            replay.replay(0..scene.len(), scene);
+            replay.finish();
+            cx.set_global(EffectShaders::default());
+            window.draw(cx).clear(cx);
+            assert!(window.rendered_frame.scene.effects.is_empty());
+            let face = &replay.effects[0];
+            assert!(Arc::ptr_eq(face.shader.as_ref().unwrap(), &shader));
+            assert_eq!((face.count, face.opacity), (8, 0.5));
         });
     }
 

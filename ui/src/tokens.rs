@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use gpui_kit::{BackdropFilter, BoxShadow, Font, FontFallbacks, Hsla, Pixels, SharedString, px};
-use tweak_theme::{self as theme, Character, Metrics, Motion, Palette, Popup, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Theme, Type};
+use tweak_theme::{
+    self as theme, Character, Metrics, Motion, Palette, Popup, Radius, Rgba, SYSTEM_FONT, Shadow, StageLook, Text, Theme, Type,
+};
 
 /// A surface as drawn: `panel`, `pop` and `bar` only apply it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,12 +40,18 @@ pub struct Tokens {
     pub stage: Arc<StageLook<Hsla>>,
     pub decor: theme::Decor,
     metrics: Metrics,
+    zoom: f32,
     font: SharedString,
     mono: SharedString,
     fallbacks: Option<FontFallbacks>,
 }
 
 impl Tokens {
+    /// The same look seen from afar, its sizes `zoom` times as large (`far`).
+    pub(crate) fn afar(&self, theme: &Theme, zoom: f32) -> Self {
+        Self { zoom, stage: self.stage.clone(), ..Self::new(&theme.scaled(zoom)) }
+    }
+
     pub fn new(theme: &Theme) -> Self {
         let m = &theme.material;
         Self {
@@ -58,6 +66,7 @@ impl Tokens {
             stage: Arc::new(theme.stage.map(hsla)),
             decor: theme.decor,
             metrics: theme.metrics,
+            zoom: 1.,
             font: family(&theme.font),
             mono: family(&theme.mono),
             fallbacks: (!theme.fallbacks.is_empty())
@@ -101,9 +110,20 @@ impl Tokens {
         px(self.metrics.u(n))
     }
 
+    /// `n` px of the theme's scale, for a size no token names: a glyph, a thumb, a row. A hairline is `px(1.)` at any.
+    pub fn px(&self, n: f32) -> Pixels {
+        px(n * self.zoom)
+    }
+
     /// A text step named by its size at the style's body.
     pub fn text(&self, step: f32) -> Pixels {
         px(self.metrics.text(step))
+    }
+
+    /// The height of one line of `role`.
+    pub fn line(&self, role: Text) -> Pixels {
+        let face = self.character.of_text(role);
+        self.text(face.size) * face.leading
     }
 
     pub fn radius(&self, step: Radius) -> Pixels {

@@ -148,6 +148,23 @@ impl Entrance {
         overlay(place.child(OnItsWay { entrance, popup: popup.into_any_element(), beside: true, last: None }))
     }
 
+    /// A far select stands over the screen instead of trying to fit beside its trigger.
+    pub(crate) fn centered(self, target: Bounds<Pixels>, popup: impl IntoElement, window: &Window, cx: &App) -> Deferred {
+        use gpui_kit::{Anchor, base::Positioner, div, prelude::*};
+        let viewport = window.viewport_size();
+        let shade = div()
+            .w(viewport.width)
+            .h(viewport.height)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(tokens(cx).color.scrim)
+            .opacity(self.opacity())
+            .when(self.open, |s| s.occlude());
+        let list = self.out_of(target).draws(popup);
+        overlay(Positioner::corner(Anchor::TopLeft, Default::default()).margin(px(0.)).child(shade.child(list)))
+    }
+
     /// `popup` on its way, where it is laid out: its opacity is the caller's to give it.
     pub(crate) fn draws(self, popup: impl IntoElement) -> impl IntoElement {
         OnItsWay { entrance: self, popup: popup.into_any_element(), beside: false, last: None }

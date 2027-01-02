@@ -1,5 +1,6 @@
 //! A stage effect paints behind the page, on controls and over the page. Decor is independent of the stage.
 
+mod layers;
 mod new_year;
 mod snow;
 
@@ -8,6 +9,8 @@ use tweak_theme::{Decor, Effect};
 
 use crate::{motion, tokens};
 
+pub(crate) use layers::recolor;
+pub use layers::{At, Layer, behind, set_layers};
 pub use new_year::garland;
 pub use snow::snowfall;
 
@@ -32,7 +35,16 @@ pub(crate) enum Surface {
 }
 
 pub(crate) trait Decorate: Styled + Sized {
-    fn decorate(self, surface: Surface, cx: &App) -> Self {
+    fn decorate(mut self, surface: Surface, cx: &App) -> Self {
+        let at = match surface {
+            Surface::SolidButton => At::Button,
+            Surface::Callout => At::Callout,
+            Surface::Panel => At::Panel,
+            Surface::Dialog => At::Dialog,
+        };
+        if layers::active(at, cx) {
+            self.style().effect_slot = Some(at as u8);
+        }
         match tokens(cx).stage.effect {
             Some(Effect::Snow) => snow::cap(self, surface),
             None => self,
@@ -46,10 +58,12 @@ impl<E: Styled> Decorate for E {}
 pub fn foreground(top: Pixels, bottom: Pixels, covered: bool, cx: &App) -> Option<Div> {
     let t = tokens(cx);
     let decor = if covered { Decor::None } else { t.decor };
-    if decor == Decor::None && t.stage.effect.is_none() {
+    let over = !covered && layers::active(At::Over, cx);
+    if !over && decor == Decor::None && t.stage.effect.is_none() {
         return None;
     }
-    let layer = div().absolute().inset_0();
+    use gpui_kit::prelude::*;
+    let layer = div().absolute().inset_0().when(over, |l| l.child(layers::stack(At::Over)));
     let (layer, lamps) = match decor {
         Decor::None => (layer, px(0.)),
         Decor::NewYear => new_year::lights(layer, top),

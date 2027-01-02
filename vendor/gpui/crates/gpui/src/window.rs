@@ -1075,6 +1075,8 @@ pub(crate) struct DeferredDraw {
     /// Fork: it was declared in a subtree that takes no input, whose outlines are drawn at an opacity.
     inert: bool,
     outlines: f32,
+    /// Fork: [`crate::zoom`] where it was declared.
+    zoom: f32,
 }
 
 pub(crate) struct Frame {
@@ -4885,6 +4887,7 @@ impl Window {
                 self.deferred_priority = Some(priority);
                 self.inert = self.next_frame.deferred_draws[deferred_draw_ix].inert;
                 self.outlines = self.next_frame.deferred_draws[deferred_draw_ix].outlines;
+                let zoom = self.next_frame.deferred_draws[deferred_draw_ix].zoom;
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -4895,7 +4898,7 @@ impl Window {
                             window.with_rem_size(Some(rem_size), |window| {
                                 window.with_absolute_element_offset(absolute_offset, |window| {
                                     window.with_content_mask(content_mask, |window| {
-                                        element.prepaint(window, cx);
+                                        crate::with_zoom(zoom, || element.prepaint(window, cx));
                                     });
                                 });
                             });
@@ -4954,7 +4957,7 @@ impl Window {
                     self.with_rendered_view(deferred_draw.current_view, |window| {
                         window.with_content_mask(content_mask, |window| {
                             window.with_rem_size(Some(deferred_draw.rem_size), |window| {
-                                element.paint(window, cx);
+                                crate::with_zoom(deferred_draw.zoom, || element.paint(window, cx));
                             });
                         })
                     })
@@ -5042,6 +5045,7 @@ impl Window {
                     accessed_entities: deferred_draw.accessed_entities.clone(),
                     inert: deferred_draw.inert,
                     outlines: deferred_draw.outlines,
+                    zoom: deferred_draw.zoom,
                 }),
         );
     }
@@ -5561,6 +5565,7 @@ impl Window {
             accessed_entities: FxHashSet::default(),
             inert: self.inert,
             outlines: self.outlines,
+            zoom: crate::zoom(),
         });
     }
 

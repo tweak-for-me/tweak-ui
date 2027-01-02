@@ -1,5 +1,5 @@
 use gpui_kit::base::StyledExt;
-use gpui_kit::{AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*};
 
 use crate::{
     Text, tokens,
@@ -69,7 +69,7 @@ impl RenderOnce for Field {
             .child(
                 div()
                     .flex()
-                    .gap(px(3.))
+                    .gap(t.px(3.))
                     .child(name(label, cx))
                     .when(required, |caption| caption.child(text(Text::Name, "*", cx).text_color(danger))),
             )

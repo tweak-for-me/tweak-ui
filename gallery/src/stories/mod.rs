@@ -1,16 +1,21 @@
 //! The stories: samples of a kit control on the canvas, each a small view with its own state, in the kit's folders.
 
 mod button;
+mod card;
 mod collapsible;
 mod dialog;
 mod edge_toast;
+mod far;
 mod feedback;
 mod form;
 mod genie;
 mod grip;
+mod list;
+mod media;
 mod menu;
 mod nav;
 mod popover;
+mod strict;
 mod surface;
 mod text;
 mod toast;
@@ -44,11 +49,23 @@ const fn story(group: &'static str, name: &'static str, make: fn(&mut Window, &m
 /// In the sidebar's order: a group's stories together.
 pub static STORIES: &[Story] = &[
     story("Text", "Roles", text::make),
+    story("Text", "Strict markdown", strict::make),
     story("Surface", "Surfaces", surface::make),
+    story("Surface", "Card", card::make),
     story("Surface", "Grip", grip::make),
+    story("Surface", "Far view", far::make),
+    story("Picture", "Picture", media::picture::make),
+    story("Picture", "Miniature", media::miniature::make),
+    story("Picture", "Tile", media::tile::make),
+    story("Picture", "Grid", media::grid::make),
+    story("Picture", "Row", media::row::make),
+    story("List", "Pinned", list::pinned::make),
+    story("List", "Table", list::table::make),
+    story("List", "Sortable", list::sortable::make),
     story("Button", "Button", button::make),
     story("Form", "Checkbox", form::checkbox::make),
     story("Form", "Check tile", form::check_tile::make),
+    story("Form", "Chips", form::chips::make),
     story("Form", "Radio group", form::radio::make),
     story("Form", "Switch", form::switch::make),
     story("Form", "Segmented", form::segmented::make),
@@ -58,6 +75,7 @@ pub static STORIES: &[Story] = &[
     story("Form", "Input", form::input::make),
     story("Form", "Textarea", form::textarea::make),
     story("Form", "Swatch", form::swatch::make),
+    story("Menu", "Search", menu::search::make),
     story("Menu", "Dropdown", menu::dropdown::make),
     story("Menu", "Button menu", menu::button::make),
     story("Menu", "List box", menu::list::make),
@@ -65,9 +83,12 @@ pub static STORIES: &[Story] = &[
     story("Nav", "Tabs", nav::tabs::make),
     story("Nav", "Steps", nav::steps::make),
     story("Nav", "Pager", nav::pager::make),
+    story("Nav", "Hints", nav::hints::make),
+    story("Feedback", "Status strip", feedback::status_strip::make),
     story("Feedback", "Progress", feedback::progress::make),
     story("Feedback", "Callout", feedback::callout::make),
     story("Feedback", "Drop target", feedback::drop_target::make),
+    story("Feedback", "Empty", feedback::empty::make),
     story("Disclosure", "Collapsible", collapsible::make),
     story("Overlay", "Dialog", dialog::make),
     story("Overlay", "Toast", toast::make),

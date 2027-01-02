@@ -1,8 +1,7 @@
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, IntoElement, ObjectFit, ParentElement, Pixels, SharedString,
-    Styled, StyledImage, TextTransform,
+    App, Div, ElementId, FontWeight, HighlightStyle, Hsla, ParentElement, Pixels, SharedString, Styled, TextTransform,
     component::text::{TextView, TextViewStyle},
-    div, img, px, relative, rems,
+    div, relative, rems,
 };
 
 use tweak_theme::Type;
@@ -60,46 +59,12 @@ pub fn tile(role: Role, side: f32, cx: &App) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(side))
+        .size(t.px(side))
         .rounded(t.radius(Radius::Base))
         .border_1()
         .border_color(tone.edge)
         .bg(tone.soft)
         .text_color(tone.ink)
-}
-
-/// An item's art, or its initials (the first letters of its first two words, in `face`) while there is none, it loads
-/// or it fails: a `side` px square beside its name.
-pub fn cover(name: &str, art: Option<ImageSource>, side: f32, face: Text, cx: &App) -> Div {
-    let t = tokens(cx);
-    let initials: SharedString =
-        name.split_whitespace().filter_map(|word| word.chars().next()).take(2).flat_map(char::to_uppercase).collect::<String>().into();
-    let radius = t.radius(Radius::Sm);
-    // The letters only while the art loads or fails: a picture's clear parts show the frame, not them.
-    let letters = move || div().size_full().flex().items_center().justify_center().child(initials.clone()).into_any_element();
-    let shown = match art {
-        Some(art) => img(art)
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-            .rounded((radius - px(1.)).max(px(0.)))
-            .with_loading(letters.clone())
-            .with_fallback(letters)
-            .into_any_element(),
-        None => letters(),
-    };
-    styled(div(), face, t)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(side))
-        .overflow_hidden()
-        .rounded(radius)
-        .border_1()
-        .border_color(t.color.stroke_1)
-        .bg(t.color.neutral.soft)
-        .text_color(t.color.text_3)
-        .child(shown)
 }
 
 /// A value read off something live after its key, "SENT 99,999": the key an eyebrow, the value in code's face and
@@ -127,7 +92,8 @@ pub fn ring(color: impl Into<Hsla>, side: f32, cx: &App) -> Div {
 }
 
 fn mark(side: f32, cx: &App) -> Div {
-    div().flex_none().size(px(side)).rounded(tokens(cx).radius(Radius::Full))
+    let t = tokens(cx);
+    div().flex_none().size(t.px(side)).rounded(t.radius(Radius::Full))
 }
 
 /// Markdown as a text of the theme: the Body role for its paragraphs, its headings from the roles above it, links in the
@@ -148,7 +114,7 @@ pub fn markdown_as(id: impl Into<ElementId>, source: impl Into<SharedString>, ro
         _ => body,
     };
     let code = HighlightStyle { background_color: Some(t.color.sunken), ..Default::default() };
-    let style = TextViewStyle::default().paragraph_gap(rems(t.u(3.) / px(16.))).heading_font_size(heading).inline_code(code);
+    let style = TextViewStyle::default().paragraph_gap(rems(t.u(3.) / t.px(16.))).heading_font_size(heading).inline_code(code);
     let view = TextView::markdown(id, source).style(style).selectable(true).on_link_click(|_, _, _, _| {});
     styled(view, role, t).text_color(t.color.text_2)
 }

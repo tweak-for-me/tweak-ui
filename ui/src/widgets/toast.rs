@@ -1,13 +1,15 @@
 //! One host per window root. gpui-base owns toast transitions and stack layout; the kit schedules idle wakes.
 
+mod bar;
 mod card;
+mod content;
 mod placement;
 
-use std::{collections::HashMap, rc::Rc, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use gpui_kit::{
-    App, AppContext, Context, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, ScrollHandle, SharedString, Styled,
-    Task, WeakEntity, WeakFocusHandle, Window,
+    App, AppContext, Context, Entity, FocusHandle, IntoElement, ParentElement, Render, RenderOnce, ScrollHandle, Styled, Task, WeakEntity,
+    WeakFocusHandle, Window,
     base::{Toast as Root, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState, ToastTransitionStatus},
     div,
     prelude::*,
@@ -25,114 +27,15 @@ use crate::{
     },
 };
 
+use bar::Bars;
+use content::Action;
+pub use content::{Toast, note, toast};
 #[cfg(test)]
 use placement::MARGIN;
 pub use placement::Spot;
 
 /// How many show at once; the older ones are hidden, and still run out their time.
 const SHOWN: usize = 5;
-const TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Clone)]
-struct Action {
-    label: SharedString,
-    glyph: Option<&'static str>,
-    act: Callback,
-}
-
-/// A window notification with up to two actions.
-#[derive(Clone)]
-pub struct Toast {
-    title: Option<SharedString>,
-    description: Option<SharedString>,
-    glyph: Option<&'static str>,
-    role: Role,
-    timeout: Option<Duration>,
-    actions: Vec<Action>,
-}
-
-/// A toast with a title; `.description(..)` adds a line under it.
-pub fn toast(title: impl Into<SharedString>) -> Toast {
-    Toast { title: Some(title.into()), description: None, ..note("") }
-}
-
-/// A toast of a description alone.
-pub fn note(description: impl Into<SharedString>) -> Toast {
-    Toast {
-        title: None,
-        description: Some(description.into()),
-        glyph: None,
-        role: Role::Neutral,
-        timeout: Some(TIMEOUT),
-        actions: Vec::new(),
-    }
-}
-
-impl Toast {
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// An svg of the app's assets before the text, in place of its tone's.
-    pub fn icon(mut self, path: &'static str) -> Self {
-        self.glyph = Some(path);
-        self
-    }
-
-    /// Its tone: its glyph's color, and a stock glyph for success, warning, danger and info.
-    pub fn role(mut self, role: Role) -> Self {
-        self.role = role;
-        self
-    }
-
-    /// How long it stays, while the pointer and the focus are away; five seconds by default.
-    pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// It stays until it is dismissed.
-    pub fn sticky(mut self) -> Self {
-        self.timeout = None;
-        self
-    }
-
-    /// Dismiss, then run `act`. Of two actions the second is primary.
-    pub fn action(mut self, label: impl Into<SharedString>, act: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.actions.push(Action { label: label.into(), glyph: None, act: Rc::new(act) });
-        self
-    }
-
-    /// An action with a leading glyph on the card. The edge look keeps the label alone.
-    pub fn action_with_icon(
-        mut self,
-        label: impl Into<SharedString>,
-        path: &'static str,
-        act: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.actions.push(Action { label: label.into(), glyph: Some(path), act: Rc::new(act) });
-        self
-    }
-
-    fn words(&self) -> (SharedString, Option<SharedString>) {
-        match (&self.title, &self.description) {
-            (Some(title), detail) => (title.clone(), detail.clone()),
-            (None, description) => (description.clone().unwrap_or_default(), None),
-        }
-    }
-
-    fn settled(mut self) -> Self {
-        let clean = |s: SharedString| {
-            let trimmed = s.trim_end();
-            if trimmed.len() == s.len() && !s.contains("\r\n") { s } else { trimmed.replace("\r\n", "\n").into() }
-        };
-        // An explicit blank line still reserves the edge layout's detail slot.
-        self.title = self.title.filter(|s| !s.is_empty()).map(clean);
-        self.description = self.description.filter(|s| !s.is_empty()).map(clean);
-        self
-    }
-}
 
 /// A shown toast's, to take it away before its time.
 #[derive(Clone)]
@@ -145,7 +48,8 @@ impl ToastHandle {
     /// It is there and not leaving.
     pub fn is_up(&self, cx: &App) -> bool {
         self.host.upgrade().is_some_and(|host| {
-            let mut shown = host.read(cx).manager.iter();
+            let host = host.read(cx);
+            let mut shown = host.manager.iter().chain(host.bars.manager.iter());
             shown.any(|(id, _, status)| *id == self.id && status != ToastTransitionStatus::Ending)
         })
     }
@@ -189,6 +93,7 @@ impl Toasts {
             scroll: ScrollHandle::new(),
             fresh: true,
             focus: cx.focus_handle(),
+            bars: Bars::new(cx),
             next: 0,
             spot: Spot::default(),
             look: ToastLook::default(),
@@ -261,6 +166,7 @@ struct Host {
     /// `state` has no hover/expansion from an earlier stack, avoiding default reallocations when empty.
     fresh: bool,
     focus: FocusHandle,
+    bars: Bars,
     next: u64,
     spot: Spot,
     look: ToastLook,
@@ -275,15 +181,22 @@ impl Host {
             (self.manager, self.snaps) = (ToastManager::new(motion(cx)), snaps);
         }
         let options = ToastOptions { timeout: toast.timeout };
-        self.manager.push(id, toast.settled(), options, cx.background_executor().now());
+        match toast.bar {
+            Some(_) => self.bars.push(id, toast.settled(), cx),
+            None => drop(self.manager.push(id, toast.settled(), options, cx.background_executor().now())),
+        }
         cx.notify();
         id
     }
 
-    fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.manager.dismiss(&id, cx.background_executor().now()) {
+    /// Whether it was there and not leaving.
+    fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        let first = self.manager.dismiss(&id, now) || self.bars.manager.dismiss(&id, now);
+        if first {
             cx.notify();
         }
+        first
     }
 
     // No frames arrive during a hold. Charge elapsed time against the previous frame's state.
@@ -324,25 +237,33 @@ impl Host {
 
     /// Only the first press on a leaving toast acts.
     fn dismiss_pressed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let first = self.manager.dismiss(&id, cx.background_executor().now());
-        if first {
-            cx.notify();
-        }
+        let first = self.dismiss(id, cx);
         if let Some(back) = self.back.as_ref().and_then(WeakFocusHandle::upgrade) {
             back.focus(window, cx);
         }
         first
+    }
+
+    /// An action of toast `id`: it goes, then `act` runs, which may push another toast or open a dialog: after the focus
+    /// is back.
+    fn act(&mut self, id: u64, act: Callback, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dismiss_pressed(id, window, cx) {
+            window.defer(cx, move |window, cx| act(window, cx));
+        }
     }
 }
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.contains_focused(window, cx);
-        if !focused {
+        if !focused && !self.bars.focus.contains_focused(window, cx) {
             self.back = window.focused(cx).map(|focus| focus.downgrade());
         }
         let now = cx.background_executor().now();
         self.advance(now);
+        let edge = self.look == ToastLook::Edge;
+        let spot = if edge { self.spot.sided() } else { self.spot };
+        let (bars, lift) = self.draw_bars(spot, window, cx);
         if self.manager.is_empty() {
             if !std::mem::replace(&mut self.fresh, true) {
                 // The pointer that was on the last stack is not on the next.
@@ -350,7 +271,7 @@ impl Render for Host {
                 self.scroll = ScrollHandle::new();
                 self.wake = None;
             }
-            return div().into_any_element();
+            return div().children(bars);
         }
         self.fresh = false;
         // The stack takes the focus in its draw: a frame more reads it, or a toast left held would never time out.
@@ -365,8 +286,6 @@ impl Render for Host {
             window.request_animation_frame();
         }
         self.wake_at(now, cx);
-        let edge = self.look == ToastLook::Edge;
-        let spot = if edge { self.spot.sided() } else { self.spot };
         let mut layout = motion(cx);
         // Tab reveals its destination once, before an animated expansion would move it.
         if !edge && focused {
@@ -380,7 +299,7 @@ impl Render for Host {
             let card = card(id, toast, status, shown, self.look, spot.side(), cx);
             stack = stack.item(("toast", id), card);
         }
-        spot.place(stack, edge, window.viewport_size(), &self.scroll, focused && focus_changed).into_any_element()
+        div().child(spot.place(stack, edge, lift, window.viewport_size(), &self.scroll, focused && focus_changed)).children(bars)
     }
 }
 
@@ -410,13 +329,7 @@ fn card(
             card::action((name, id), action, variant, role, cx)
         };
         let act = action.act.clone();
-        face.on_press(cx.listener(move |host, _, window, cx| {
-            // A callback may push another toast or open a dialog after focus returns.
-            if host.dismiss_pressed(id, window, cx) {
-                let act = act.clone();
-                window.defer(cx, move |window, cx| act(window, cx));
-            }
-        }))
+        face.on_press(cx.listener(move |host, _, window, cx| host.act(id, act.clone(), window, cx)))
     });
     let (glyph, target) = if edge { (18., 32.) } else { (14., card::CLOSE) };
     let close = icon_button(("toast-close", id), "Dismiss", icon(glyph::X, glyph, t.color.text_3), target, cx).on_press(cx.listener(

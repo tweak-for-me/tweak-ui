@@ -38,6 +38,7 @@ pub struct TextField {
     reveal: bool,
     dense: bool,
     disabled: bool,
+    invalid: bool,
     edits: Edits<Input>,
     root: Stateful<Div>,
 }
@@ -53,6 +54,7 @@ pub fn text_field(state: &Entity<InputState>, name: impl Into<SharedString>) -> 
         reveal: false,
         dense: false,
         disabled: false,
+        invalid: false,
         edits: Edits::default(),
         root,
     }
@@ -94,6 +96,12 @@ impl TextField {
         self
     }
 
+    /// Its edge in the danger tone: what it holds is not taken. The words for it are a `field`'s.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
     /// `edit` on the editor after the kit's options: any `Input` option (read-only, a mask, a context menu, a paste
     /// handler), the caller's last word. Called in order.
     pub fn editor(mut self, edit: impl FnOnce(Input) -> Input + 'static) -> Self {
@@ -106,7 +114,7 @@ element!(TextField, root, stateful);
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { state, name, leading, prefix, trailing, reveal, dense, disabled, edits, root } = self;
+        let Self { state, name, leading, prefix, trailing, reveal, dense, disabled, invalid, edits, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let inset = t.u(1.25);
@@ -118,6 +126,7 @@ impl RenderOnce for TextField {
             .h(medium)
             .px(inset)
             .when(disabled, |field| field.opacity(DISABLED))
+            .when(invalid, |field| field.border_color(t.color.danger.edge))
             .when(!disabled, |field| {
                 let state = state.clone();
                 field.cursor_text().on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -156,7 +165,7 @@ fn eye(state: &Entity<InputState>, side: Pixels, disabled: bool, cx: &App) -> St
     let masked = state.read(cx).presentation().is_masked();
     let glyph = icon(if masked { glyph::EYE } else { glyph::EYE_OFF }, 16., tokens(cx).color.text_3);
     let shown = if masked { Toggled::False } else { Toggled::True };
-    let button = icon_button(("reveal", state.entity_id()), words(cx).reveal, glyph, f32::from(side), cx).aria_toggled(shown);
+    let button = icon_button(("reveal", state.entity_id()), words(cx).reveal, glyph, 0., cx).size(side).aria_toggled(shown);
     if disabled {
         return button.unavailable();
     }

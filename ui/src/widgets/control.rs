@@ -50,6 +50,17 @@ pub fn navigable<E: InteractiveElement>(root: E) -> E {
         .on_action(|_: &FocusPrev, window, cx| step(window, cx, Window::focus_prev))
 }
 
+/// Hears Escape in `window` before any dispatch, whatever has the focus: `act` says whether it took the key.
+pub(crate) fn on_escape(window: &Window, cx: &mut App, act: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Subscription {
+    let handle = window.window_handle();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+        if escape && window.window_handle() == handle && act(window, cx) {
+            cx.stop_propagation();
+        }
+    })
+}
+
 /// One Tab step that stays in the trap the focus is in. gpui-base's own interception needs its `Root`, which the kit
 /// does not use; the walk is as theirs: GPUI cannot list the stops, so it steps until one is inside, and ends at the
 /// first stop met twice.
@@ -83,7 +94,7 @@ pub fn control(element: Stateful<Div>, role: Aria, name: impl Into<SharedString>
 /// The ring on `element` alone, for one whose role and name are its primitive's, as gpui-base's are: outside its box,
 /// or inside for `item`.
 pub(crate) fn ring<E: InteractiveElement>(element: E, item: bool, cx: &App) -> E {
-    let (color, width) = (tokens(cx).color.accent.ink, px(2.));
+    let (color, width) = (tokens(cx).color.accent.ink, tokens(cx).px(2.));
     element.focus_outline(Outline { color, width, offset: if item { -width } else { px(0.) } })
 }
 

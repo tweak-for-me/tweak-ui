@@ -373,7 +373,11 @@ impl Scene {
                 ..*native_view
             }),
             Primitive::Backdrop(backdrop) => self.backdrops.push(Backdrop { order, ..*backdrop }),
-            Primitive::Effect(effect) => self.effects.push(crate::PaintEffect { order, ..*effect }),
+            // Fork: replay retains the compiled layer even when the host replaces its slots.
+            Primitive::Effect(effect) => self.effects.push(crate::PaintEffect {
+                order,
+                ..effect.clone()
+            }),
             Primitive::Morph(morph) => self.morphs.push(crate::PaintMorph { order, ..*morph }),
         }
     }

@@ -7,7 +7,10 @@ use super::{
     commands::{Commands, Kept, Make},
     pop::closes_by_keys,
 };
-use crate::widgets::{Side, control::id_of, forward::element, place::Over, surface::overlay};
+use crate::{
+    tokens,
+    widgets::{Side, control::id_of, forward::element, place::Over, surface::overlay},
+};
 
 /// A menu of the commands `items` makes, at the point of a right press on `area`. The first command has the focus; the
 /// arrows, Home and End move it, Enter and Space pick, and so does a press. Escape, Tab, a press anywhere else and a pick
@@ -62,7 +65,7 @@ impl RenderOnce for ContextMenu {
             // Of an area in another's, the inner menu alone.
             cx.stop_propagation();
         });
-        let Some((over, list)) = menu.list(name, items, px(180.), window, cx) else { return area };
+        let Some((over, list)) = menu.list(name, items, tokens(cx).px(180.), window, cx) else { return area };
         over.opened_from(within, menu.entrance.leaving());
         let close = menu.closes();
         let point = Bounds { origin: *at.read(cx), size: Default::default() };

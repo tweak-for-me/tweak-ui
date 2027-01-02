@@ -1,13 +1,15 @@
 //! A headless app and window, and keys typed into it.
 
-use gpui_kit::App;
+use std::{cell::Cell, rc::Rc};
+
 use gpui_kit::{
-    AnyWindowHandle, AppContext, FocusHandle, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PlatformInput, Render, TestAppContext, point, px,
+    AnyElement, AnyWindowHandle, App, AppContext, Bounds, Context, FocusHandle, IntoElement, KeyUpEvent, Keystroke, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Render, TestAppContext, Window, base::ElementExt, div, point,
+    prelude::*, px,
 };
 use tweak_theme::{Knobs, Overrides, resolve};
 
-use super::widgets::bind_keys;
+use super::widgets::{bind_keys, navigable};
 
 pub fn app() -> TestAppContext {
     let cx = TestAppContext::single();
@@ -94,4 +96,34 @@ fn pointer(cx: &mut TestAppContext, window: AnyWindowHandle, button: MouseButton
         cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx)).unwrap();
     }
     draw(cx, window);
+}
+
+pub type Seen = Rc<Cell<Bounds<Pixels>>>;
+
+/// What `make` draws in a box `width` px wide at the window's corner, and where it lay.
+struct Sample<F> {
+    make: F,
+    width: f32,
+    seen: Seen,
+    root: FocusHandle,
+}
+
+impl<F: Fn(&mut Window, &mut App) -> AnyElement + 'static> Render for Sample<F> {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let seen = self.seen.clone();
+        let sample = div().w(px(self.width)).child((self.make)(window, cx)).on_prepaint(move |bounds, _, _| seen.set(bounds));
+        navigable(div().size_full().flex().items_start()).track_focus(&self.root).child(sample)
+    }
+}
+
+/// `make`'s element drawn `width` px wide at the corner of a window of its own, whose keys reach it, and its bounds.
+pub fn sample(width: f32, make: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> (TestAppContext, AnyWindowHandle, Seen) {
+    let (mut cx, seen) = (app(), Seen::default());
+    let window = window_of(&mut cx, {
+        let seen = seen.clone();
+        move |root| Sample { make, width, seen, root }
+    });
+    draw(&mut cx, window);
+    draw(&mut cx, window);
+    (cx, window, seen)
 }

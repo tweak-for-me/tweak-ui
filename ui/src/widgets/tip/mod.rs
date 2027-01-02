@@ -13,7 +13,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Role as Aria, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, TextLayout, Window, div, prelude::*, px,
+    Stateful, StatefulInteractiveElement, Styled, TextLayout, Window, div, prelude::*, zoom,
 };
 
 pub use layer::TipLayer;
@@ -22,7 +22,9 @@ pub use pinned::{Pinned, pinned};
 pub use trigger::{Tipped, tipped};
 
 use crate::{
-    Text, tokens,
+    Text,
+    far::at,
+    tokens,
     widgets::{Side, place::pop_beside, text},
 };
 
@@ -35,12 +37,14 @@ pub struct Tip {
     delay: Option<Duration>,
     /// The layout of the text it is for, when it has something to say only while that text is cut short.
     cut: Option<TextLayout>,
+    /// The scale of what it is for: it is drawn apart from it, by the window's layer.
+    zoom: f32,
 }
 
 type Body = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 pub fn tip(text: impl Into<SharedString>) -> Tip {
-    Tip { text: text.into(), body: None, side: Side::Top, delay: None, cut: None }
+    Tip { text: text.into(), body: None, side: Side::Top, delay: None, cut: None, zoom: zoom() }
 }
 
 impl Tip {
@@ -101,6 +105,12 @@ impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         tests::SHOWN.with(|shown| shown.borrow_mut().push(self.tip.text.clone()));
+        at(self.tip.zoom, || self.face(window, cx))
+    }
+}
+
+impl View {
+    fn face(&self, window: &mut Window, cx: &mut App) -> Div {
         let (body, gap) = pop_beside(self.target, cx);
         let body = face(body, &self.tip, window, cx);
         // The gap the nose needs, on the placement's axis and on both of its sides: the overlay measures what it
@@ -122,7 +132,18 @@ fn face(pop: Div, tip: &Tip, window: &mut Window, cx: &mut App) -> Stateful<Div>
         .aria_label(tip.text.clone())
         .px(t.u(2.5))
         .py(t.u(1.5))
-        .max_w(px(width))
+        .max_w(t.px(width))
         .text_color(t.color.text_1)
         .child(said)
+}
+
+/// The text view positions this tip itself, beside the pointer rather than a control.
+pub(super) fn address(url: SharedString, scale: f32, cx: &mut App) -> gpui_kit::AnyView {
+    struct Address(Tip);
+    impl Render for Address {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            at(self.0.zoom, || face(crate::widgets::pop(cx), &self.0, window, cx))
+        }
+    }
+    cx.new(|_| Address(Tip { zoom: scale, ..tip(url) })).into()
 }

@@ -32,6 +32,7 @@ pub struct Stage {
     drawn: Drawn,
     source: Option<MediaSource>,
     artwork: Option<Artwork>,
+    background: Option<Artwork>,
     /// A new file is being opened: until its `Picked`, the stage shows the ground or the file before.
     opening: bool,
     _load: Option<Task<()>>,
@@ -61,6 +62,7 @@ impl Stage {
             drawn: Drawn::Nothing,
             source: None,
             artwork: None,
+            background: None,
             opening: false,
             _load: None,
             _pace: None,
@@ -73,6 +75,19 @@ impl Stage {
     /// A new file is being opened; its `Picked` comes once it shows, or cannot.
     pub fn opening(&self) -> bool {
         self.opening
+    }
+
+    /// Supply the image stage without a path. A local file picked by the user takes precedence.
+    pub fn set_background(&mut self, load: Option<Artwork>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.background.is_none() && load.is_none() {
+            return;
+        }
+        self.background = load;
+        self._load = None;
+        self.opening = false;
+        self.media = None;
+        self.show(Drawn::Nothing, None, window, cx);
+        self.sync(window, cx);
     }
 
     /// Replace the host selection. An inactive stage retains just the loader, not the image. The old picture and its
@@ -124,7 +139,7 @@ impl Stage {
         // File changes can keep the old frame. A selection must never show another source's picture.
         if let Some(shown) = &self.source
             && *shown != media.source
-            && (*shown == MediaSource::Artwork || media.source == MediaSource::Artwork)
+            && (self.background.is_some() || *shown == MediaSource::Artwork || media.source == MediaSource::Artwork)
         {
             self.show(Drawn::Nothing, None, window, cx);
         }
@@ -139,7 +154,11 @@ impl Stage {
         let area = area(window);
         let cap = self.cap.clone();
         let device = video::device(window);
-        let artwork = if media.source == MediaSource::Artwork { self.artwork.clone() } else { None };
+        let artwork = match &media.source {
+            MediaSource::Image(path) if path.is_empty() => self.background.clone(),
+            MediaSource::Artwork => self.artwork.clone(),
+            _ => None,
+        };
         self._load = Some(cx.spawn_in(window, async move |stage, cx| {
             if !fresh {
                 cx.background_executor().timer(SETTLE).await;
@@ -153,13 +172,13 @@ impl Stage {
                     Ok((playing, thumbnail)) => (Drawn::Video(playing), accent_of(&thumbnail)),
                     Err(error) => (Drawn::Nothing, err(error)),
                 },
-                MediaSource::Image(path) => {
+                MediaSource::Image(path) if !path.is_empty() => {
                     cx.background_spawn(async move {
                         picture::open(Path::new(&*path)).map(prepare).unwrap_or_else(|error| (Drawn::Nothing, err(error)))
                     })
                     .await
                 }
-                MediaSource::Artwork => {
+                MediaSource::Artwork | MediaSource::Image(_) => {
                     if let Some(load) = artwork
                         && let Some(image) = load().await
                     {
@@ -256,7 +275,7 @@ fn err<T>(error: String) -> Option<T> {
 impl Render for Stage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = tokens(cx).stage.clone();
-        let dim = look.media.as_ref().map(|media| media.dim);
+        let dim = self.media.as_ref().map(|media| media.dim);
         let drawn = match (&dim, &mut self.drawn) {
             (None, _) => Draw::Ground,
             (Some(_), Drawn::Picture(picture)) => Draw::Picture(picture.image.clone(), picture.size),
@@ -315,6 +334,33 @@ mod tests {
     use gpui_kit::point;
 
     use super::*;
+
+    #[test]
+    fn a_supplied_image_follows_the_stage_without_ever_becoming_a_path() {
+        use crate::{look, testing};
+        let mut cx = testing::app();
+        cx.update(|cx| look::open(cx, Some(r#"{"version":1,"stage":"image","dim":0.25}"#), None, |_, _| {}));
+        let window = cx.add_window(Stage::new);
+        let load: Artwork = std::rc::Rc::new(|| Box::pin(async { Some(image::DynamicImage::new_rgb8(32, 32)) }));
+        window.update(&mut cx, |stage, window, cx| stage.set_background(Some(load), window, cx)).unwrap();
+        cx.run_until_parked();
+        window
+            .update(&mut cx, |stage, _, cx| {
+                assert!(matches!(stage.drawn, Drawn::Picture(_)));
+                assert_eq!(stage.media.as_ref().unwrap().dim.a, 0.25);
+                assert!(look::knobs(cx).media.is_none());
+            })
+            .unwrap();
+        window
+            .update(&mut cx, |stage, window, cx| {
+                stage.set_background(None, window, cx);
+                assert!(matches!(stage.drawn, Drawn::Nothing));
+            })
+            .unwrap();
+        cx.update(|cx| look::pick(cx, "hud"));
+        cx.run_until_parked();
+        window.update(&mut cx, |stage, _, _| assert!(!stage.opening())).unwrap();
+    }
 
     #[test]
     fn selections_change_auto_but_not_the_saved_look_or_a_fixed_accent() {

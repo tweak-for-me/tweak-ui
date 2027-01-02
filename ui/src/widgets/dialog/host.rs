@@ -1,5 +1,5 @@
 //! The stack of dialogs: commands in, gpui-base's dialog for the top one, inert cards for the rest. Nothing here lays out
-//! by the stack's depth: a card is its own size, and the depth moves what is painted (a lift, an opacity).
+//! by the stack's depth: a card is its own size, and the depth moves what is painted (a lift, a shade).
 
 use std::rc::Rc;
 
@@ -7,14 +7,16 @@ use gpui_kit::{
     AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, ParentElement,
     Pixels, Render, RenderOnce, SharedString, Size, Styled, Subscription, WeakEntity, Window, WindowId, anchored,
     base::{AlertDialog, Dialog as Base},
-    deferred, div, hsla, point, px,
+    deferred, div, hsla, point,
+    prelude::FluentBuilder,
+    px,
 };
 
 use crate::{
     Motion,
     motion::{fade_to, present, slide_to},
     tokens,
-    widgets::{Callback, Dismiss, entrance::Entrance, hosts, place::Over},
+    widgets::{Callback, Dismiss, entrance::Entrance, hosts, place::Over, surface::pop_radius},
 };
 
 /// How far a card above lifts the one under it, and how far a card rises as it enters.
@@ -22,8 +24,7 @@ const LIFT: f32 = 12.;
 const RISE: f32 = 8.;
 /// The largest control a card comes out of whole: of a wider row or a picture, only where it was pressed.
 const CONTROL: Size<Pixels> = Size { width: px(360.), height: px(96.) };
-/// What a card keeps of its opacity for each one above it; past `BEHIND` it is not painted.
-const COVERED: f32 = 0.6;
+/// Under as many others a card is still painted.
 const BEHIND: f32 = 2.;
 /// Under the cards, in `deferred`'s order: over the page, under gpui-base's dialog (10). A `modal` is under them all.
 pub(super) const MODAL_SCRIM: usize = 6;
@@ -134,10 +135,12 @@ struct Entry {
     dialog: Dialog,
     /// Until its exit ends it stays, closed.
     open: bool,
-    /// The card's: the focus goes in on open, and back to it when what is over it closes.
+    /// The card's: the focus goes in on open, and back to it, or to the control that had it, when what is over it closes.
     focus: FocusHandle,
     /// What was pressed to open it.
     from: Option<Bounds<Pixels>>,
+    /// What had the focus in the card under it.
+    opener: Option<FocusHandle>,
 }
 
 /// The window's dialogs, made once where the window is composed and mounted once at its root, over the page.
@@ -229,9 +232,13 @@ impl Host {
 
     fn open(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) -> u64 {
         debug_assert_eq!(window.window_handle().window_id(), self.window, "a window's Dialogs is opened from that window");
-        if self.top().is_none() {
-            self.page = window.focused(cx);
-        }
+        let had = window.focused(cx);
+        let opener = if self.top().is_some() {
+            had
+        } else {
+            self.page = had;
+            None
+        };
         let (id, focus) = (self.next, cx.focus_handle());
         self.next += 1;
         let from = window.clicked_on().map(|at| match at.size {
@@ -241,7 +248,7 @@ impl Host {
                 Bounds { origin: if at.contains(&pointer) { pointer } else { at.center() }, size: Size::default() }
             }
         });
-        self.stack.push(Entry { id, dialog, open: true, focus: focus.clone(), from });
+        self.stack.push(Entry { id, dialog, open: true, focus: focus.clone(), from, opener });
         focus.focus(window, cx);
         cx.notify();
         id
@@ -252,10 +259,17 @@ impl Host {
         let was_top = self.is_top(id);
         let Some(entry) = self.stack.iter_mut().find(|entry| entry.id == id && entry.open) else { return };
         entry.open = false;
-        let closed = entry.dialog.closed.clone();
-        // The one under goes back to its card, not to a control in it: what a covered card drew is not kept.
+        let (closed, opener) = (entry.dialog.closed.clone(), entry.opener.take());
+        // The one under goes back to its card first: what a covered card drew may be gone.
         if was_top && let Some(back) = self.top().map(|at| self.stack[at].focus.clone()).or_else(|| self.page.take()) {
             back.focus(window, cx);
+            if let Some(opener) = opener {
+                window.on_next_frame(move |window, cx| {
+                    if back.is_focused(window) && opener.is_rendered(window) {
+                        opener.focus(window, cx);
+                    }
+                });
+            }
         }
         cx.notify();
         if let Some(closed) = closed {
@@ -291,24 +305,33 @@ pub(super) fn layer(
 
 /// What lies under a dialog: the page dimmed by black, as much as the mode asks.
 pub(super) fn dim(cx: &App) -> Hsla {
-    hsla(0., 0., 0., if tokens(cx).dark { 0.55 } else { 0.35 })
+    dimmed(1., cx)
+}
+
+/// Under `dialogs` of them, each as dark as the first.
+fn dimmed(dialogs: f32, cx: &App) -> Hsla {
+    let left: f32 = if tokens(cx).dark { 0.45 } else { 0.65 };
+    hsla(0., 0., 0., 1. - left.powf(dialogs))
 }
 
 impl Render for Host {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
-        let (level, padding, line) = (t.motion, t.u(6.), t.u(TOP));
+        let (level, padding) = (t.motion, t.u(6.));
         let viewport = window.viewport_size();
+        // Leave a tall card 560 px on a short screen without covering the title bar.
+        let line = (viewport.height - padding - t.px(560.)).clamp(t.u(14.), t.u(TOP));
         let host = cx.entity();
         let top = self.top();
         let mut layers = Vec::new();
 
         let scrim = present("dialogs-scrim", top.is_some(), window, cx);
+        let mut above = self.stack.iter().filter(|entry| entry.open).count();
         if scrim.should_render() {
-            layers.push(layer(SCRIM, viewport, px(0.), None, div().size_full().bg(dim(cx)).opacity(scrim.progress)));
+            let deep = fade_to("dialogs-deep", above.max(1) as f32, window, cx);
+            layers.push(layer(SCRIM, viewport, px(0.), None, div().size_full().bg(dimmed(deep, cx)).opacity(scrim.progress)));
         }
 
-        let mut above = self.stack.iter().filter(|entry| entry.open).count();
         let mut gone = Vec::new();
         let mut cards = false;
         for (at, entry) in self.stack.iter().enumerate() {
@@ -322,15 +345,11 @@ impl Render for Host {
             }
             let covered = above as f32;
             let (depth, veil) = (slide_to((key, "depth"), covered, window, cx), fade_to((key, "veil"), covered, window, cx));
-            let (lift, rise, alpha) = match level {
-                Motion::Full => (
-                    depth.min(BEHIND + 1.) * LIFT,
-                    (1. - entrance.opacity()) * RISE,
-                    COVERED.powf(veil) * (BEHIND + 1. - veil).clamp(0., 1.),
-                ),
-                _ => (0., 0., (1. - veil).clamp(0., 1.)),
+            let (lift, rise) = match level {
+                Motion::Full => (depth.min(BEHIND + 1.) * LIFT, (1. - entrance.opacity()) * RISE),
+                _ => (0., 0.),
             };
-            let alpha = alpha * entrance.opacity();
+            let alpha = (BEHIND + 1. - veil).clamp(0., 1.) * entrance.opacity();
             if alpha <= 0. && top != Some(at) {
                 continue;
             }
@@ -354,7 +373,9 @@ impl Render for Host {
                 .flex_col()
                 .max_w_full()
                 .max_h_full()
-                .child(card);
+                .child(card)
+                // Dark, not see-through: the page would be read through it.
+                .when(veil > 0., |card| card.child(div().absolute().inset_0().rounded(pop_radius(cx)).bg(dimmed(veil, cx))));
             cards = true;
 
             let hung = entry.dialog.top.then_some(line);

@@ -1,10 +1,13 @@
+use std::{cell::Cell, rc::Rc};
+
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
 use tweak_ui::{
     Role,
-    widgets::{Press, Size, Spot, Toast, ToastLook, Toasts, Variant, button, hint, note, toast},
+    widgets::{Press, Size, Spot, Toast, ToastLook, Toasts, Variant, button, hint, note, segmented, toast},
 };
 
 use super::{page, row, section, view};
+use crate::art::art;
 
 const SPOTS: [(&str, &str, Spot); 6] = [
     ("top-left", "Top left", Spot::TopLeft),
@@ -16,6 +19,25 @@ const SPOTS: [(&str, &str, Spot); 6] = [
 ];
 
 struct Demo;
+
+/// A look on trial, its pick kept by `at`.
+fn trial(at: Rc<Cell<usize>>) -> Toast {
+    let (back, keep) = (|_: &mut Window, _: &mut App| {}, |_: &mut Window, _: &mut App| {});
+    toast("Trying Velvet Tides")
+        .description("Yours comes back unless you keep this one")
+        .bar(54.)
+        .picture("Velvet Tides", art(1))
+        .body(move |_, _| {
+            let picked = at.clone();
+            segmented("look", "Look", ["Dusk", "Rain", "Blackout"], at.get(), move |at, window, _| {
+                picked.set(at);
+                window.refresh();
+            })
+            .size(Size::Md)
+        })
+        .action("Back to default", back)
+        .action("Keep", keep)
+}
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
     view(cx, |_| Demo)
@@ -117,6 +139,16 @@ impl Render for Demo {
                     )
                     .child(hint(
                         "It stays until it is dismissed, from its button, its action or the cross. The focus goes back where it was.",
+                        cx,
+                    )),
+            )
+            .child(
+                section("ON TRIAL", cx)
+                    .child(row(cx).child(button("trial", "Try a look", Variant::Outline, Role::Neutral, Size::Md, cx).on_press(
+                        |_, w, cx| show(trial(Rc::default()), w, cx),
+                    )))
+                    .child(hint(
+                        "`.bar(..)`: at the middle of the bottom edge, over dialogs, until it is decided. It leaves the focus with the page; Escape is its first action's. Cards stand over it.",
                         cx,
                     )),
             )

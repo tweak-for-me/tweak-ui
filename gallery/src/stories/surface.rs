@@ -1,24 +1,59 @@
-use gpui_kit::{AnyView, App, Context, Div, Hsla, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyView, App, Context, Div, Hsla, IntoElement, KeyDownEvent, Render, Role as Aria, ScrollHandle, Window, div, prelude::*, px, size,
+};
 use tweak_ui::{
     Text,
     effects::{garland, snowfall},
     tokens,
     widgets::{
-        Edge, MeasuredRows, bar, brackets, chrome, frame, grid, guides, hint, keycap, panel, panel_inner_radius, plate, pop, rounded_grid,
-        rows, setting_row, text, well,
+        Edge, MeasuredRows, Press, Reach, Side, Tiles, bar, brackets, chrome, control, frame, grid, guides, hint, keycap, panel,
+        panel_inner_radius, plate, pop, rounded_grid, rows, setting_row, text, well,
     },
 };
 
 use super::{page, row, section, view};
 
-struct Surfaces(ScrollHandle);
+struct Surfaces(ScrollHandle, Reach);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Surfaces(ScrollHandle::new()))
+    view(cx, |_| Surfaces(ScrollHandle::new(), Reach::default()))
 }
 
 fn sample(face: Div, caption: &'static str, width: f32, height: f32, cx: &App) -> Div {
     face.w(px(width)).h(px(height)).flex().items_center().justify_center().child(text(Text::Hint, caption, cx))
+}
+
+/// A shelf of 200 over a grid of 2000: the arrows go between the two.
+fn tiles(reach: &Reach, cx: &App) -> impl IntoElement {
+    let tile = |name: &'static str| {
+        let reach = reach.clone();
+        move |at: usize, window: &mut Window, cx: &mut App| {
+            let focus = window.use_keyed_state((name, at), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+            let label = format!("{name} {}", at + 1);
+            let face = panel(cx).id(at).flex().items_center().justify_center().child(text(Text::Name, label.clone(), cx));
+            reach.stop(control(face, Aria::ListBoxOption, label, cx).track_focus(&focus).on_activate(|_, _, _| {}), &focus)
+        }
+    };
+    let (arrows, gap) = (reach.clone(), tokens(cx).u(2.));
+    reach.clear();
+    div()
+        .id("tiles")
+        .h(px(420.))
+        .max_w(px(720.))
+        .overflow_y_scroll()
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let side = match event.keystroke.key.as_str() {
+                "up" => Side::Top,
+                "down" => Side::Bottom,
+                "left" => Side::Left,
+                "right" => Side::Right,
+                _ => return,
+            };
+            arrows.go(side, window, cx);
+            cx.stop_propagation();
+        })
+        .child(Tiles::shelf("shelf", size(px(110.), px(165.)), gap, 200, tile("Recent")).mb(gap))
+        .child(Tiles::grid("grid", size(px(110.), px(165.)), gap, 2000, tile("All")))
 }
 
 impl Render for Surfaces {
@@ -107,6 +142,11 @@ impl Render for Surfaces {
                     },
                 )),
             ))
+            .child(
+                section("TILES", cx)
+                    .child(tiles(&self.1, cx))
+                    .child(hint("`Tiles::shelf` over `Tiles::grid`, only what is in view made. Focus one: the arrows are `Reach`.", cx)),
+            )
             .child(
                 section("NESTED ROWS", cx)
                     .child(div().w(px(320.)).child(rows().rows(

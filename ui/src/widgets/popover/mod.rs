@@ -13,11 +13,10 @@ use gpui_kit::{
     base::{Align, ElementExt, PopoverState},
     div,
     prelude::*,
-    px,
 };
 
 use crate::{
-    tokens,
+    scaled, tokens,
     widgets::{
         Callback, Dismiss, KEY_CONTEXT, Press, Side,
         control::{Focus, id_of},
@@ -29,7 +28,7 @@ use crate::{
     },
 };
 
-const WIDTH: Pixels = px(288.);
+const WIDTH: f32 = 288.;
 
 /// An open popover's, to close it from its content.
 #[derive(Clone)]
@@ -103,7 +102,7 @@ impl Popover {
             content: Box::new(move |handle, window, cx| content(handle, window, cx).into_any_element()),
             side: Side::Bottom,
             align: Align::Center,
-            width: WIDTH,
+            width: scaled(WIDTH),
             tight: false,
             bare: false,
             open: None,

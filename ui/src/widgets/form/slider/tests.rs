@@ -24,12 +24,12 @@ use crate::{
 };
 
 fn frame(steps: Option<u8>) -> Frame {
-    Frame { bounds: Bounds::new(point(px(0.), px(0.)), size(px(200.), px(42.))), steps, axis: Axis::Horizontal }
+    Frame { bounds: Bounds::new(point(px(0.), px(0.)), size(px(200.), px(42.))), steps, axis: Axis::Horizontal, zoom: 1. }
 }
 
 /// The same slider on end: 42 wide and 200 tall, running up.
 fn upright(steps: Option<u8>) -> Frame {
-    Frame { bounds: Bounds::new(point(px(0.), px(0.)), size(px(42.), px(200.))), steps, axis: Axis::Vertical }
+    Frame { bounds: Bounds::new(point(px(0.), px(0.)), size(px(42.), px(200.))), steps, axis: Axis::Vertical, zoom: 1. }
 }
 
 /// The share a press at `x` takes, on its step.
@@ -200,12 +200,13 @@ struct Spec {
     top: f32,
     span: (f32, f32),
     vertical: bool,
+    far: bool,
     disabled: bool,
     steps: u8,
     wheel: bool,
 }
 
-const VALUE: Spec = Spec { range: false, top: 4., span: (1., 3.), vertical: false, disabled: false, steps: 5, wheel: true };
+const VALUE: Spec = Spec { range: false, top: 4., span: (1., 3.), vertical: false, far: false, disabled: false, steps: 5, wheel: true };
 const RANGE: Spec = Spec { range: true, ..VALUE };
 
 /// A slider by a stop after it, with what it sends and is asked to say kept, and how often it was drawn.
@@ -236,7 +237,7 @@ impl Render for Page {
         navigable(div().size_full())
             .track_focus(&self.root)
             .on_scroll(move |_, _, _| scrolled.set(scrolled.get() + 1))
-            .child(slider)
+            .child(if spec.far { crate::far(|| slider).into_any_element() } else { slider.into_any_element() })
             .child(div().id("after").h(px(30.)).track_focus(&self.after))
     }
 }
@@ -344,6 +345,17 @@ fn a_knob_of_a_range_dragged_past_the_other_stops_there_and_the_pointer_then_tak
     mouse(&mut cx, window, drag(point(px(20.), px(20.))));
     mouse(&mut cx, window, drag(point(px(20.), px(20.))));
     assert_eq!(*sent.borrow(), [(1., 1.), (0., 1.)], "the high stops at the low, and the pointer goes on with the low");
+}
+
+#[test]
+fn a_far_slider_only_takes_the_arrows_along_its_track() {
+    for (vertical, across, along) in [(false, "up", "right"), (true, "right", "up")] {
+        let Rig { mut cx, window, sent, .. } = page(Spec { vertical, far: true, ..VALUE });
+        for key in ["tab", across, along] {
+            press(&mut cx, window, key);
+        }
+        assert_eq!(*sent.borrow(), [(3., 3.)]);
+    }
 }
 
 #[test]

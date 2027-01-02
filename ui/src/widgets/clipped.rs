@@ -1,8 +1,10 @@
 //! Text on one line that is cut with an ellipsis where its box is too narrow, and says all of it in a tip, only then.
 
+use std::ops::Range;
+
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, IntoElement, Role as Aria, SharedString, Stateful, Styled, StyledText, Window, base::StyledExt, div,
-    phi, prelude::*, px,
+    App, Div, ElementId, FontWeight, HighlightStyle, IntoElement, Role as Aria, SharedString, Stateful, Styled, StyledText, Window,
+    base::StyledExt, div, phi, prelude::*,
 };
 
 use crate::{
@@ -24,13 +26,20 @@ pub struct Clipped {
     content: SharedString,
     root: Stateful<Div>,
     pinned: Option<Tip>,
+    highlight: Option<Range<usize>>,
 }
 
 pub fn clipped(id: impl Into<ElementId>, role: Text, content: impl Into<SharedString>) -> Clipped {
-    Clipped { root: div().id(id), role, content: content.into(), pinned: None }
+    Clipped { root: div().id(id), role, content: content.into(), pinned: None, highlight: None }
 }
 
 impl Clipped {
+    /// Accent a match, given as a UTF-8 byte range in the original text.
+    pub fn highlight(mut self, range: Range<usize>) -> Self {
+        self.highlight = self.content.get(range.clone()).filter(|s| !s.is_empty()).map(|_| range);
+        self
+    }
+
     /// `tip` beside it while given, as `pinned`'s: a cap inside a button says what ends its capture.
     pub fn pinned(mut self, tip: Option<Tip>) -> Self {
         self.pinned = tip;
@@ -42,9 +51,14 @@ element!(Clipped, root, stateful);
 
 impl RenderOnce for Clipped {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { role, content, root, pinned } = self;
+        let Self { role, content, root, pinned, highlight } = self;
         let (root, style) = bare(root);
-        let text = StyledText::new(content.clone());
+        let mut text = StyledText::new(content.clone());
+        if let Some(range) = highlight {
+            let accent = tokens(cx).color.accent;
+            let style = HighlightStyle { color: Some(accent.ink), background_color: Some(accent.soft), ..Default::default() };
+            text = text.with_highlights([(range, style)]);
+        }
         let layout = text.layout().clone();
         let root = styled(root, role, tokens(cx)).truncate().refine_style(&style).child(text);
         pin(root, pinned, window, cx).tip(tip(content).if_cut(layout))
@@ -64,8 +78,8 @@ pub(super) fn cap_style<E: Styled>(cap: E, cx: &App) -> E {
         .justify_center()
         .self_center()
         .min_w_0()
-        .px(px(6.))
-        .py(px(3.))
+        .px(t.px(6.))
+        .py(t.px(3.))
         // A cap is as tall in every style, whatever its role's line.
         .line_height(phi())
         .font_weight(FontWeight::MEDIUM)
@@ -97,6 +111,14 @@ mod tests {
         testing::{app, draw, window_of},
         widgets::{Size, Variant, pressable},
     };
+
+    #[test]
+    fn a_highlight_never_splits_a_character_or_exceeds_the_label() {
+        let label = || clipped("cut", Text::Body, "Été");
+        assert_eq!(label().highlight(0..2).highlight, Some(0..2));
+        assert_eq!(label().highlight(1..2).highlight, None);
+        assert_eq!(label().highlight(0..8).highlight, None);
+    }
 
     type Seen = Rc<Cell<Bounds<Pixels>>>;
 

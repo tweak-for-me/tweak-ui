@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, Context, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, WeakEntity, Window, div, prelude::*, px};
+use gpui_kit::{
+    App, Context, Div, ElementId, Hsla, ImageSource, Role as Aria, SharedString, Stateful, WeakEntity, Window, div, prelude::*,
+};
 
 use super::{
     acts::{Act, room, under},
@@ -10,13 +12,14 @@ use super::{
 };
 use crate::{
     tokens,
-    widgets::{Callback, Size, button::caption, control::control, surface},
+    widgets::{Callback, Size, button::caption, control::control, picture, surface},
 };
 
 /// A command of a `Menu` or a `ContextMenu`, with what it does (`on_pick`).
 pub struct Item {
     pub(super) label: SharedString,
     icon: Option<&'static str>,
+    picture: Option<(SharedString, Option<ImageSource>)>,
     tint: Option<Hsla>,
     meta: Option<SharedString>,
     mark: Option<Mark>,
@@ -50,6 +53,7 @@ impl Item {
         Self {
             label: label.into(),
             icon: None,
+            picture: None,
             tint: None,
             meta: None,
             mark: None,
@@ -99,6 +103,12 @@ impl Item {
 
     pub fn icon(mut self, path: &'static str) -> Self {
         self.icon = Some(path);
+        self
+    }
+
+    /// The framed `picture` of who adds it, in place of an icon: `name` is what it is a picture of.
+    pub fn picture(mut self, name: impl Into<SharedString>, art: Option<ImageSource>) -> Self {
+        self.picture = Some((name.into(), art));
         self
     }
 
@@ -185,12 +195,13 @@ impl Item {
         };
         let meta = self.meta.clone().map(|meta| under(menu_meta(meta, cx), acts));
         // Off, the check's place is kept: the metas of a list of marks line up.
-        let mark = on.map(|on| under(div().w(px(CHECK)).flex_none().when(on, |place| place.child(check(cx))), acts));
+        let mark = on.map(|on| under(div().w(tokens(cx).px(CHECK)).flex_none().when(on, |place| place.child(check(cx))), acts));
         let end = meta.into_iter().chain(mark);
         control(menu_item(id, on == Some(true), cx), role, self.label.clone(), cx)
             .when_some(on, |row, on| row.aria_toggled(on.into()))
             .when(self.danger, |row| row.text_color(tone.ink).no_hover().hover(move |style| style.bg(tone.soft)))
             .when_some(self.icon, |row, path| row.child(menu_icon(path, self.tint.or(self.danger.then_some(tone.ink)), cx)))
+            .when_some(self.picture.clone(), |row, (name, art)| row.child(picture(name, art).size(16.).decoration()))
             .child(caption("label", self.label.clone(), Size::Md, cx).min_w_0().flex_1())
             .map(|row| match self.acts.len() {
                 0 => row.children(end),

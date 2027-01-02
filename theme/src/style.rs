@@ -214,6 +214,16 @@ impl Character {
         }
     }
 
+    /// Its heights `k` times as large; a caption's size is a text step, which `Metrics` scales.
+    pub(crate) fn scaled(self, k: f32) -> Self {
+        Self {
+            controls: self.controls.map(|control| Control { height: control.height * k, ..control }),
+            fields: self.fields.map(|height| height * k),
+            compact: self.compact * k,
+            ..self
+        }
+    }
+
     pub fn of_text(&self, role: Text) -> Type {
         let t = &self.types;
         match role {

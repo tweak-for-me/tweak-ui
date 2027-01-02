@@ -1,18 +1,22 @@
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, ParentElement, Pixels, Rgba, Role as Aria, SharedString,
-    Stateful, Styled, Svg, Toggled, div, prelude::*, px, svg,
+    App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, MouseButton, Outline, ParentElement, Pixels, Rgba, Role as Aria,
+    SharedString, Stateful, Styled, Svg, Toggled, div, prelude::*, px, svg,
 };
 
 use super::{
     clipped::{Clipped, cap_style, clipped, keycap},
     control::control,
+    feedback::spinner,
     text::styled,
 };
 use crate::{
     Radius, Role, Text, Tokens,
     effects::{Decorate, Surface},
-    tokens,
+    scaled, tokens,
 };
+
+/// A busy button's opacity: between one that waits for a press and one that takes none.
+const BUSY: f32 = 0.75;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
@@ -45,6 +49,23 @@ pub fn button(
     pressable(id, text.clone(), variant, role, size, cx).child(text)
 }
 
+/// A `button` whose press is under way: a glyph turns before its caption. It takes no press, and keeps the focus it had.
+pub fn busy_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    variant: Variant,
+    role: Role,
+    size: Size,
+    cx: &App,
+) -> Stateful<Div> {
+    let text = text.into();
+    let t = tokens(cx);
+    let side = (t.text(t.character.controls[size as usize].text) * 1.3).round();
+    let turning = spinner(glyph::LOADER, 0., inks(t, variant, role).0, cx).size(side);
+    let face = pressable(id, text.clone(), variant, role, size, cx).child(turning).child(text);
+    face.tab_index(0).opacity(BUSY).cursor_default().no_hover().aria_disabled(true)
+}
+
 /// A `button` with the icon at `glyph` before its caption, drawn in the caption's color at rest and under the pointer.
 pub fn button_with_icon(
     id: impl Into<ElementId>,
@@ -64,8 +85,8 @@ pub(super) fn leading_icon(face: Stateful<Div>, glyph: &'static str, variant: Va
     const GROUP: &str = "button-icon";
     let t = tokens(cx);
     let (rest, lit) = inks(t, variant, role);
-    let side = (f32::from(t.text(t.character.controls[size as usize].text)) * 1.3).round();
-    face.group(GROUP).child(icon(glyph, side, rest).group_hover(GROUP, move |style| style.text_color(lit)))
+    let side = (t.text(t.character.controls[size as usize].text) * 1.3).round();
+    face.group(GROUP).child(icon(glyph, 0., rest).size(side).group_hover(GROUP, move |style| style.text_color(lit)))
 }
 
 /// A face's caption color at rest and under the pointer.
@@ -207,12 +228,12 @@ pub fn toggle_chip(
         .gap(t.u(1.5))
         .shadow(vec![outline(edge)])
         .text_color(ink)
-        .child(icon(glyph, f32::from(size).round(), ink))
+        .child(icon(glyph, 0., ink).size(size.round()))
         .child(label)
         .child(cap)
 }
 
-fn outline(color: Hsla) -> BoxShadow {
+pub(super) fn outline(color: Hsla) -> BoxShadow {
     BoxShadow::new(px(0.), px(0.), color).spread_radius(px(1.)).inset()
 }
 
@@ -244,15 +265,19 @@ pub fn pressable_on_media(
     let sizing = t.character.controls[size as usize];
     let (rest, lit) = inks(t, variant, role);
     let base = |text| styled(div(), text, t).id(id).flex().flex_none().items_center().justify_center().cursor_pointer();
-    // A link reads as the text around it; a button has a face of its size.
+    // A link reads as the text around it, a small one as a hint; a button has a face of its size.
     if variant == Variant::Link {
-        let link = base(Text::Body).text_color(rest).hover(move |style| style.text_color(lit).underline());
+        let link = base(if size == Size::Sm { Text::Hint } else { Text::Body })
+            .text_color(rest)
+            // In a tone it is one at a glance, by more than its color.
+            .when(role != Role::Neutral, |link| link.underline().text_decoration_color(tone.edge))
+            .hover(move |style| style.text_color(lit).underline().text_decoration_color(lit));
         return control(link, Aria::Button, name, cx);
     }
     let base = base(Text::Label)
         .gap(t.u(2.5))
         .h(px(sizing.height))
-        .px(px(if size == Size::Lg { 16. } else { 12. }))
+        .px(t.px(if size == Size::Lg { 16. } else { 12. }))
         .rounded(t.radius(Radius::Base))
         .text_size(t.text(sizing.text));
     let (fill, lifted) = fills(t, variant, role, media);
@@ -263,8 +288,12 @@ pub fn pressable_on_media(
         if lights { style.text_color(lit) } else { style }
     });
     let face = if variant == Variant::Outline { face.shadow(vec![outline(tone.edge)]) } else { face };
-    let face = if variant == Variant::Solid { face.decorate(Surface::SolidButton, cx) } else { face };
-    control(face, Aria::Button, name, cx)
+    if variant != Variant::Solid {
+        return control(face, Aria::Button, name, cx);
+    }
+    // Apart from the fill, often the ring's own color.
+    let apart = Outline { color: t.color.accent.ink, width: t.px(2.), offset: t.px(2.) };
+    control(face.decorate(Surface::SolidButton, cx), Aria::Button, name, cx).focus_outline(apart)
 }
 
 pub(super) mod glyph {
@@ -279,6 +308,7 @@ pub(super) mod glyph {
     }
 
     glyphs! {
+        FILE: File = "file",
         CHECK: Check = "check",
         MINUS: Minus = "minus",
         PLUS: Plus = "plus",
@@ -293,12 +323,13 @@ pub(super) mod glyph {
         INFO: Info = "info",
         EYE: Eye = "eye",
         EYE_OFF: EyeOff = "eye-off",
+        LOADER: LoaderCircle = "loader-circle",
     }
 }
 
 /// An svg at `path` in the app's assets, in `color`: an icon takes no color from its parent.
 pub fn icon(path: &'static str, size: f32, color: impl Into<Hsla>) -> Svg {
-    svg().path(path).size(px(size)).flex_none().text_color(color)
+    svg().path(path).size(scaled(size)).flex_none().text_color(color)
 }
 
 /// A `side` px square around `glyph`, which lights on hover; `name` says what it does. The caller adds `on_press`.
@@ -309,7 +340,7 @@ pub fn icon_button(id: impl Into<ElementId>, name: impl Into<SharedString>, glyp
     let square = div()
         .id(id)
         .group(GROUP)
-        .size(px(side))
+        .size(t.px(side))
         .flex()
         .flex_none()
         .items_center()

@@ -1,3 +1,4 @@
+mod bar;
 mod cards;
 
 use std::{cell::Cell, rc::Rc, time::Duration};

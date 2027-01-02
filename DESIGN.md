@@ -122,6 +122,89 @@ Resolution runs on a change only, in three steps, before any adapter reads the r
 - One snapshot is published per change; a theme change snaps. Scoped tokens, later: a subtree with its own accent
   (a game page in its art's color) resolves a second snapshot and lends it to the children it builds.
 
+### Strict Markdown
+
+`strict_markdown(id, source, resolve, cx)` is the same selectable `markdown`, with GPUI Base's raw HTML parsing off.
+Only the resolver supplies pictures, including data URLs. `None` uses the text view's own alt fallback. Link tips show
+the destination, and `.on_link_click` reports it without opening it.
+
+### Pictures
+
+`picture(name, art)` is the one frame of an image: a square by `.size(16 to 64)`, whose corners follow its size, or a cover
+by `.ratio(w / h)`, as wide as its box. It has no loading element: until the image comes the frame is its plain fill, which
+costs nothing for thousands that scroll by. With no image, or a broken one, it is the name's first letter, or the name on a
+cover. `.drawn(..)` puts elements in the frame, `.decoration()` is for one whose name stands beside it. `picture_tile` is a
+picture with its words under it and one button as a whole, `add_tile` the dashed last cell, `media_row` a 72 px row of a
+`long_list` with three lines. `highlights` marks a match in each line. At large text sizes it tightens the leading, not the font. Each line is cut with an ellipsis and says all of itself in a tip, so a tile or a row is as
+tall whatever it says; `picture_tile_skeleton` and `media_row_skeleton` stand for those on the way, over `skeleton`.
+
+A tile's focus ring is around its picture alone, in a tile whose words are under it and in the lead one whose words are
+beside it (the fork's `focus_outline_of`). In a `Tiles::grid` every tile is whole device pixels, or the last one's edge is
+cut; `.foot(PictureTile::foot(..))` is the height that does not widen with the picture, `.lead()` gives the first tile two
+columns. The focus moved by a key scrolls a grid by whole lines: its page stops at a line's top.
+
+`miniature(&theme)` draws a resolved look as a 16:10 picture source, with a still suggestion of its stage. Keep the source
+with the look and clone it for each `picture`. No theme is published, media loaded or motion started.
+
+### Facts, cards and empty places
+
+`stat(label, value)` is a fact: a label over its value, or both on one line (`.line()`), the tone on the value alone.
+`card(id, name)` is a `panel` of anything in a column, one button as a whole with `.on_press(..)`; `divider()` the hairline
+between two things, with a small heading on it where asked, lying or `.standing()`. `empty(glyph, title)` is what a list or
+a view says when it has nothing, with what would change it. `chip_row` keeps its `chip`s on one line: it measures them in
+prepaint and puts those with no room in a menu after the last, so the first frame is right; the menu's button is lit while
+one of them is on, and its caption is the caller's, by their number.
+
+`status_strip(id, name, cells)` gives each `StatusCell` equal room. Both lines clip, not the action. A spinner gives way to a glyph; the second line is a polite live region.
+
+`DropTarget::row::<T>(row, glyph, hint, cx)` adds a hint at the end of a row under a drag of `T`, with an inset edge and accent wash. Read `cx.dragged::<T>()` for its count. The owner handles the drop, as with the window target.
+
+### Lists the user changes
+
+`sortable(id, name, rows, said, on_move)` keeps no order: a `SortRow` has a key of its own, a move is reported as `(from, to)`
+and each row slides to where the caller's next order puts it. A row is dragged by its grip alone, up and down; the others
+make room, and let go anywhere it lands where it is nearest. Escape lets it go back. Its two buttons are the way for keys
+and a controller: they belong to the row, so the focus goes with it, and `said` tells the move to who does not see it
+(`aria_live`, a fork change).
+
+`ColumnGrid::new(widths)` shares the same slots between `columns(id, grid, labels)` and `grid.row(cells, cx)`.
+A zero width takes a share of the remaining space. Put the head above `scroll_area`, not in it. `.sort(at, dir)`
+marks the current column visually and through `aria_sort`; `.on_sort(..)` asks the owner to order each group.
+`group_row(id, title, count)` takes one 36 px body in the same `Rows::uniform`, with a picture or glyph, its own
+fold button, optional editor and trailing controls. `drag_card(title, count).drag()` is the preview for `on_drag`;
+`.accepts::<T>(glyph, hint)` marks the group under it. Escape cancels the drag.
+
+`Dropdown::multi` puts a `MultiSelection` on a custom trigger. `.search(placeholder, empty)` works on flat single or
+multiple selects. It keeps the field above the scrolling rows, `.search_hint` below, and the original indices for both
+`.option_lead` and `Pick`. Supply search on a long select (from twelve choices), or always for a list of names.
+Arrows wrap, Enter chooses, Escape closes. A far select opens centered over the screen.
+
+### From the couch
+
+What a hand on a controller needs, at any scale. `switch_pair(..).large()` has cells a thumb finds, `switch_row(id, name, on)`
+is a row that is one switch as a whole. `stepper(id, name, value, range, step, on_change)` is a number with a button at
+both sides, nothing typed: each button is a stop and the one at its end stays one, or the focus would fall off the row.
+`hints(id, items)` is the foot that says what the buttons do now: a `Hint` has round caps (`.button("A")`, `round_keycap`),
+keys (`.key("LB")`), a word before one that is `.hold(..)`-ed, whose ring fills over `HOLD` at every level of motion, as it
+says how long to wait. A hint is pressed with the pointer and is no stop: its button is the way without one.
+
+### Far views
+
+`far(|| element)` shows a part of a window to one who sits across the room: the theme's sizes at `FAR` (1.5) in it, no new
+size and no new role. Nothing is published for it. The scale is of what is being drawn (`gpui::zoom`, a thread's value
+inside `with_zoom`, a fork change), and `tokens(cx)` answers by it: the adapter makes the near tokens and the far ones
+together, once per theme change, so a far view that comes or goes costs its own redraw and no more.
+
+- `Far` has no node of its own. It sets the scale as its content is built, laid out, prepainted and painted, so a list's
+  rows made in prepaint and a component's render read it too. The fork carries it where a draw is put off: a deferred
+  element (a menu, a popover, an overlay) is drawn at the scale it was deferred at, and a cached view has it in its key.
+- What is drawn apart by a host of the window takes it along by hand: a tip notes the scale it was made at (`far::at`), and
+  so does a drag's card. Dialogs, toasts and tours are the window's, and stay near.
+- gpui-component sizes in rems, so the rem grows with it. A length in rems is made from near sizes, or it grows twice.
+- Widgets take a size no token names through `Tokens::px`, and a number a caller gives (an icon's size, a tile's side) is a
+  near one; a `Pixels` is as it is. A hairline is `px(1.)` at any scale. A handler runs outside the draw: what it measures by
+  is kept from there (a slider's `Frame`).
+
 ## Component model
 
 `widgets::WidgetAssets` embeds the glyphs the controls draw themselves. Browser hosts can use it without fetching icons on first paint. A host with overrides supplies one asset source: its own files first, then `WidgetAssets`. The host owns its fonts and other art.
@@ -135,17 +218,22 @@ sends commands back, nothing else.
    the outer rows to the panel's inside, since GPUI clips by rectangles only. Flush children use `panel_inner_radius`
    or `pop_inner_radius` on the corners they share with the face. `rounded_grid` trims just the lines that meet
    those corners. A row draws no border of its own;
+   `PinnedRows::section` pins a toolbar and headings inside the page’s clip, never over the next section. Its `reveal`
+   takes a range in row pixels and moves that same page just far enough to expose it below the headings.
    `flush()` drops the panel for a host that frames the rows already (a dock, a pop). `Rows::uniform` reserves the
    full height of an equal-height run inside a scrolling page. It builds the visible rows, one neighbor each way and
    both ends for keyboard entry. `Rows::measured` lays out wrapping rows at the page width, correcting estimated heights
    against the page's scroll handle. Pass sorted indices of rows with tab stops and retain any open triggers. A
    `Row::memo` in it stays as drawn until an entity it read or its revision changes. Both keep focus and its keyboard
-   neighbors mounted by stable key. The page owns scrolling and focus reveal. GPUI
+   neighbors mounted by stable key. The page owns scrolling and focus reveal. `Tiles` is the same run for pictures:
+   `rows`, a `grid` (as many to a line as fit, widened in their shape) or a `shelf` (one line that scrolls aside). `Reach`
+   moves the focus between whatever a screen notes as its stops by where each was last drawn, for arrow keys with no
+   pointer: straight on before aside, left and right never off the line, up and down in the column they began in. GPUI
    clamps a corner to half a box's shorter side, so with a radius over about half a row's height an outer row's wash
    shows a px or two past the panel's corner; a CSS clamp needs the quad SDF to pick its corner by distance.
 2. Controls: a function that returns a `Stateful<Div>` made a control by `control`: an accessible role and name,
-   and a focus ring shown only on keyboard focus (outside the box; inside for a collection's item, edge to edge with
-   its neighbors). The caller's `on_press` makes it a tab stop and its one callback, which a click, Enter, Space and
+   and a focus ring shown only on keyboard focus (outside the box, 2 px off a solid button, whose fill may be its color;
+   inside for a collection's item, edge to edge with its neighbors). The caller's `on_press` makes it a tab stop and its one callback, which a click, Enter, Space and
    assistive tech all reach, so a look-only sample or an unavailable control never takes focus; `.keeps_focus()`
    leaves the focus where it is on a pointer's press (an action beside a field, or one that removes itself), its tab
    stop kept. Names are required.
@@ -239,7 +327,7 @@ Keyboard:
 A stateful component takes a stable id from its caller, and keeps its inner state (hover, transition) under that id,
 never under its type name or position: two rows of one list must not share or swap state when reordered.
 
-Variants are enums (`Variant`, `Role`, `Size`; `Variant::Link` is text in a line, underlined on hover). Options are data the caller gives (a segmented control's labels and
+Variants are enums (`Variant`, `Role`, `Size`; `Variant::Link` is text in a line, underlined in its tone (a neutral one on hover), a hint's size at `Size::Sm`). Options are data the caller gives (a segmented control's labels and
 the picked index), never a trait of the theme's knobs. Text editing, scrolling, tooltips and virtual lists come from
 gpui-component, painted from the same tokens (its theme is set from them on each change); the kit owns what is
 visible. Glyphs are the app's assets: a kit widget takes an svg path or a made `Svg`, except the few it draws itself
@@ -261,9 +349,9 @@ behavior, which is the same for all (`widgets/form/slider/`: `look.rs` draws and
 steps). The style gives the default only where it already had a say (a ticked style draws a stepped slider in ticks); it has no knob
 of its own for a look. `RadioGroup` has `Circles` (labeled circles, `.horizontal()` side by side), `Segmented` (cells in a
 track: the accent's wash in a well, or its solid fill in a hairline frame), `Rows` (a dialog's choice: a row per option,
-its mark before its label and `.hints(..)` line, which is also its accessible description) and `Tiles(columns)` (what
+its mark before its label and `.hints(..)` line, which is also its accessible description, `.trailing(..)` at its end) and `Tiles(columns)` (what
 `.pictures(..)` gives over each label, for a choice made by eye); `segmented(..)` is a group with
-the second (`.divided()` puts a hairline between the cells of a framed track; a well keeps its gaps). `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
+the second (`.divided()` puts a hairline between the cells of a framed track; a well keeps its gaps). A cell and a row take a picture or a glyph before the label (`.leads(..)`), and the group `.disabled(..)`. `Slider` has `Rail` (a thin track under a round knob), `Ticks` (a tick per step, which needs `.steps(..)`) and
 `Bar` (a thick bar cut at the value, a stick for a knob, a dot per step; the whole slider is the place to press). A bar is as thick as
 the slider is tall less its stick's reach, so a caller's `.h(..)` sizes it, and at an end the stick leaves a small tail (`TAIL`, a few px). The pieces of the bar before and after the stick are lit as far as the
 value goes (both at the highest, none at the lowest), and each is a slice of the bar's round end, cut by the stick's gap: drawn as a
@@ -285,20 +373,20 @@ Widgets are grouped by kind, `widgets/{form,menu,nav,feedback}/`, and used flat 
 `checkbox` (a builder; `Check::Mixed` for a select-all; `.labelled()` draws its name beside the box, the whole row one control), `check_tile` (a builder: a large choice card that is a checkbox, a header of the checkbox's box and the name in `Lead` over the caller's children; accent edge and soft fill when checked; `.on_press`, `.disabled`; the box is the labelled checkbox's, `checkbox::tick`), `radio_group` (looks: above; `segmented` for the cells), `Slider` (looks: below), `input`,
 `text_field` (the kit's frame around `input`, a `leading` or `trailing` side in a cell as tall as the field less an inset,
 at least as wide: a glyph there is as far from the side edge as from the top and bottom, a keycap takes `.h_full()` to fill
-its cell; `.prefix(..)` is a short dimmed text before the value as wide as it is (an axis, a unit), no cell; `.dense()` takes two units of room at the edge of bare text, not three, for a short value in a narrow box; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
+its cell; `.prefix(..)` is a short dimmed text before the value as wide as it is (an axis, a unit), no cell; `.dense()` takes two units of room at the edge of bare text, not three, for a short value in a narrow box; `.invalid(..)` its edge in danger, beside a `Field`'s error; `.reveal()` makes the trailing side an eye that shows and masks a masked state's text, no tab stop, its name `Words::reveal`; gpui-component's `InputGroup` forces its own focus border and disabled wash, so the kit does not take it),
 `textarea` (its editor at the smallest size, so its text sits where a text field's does: the frame adds what the editor's own padding leaves), `number_input`, `Field` (a caption, a hint or an error around a control: it only draws, the control keeps
 its name and focus). Nav: `tabs` (the strip; the caller draws the panel by the current index), `steps(id, labels, at, cx)` (a numbered, labelled step indicator, not interactive: numbers are `keycap`s, the current step lit and the earlier ones read, a hairline between two growing with the width given; a list whose current item is `aria_selected`, as the fork has no current property), `toolbar` (gpui-base's `Toolbar`: Left and
 Right walk its controls, wrapping, with Tab walking them too; `separator` between groups), `pager` (one thing in several pages, a picture among
 a pin's: arrows over its content at its sides, `n / count` at its foot, Left, Right, Home and End while the focus is inside, the keys bound in `PAGER_CONTEXT` by `bind_keys`;
 it draws no page and keeps none: `at` is the one shown, `on_page` hears the one asked for and the pages go round; the arrows' names are `Words::previous` and `next`, their
 glyphs `.glyphs(..)`, `.label(..)` names the page in the counter, and nothing is drawn over one page; a press on an arrow goes no further). Feedback: `progress`
-(a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `progress_ring` (gpui-component's `ProgressCircle` in the accent, around a glyph or a number), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (the title wraps to two lines and shows a tip only when cut; `.lines(n)` limits a plain description; `.body(..)` replaces it with rich content under the title; `.points(..)` lists icon and text pairs across the full width below the description and action; folding leaves only the title). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `collapsible`
+(a value, `.parts(..)` of a whole in `Shade`s (a color, or `Shade::Hatched`: stripes of what is the user's own; `Shade::square` is a legend's mark), `.indeterminate()`, `.thin()` for a bar under a line of text), `progress_ring` (gpui-component's `ProgressCircle` in the accent, around a glyph or a number), `spinner` (a glyph that turns once in 1.2 s while something works, moved by the window, still where motion is not full) and `callout` (the title wraps to two lines and shows a tip only when cut; `.lines(n)` limits a plain description; `.body(..)` adds rich content under it or in its place, `.actions(..)` the next steps under both, the main one first; with an empty title the description takes its line; `.points(..)` lists icon and text pairs across the full width below the description and action; folding leaves only the title). Flat: `toggle` (a button on or off), `button_with_icon` (a button with an icon before its caption, in the caption's colors), `busy_button` (one whose work is under way: a spinner before its caption, no press, its focus kept), `collapsible`
 (a header over a body, folded by the caller's `open`: a header that is a button with a chevron, or a plain one, with
 `.trailing(..)` controls beside it that a press on never folds; `.level(n)` a sub-header of a deeper group, a fold with no body of its own (the chevron first, 34 px, sunken on the root so a list rounds it, the start in by `indent(n)`, its name, count and aside the caller's; without a fold no button, the chevron's room kept), `.tree(level, inset, pitch)` a disclosure at the row's pitch including the divider, the caller's fill and starting inset, full-height `Rows::guides` through the divider then a chevron in one indent; `.inline(n)` the fold line that opens a hidden group of rows (no fill, 36 px, meta text); for a flat list in `rows()`, where groups and children are sibling rows; `guides(levels, cx)` the lines a nested row shows before its index, one `indent(1)` slot per level with no gap between, and `indent(level, cx)` the one rule for a level's width (unit x 5); the callout is built on it), `grip` (a side panel's
 trailing edge, dragged to size it: gpui-base's `resize_handle` owns the band, its cursor and the drag, the kit draws an
 accent line by its state and resolves the size by `Span`: free from `min` to `max`, and stops under it, a rail or 0,
 each taken only once the pointer reaches it; a hidden panel's edge waits at the start, lit when the pointer finds it;
-a grip follows only the drag its own band holds), `toast` and `note` (a title, a description or both. `ToastLook::Card` fits its text: up to three lines alone, or a two-line title and a full-width description of up to three lines. The top corner takes the icon's tint; success, warning, danger and info have stock icons, `.icon(..)` replaces one. The small close sits at the top right but follows the actions in Tab order. `.action(..)` or `.action_with_icon(..)` below the text, a second action primary, `.sticky()` to stay. `ToastLook::Edge` keeps the edge layout and text-only actions; pushed to the window's `Toasts`, which mounts at the root as `Dialogs` does and stands at a `Spot`, the bottom right unless `place` says: a corner or the middle of the top or bottom edge), `edge_toast` (a note that slides in from a screen's edge and takes no input, its key a hint: a card, square and flush with that edge, with a tone's stripe, a glyph or a 16:9 picture, a title and a detail cut to a line each, and a trail (a key, a word and a key, or a count), or a pill (a dot, the title, the trail); `edge_value(title, value)` is a pill for what a control is at, for a key pressed over a game: the value in the tone, `.level(0 to 1)` on its line in place of the time (a switch's full or empty), `.sweep()` for something done, `Neutral` hollow for off; it never waits (the oldest leaves for it), and pushed again it stays in place, even from leaving: its dot flashes, its value rolls the way its level went, or changes at once when pushed faster than it rolls; fixed heights in every style; the tone is a `Role` with its stock glyph or a `tint`; a bar drains its time at full motion; `.action(label, on_press)` adds a text button after the trail that runs the handler and sends the toast out, `.closable()` a close glyph that does the same without it, and such a toast takes the pointer over its card alone and waits while it is there. `EdgeToasts` is no window host but a view its caller draws in a box it keeps (`EDGE_AREA`, three cards), on the `Left` or right: the newest on top, three shown and the rest waiting, a key replaced in place with its time anew, a time running only while shown, on deadlines whether drawn or not; a retired picture leaves every window on expiry even if the rail is no longer mounted; `edge_stack` and `edge_card` draw samples at rest), `tip` (a tooltip, see Tooltips). A select's list is as
+a grip follows only the drag its own band holds), `toast` and `note` (a title, a description or both. `ToastLook::Card` fits its text: up to three lines alone, or a two-line title and a full-width description of up to three lines. The top corner takes the icon's tint; success, warning, danger and info have stock icons, `.icon(..)` replaces one. The small close sits at the top right but follows the actions in Tab order. `.action(..)` or `.action_with_icon(..)` below the text, a second action primary, `.sticky()` to stay. `ToastLook::Edge` keeps the edge layout and text-only actions; `.bar(above)` makes one toast a bar whatever the look of the others, `above` px over the middle of the bottom edge, for what is tried until its user decides: a `.picture(..)`, the two lines, a `.body(..)` made anew with every draw (a segmented pick), its actions. One is up at a time, over the dialogs, and the cards it would lie under stand higher. It takes nothing from the page: a press in it moves no focus, and Escape is its first action's, heard before any dispatch, unless a pop or a dialog around the focus closes by it; pushed to the window's `Toasts`, which mounts at the root as `Dialogs` does and stands at a `Spot`, the bottom right unless `place` says: a corner or the middle of the top or bottom edge), `edge_toast` (a note that slides in from a screen's edge and takes no input, its key a hint: a card, square and flush with that edge, with a tone's stripe, a glyph or a 16:9 picture, a title and a detail cut to a line each, and a trail (a key, a word and a key, or a count), or a pill (a dot, the title, the trail); `edge_value(title, value)` is a pill for what a control is at, for a key pressed over a game: the value in the tone, `.level(0 to 1)` on its line in place of the time (a switch's full or empty), `.sweep()` for something done, `Neutral` hollow for off; it never waits (the oldest leaves for it), and pushed again it stays in place, even from leaving: its dot flashes, its value rolls the way its level went, or changes at once when pushed faster than it rolls; fixed heights in every style; the tone is a `Role` with its stock glyph or a `tint`; a bar drains its time at full motion; `.action(label, on_press)` adds a text button after the trail that runs the handler and sends the toast out, `.closable()` a close glyph that does the same without it, and such a toast takes the pointer over its card alone and waits while it is there. `EdgeToasts` is no window host but a view its caller draws in a box it keeps (`EDGE_AREA`, three cards), on the `Left` or right: the newest on top, three shown and the rest waiting, a key replaced in place with its time anew, a time running only while shown, on deadlines whether drawn or not; a retired picture leaves every window on expiry even if the rail is no longer mounted; `edge_stack` and `edge_card` draw samples at rest), `tip` (a tooltip, see Tooltips). A select's list is as
 wide as its trigger, left-aligned under it, unless `.width` says; the trigger's width is the last frame's, and a change
 repaints the view. The radio-like trio shares
 its keys (`roving::pick_keys`) and keys an item's focus by its label, so a reorder keeps it. A text or number field's
@@ -342,6 +430,8 @@ The browser shares the ground painter and its in-memory textures. File media is 
   (`Styled::snow`), its shape kept by the element's id. It moves at up to 75 fps with no view drawn again, only in the active
   window at full motion; `effects::hold` stops every procedural layer. `Stage::fixed_mode` keeps it dark without
   overwriting `mode`. A renderer with no effects shows the page's color.
+- On D3D11 a host can supply `EffectShaders`: groups of locally compiled SM5 layers. `Window::paint_shaders` reuses the effect pass, clock and premultiplied blending. A face paints its `effect_slot` after the fill, before the label and border. Programs follow their code and device, not a draw.
+- `effects::set_layers` replaces a look's layers together. `behind` goes between stage and page, `foreground` includes `Over`, and `Decorate` applies the button, panel, callout and dialog slots. Reduced holds them, None omits them. The static miniature never paints a shader. `Stage::set_background` supplies the image stage without a path.
 - `effects/` paints each effect behind the page, on faces by surface role, and over the page. The host places
   `effects::foreground` last, giving it both bar heights and whether to keep the reading area clear.
 - `decor` is independent of the stage: `none` by default, `new-year` for a garland above the page. The host can dress
@@ -466,7 +556,7 @@ A text cut with an ellipsis tells its whole in a tip, only while it is cut: `cli
 element, one line, `truncate`) holds its `StyledText`'s `TextLayout` and the tip asks it when the pointer enters:
 the layout's text, which GPUI's own truncation has made, is not the whole. No GPUI change and no measuring of our own
 (a second shaping would miss tracking and fallbacks); a cut that comes after the pointer is in shows at its next enter.
-`keycap`, a `Dropdown`'s options and a context menu's commands are `clipped`.
+`keycap`, a `Dropdown`'s options and a context menu's commands are `clipped`. `.highlight(range)` accents a match by byte range in the original text.
 
 The same positioner places the other popups over an element (see Popovers); the tour's tip keeps its own flip logic. Limits: a tip's text or side changed while it is hovered shows when it is next entered; a tipped control inside a
 deferred popup that moves, or under one that opens beneath a still pointer, loses its tip a frame or an event late. Not
@@ -621,21 +711,20 @@ callbacks, a focus trap and its role, one per window as far as input goes.
   it gets Escape first; gpui-base's own key context (Escape, Enter) is off.
 - Smooth by construction. The web's stack was slow because every card's width and height animated, so layout ran each
   frame. A card's size is its own and never animates; the stack moves what is painted: a lift (an inset,
-  `relative().top`, which moves the box without resizing it, so its text does not wrap again) and an opacity (the
-  fork's backdrop honors it: glass fades whole). GPUI has no subtree scale (a matrix is for sprites), so the deck is a
-  lift and a fade. GPUI lays the whole tree out each frame without animating its size. Motion is gpui-base's: the host gives each card a
+  `relative().top`, which moves the box without resizing it, so its text does not wrap again) and a shade over it. GPUI
+  has no subtree scale (a matrix is for sprites), so the deck is a lift and a shade. GPUI lays the whole tree out each frame without animating its size. Motion is gpui-base's: the host gives each card a
   target depth and a presence, `motion` samples them (`slide_to`, `fade_to`, `present`), the engine asks for frames
   while any runs and none once all settled. No idle frame request. The page is not read by the host: a page that is
   `cached()` is not redrawn by a dialog's frames. To measure, in release: renders, layout requests and frame times, one
   card against three, flat against glass, entering against idle.
-- Levels: `full` lifts a covered card 12 px and fades it to 0.6 for each one above, a card deeper than two behind is not
-  painted; `reduced` fades it out with no lift; `none` snaps. An enter is a fade and a short rise, `reduced` keeps the
-  fade.
+- Levels: `full` lifts a covered card 12 px; every level darkens it and the page by one more scrim for each one above, and
+  it stays solid: faded, it let the page be read through it. A card deeper than two behind is not painted. An enter is a
+  fade and a short rise, `reduced` keeps the fade.
 - One scrim, the host's: a presence of "any open entry", under every card; a press on it is the top dialog's backdrop
   press (a transparent base backdrop), so only the top is dismissed.
 - Focus: the first dialog opened over the page records what had the focus and moves it into the card; when the top
-  closes the focus goes to the card under it (not to a control in it: what a covered card drew is not kept), and when
-  none is open back to what the page had. Tab and Shift-Tab are cycled inside the top card by the kit's handler,
+  closes the focus goes to the card under it, then on the next frame to the control in it that had it, when the caller
+  kept its handle (a control's own goes with what the covered card drew), and when none is open back to what the page had. Tab and Shift-Tab are cycled inside the top card by the kit's handler,
   through `active_focus_trap`. Escape is the kit's `Dismiss` on an ancestor of the top dialog. The scrim is the host's,
   a visual only; the cards that are covered or leaving are under a transparent occluder that takes their hover and
   press, and the top dialog's backdrop, over it, takes the press for the dialog to close on.

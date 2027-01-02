@@ -9,13 +9,13 @@ use gpui_kit::{
     component::input::{InputState, TextareaState},
     div,
     prelude::*,
-    px,
+    px, size,
 };
 
 use super::{
-    ContextMenu, Dropdown, Item, ListBox, Slider, callout, check_tile, clipped, collapsible, dialog_card, field, keycap_button,
-    list_option, long_list, navigable, number_input, pager, pinned, popover, popover_at, progress, radio_group, rows, segmented, tabs,
-    text_field, tip,
+    ContextMenu, Dropdown, Item, ListBox, Slider, Tiles, callout, check_tile, chip_row, clipped, collapsible, dialog_card, field,
+    keycap_button, list_option, long_list, media_row, navigable, number_input, pager, picture, picture_tile, pinned, popover, popover_at,
+    progress, radio_group, rows, segmented, tabs, text_field, tip,
 };
 use crate::{
     Role, Text,
@@ -34,6 +34,11 @@ fn used<E: Styled + InteractiveElement + IntoElement>(element: E, hits: Rc<Cell<
 fn builders() -> Vec<(&'static str, Make)> {
     let none = |_: usize, _: &mut Window, _: &mut App| {};
     vec![
+        ("strict markdown", Box::new(|hits, _, cx| used(super::strict_markdown("note", "a", |_| None, cx), hits))),
+        ("columns", Box::new(|hits, _, _| used(super::columns("head", super::ColumnGrid::new(&[0.]), ["Name"]), hits))),
+        ("group row", Box::new(|hits, _, _| used(super::group_row("group", "A", "2"), hits))),
+        ("drag card", Box::new(|hits, _, cx| used(super::drag_card("File", "2").face(cx), hits))),
+        ("status strip", Box::new(|hits, _, _| used(super::status_strip("s", "Sources", [super::StatusCell::new("A", "Waiting")]), hits))),
         ("segmented", Box::new(move |hits, _, _| used(segmented("a", "A", ["x", "y"], 0, none), hits))),
         ("tabs", Box::new(move |hits, _, _| used(tabs("b", "B", ["x", "y"], 0, none), hits))),
         ("radio group", Box::new(move |hits, _, _| used(radio_group("c", "C", ["x", "y"], 0, none), hits))),
@@ -66,7 +71,21 @@ fn builders() -> Vec<(&'static str, Make)> {
             }),
         ),
         ("callout", Box::new(|hits, _, _| used(callout(Role::Neutral, "Callout"), hits))),
+        ("card", Box::new(|hits, _, _| used(super::card("cd", "Card"), hits))),
+        ("divider", Box::new(|hits, _, _| used(super::divider().label("Divider"), hits))),
+        ("empty", Box::new(|hits, _, _| used(super::empty("icons/inbox.svg", "Nothing"), hits))),
+        ("stat", Box::new(|hits, _, _| used(super::stat("Size", "3 MB"), hits))),
+        ("sortable", Box::new(|hits, _, _| used(super::sortable("so", "Rows", [], |_, _| "", |_, _, _, _| {}), hits))),
+        ("stepper", Box::new(|hits, _, _| used(super::stepper("st", "Steps", 1., (0., 3.), 1., |_, _, _| {}), hits))),
+        ("switch row", Box::new(|hits, _, _| used(super::switch_row("sr", "Row", true).min_h(px(0.)), hits))),
+        ("large switch", Box::new(|hits, _, cx| used(super::switch_pair("ls", "Large", true, cx).large(), hits))),
+        ("hints", Box::new(|hits, _, _| used(super::hints("hi", [super::Hint::new("Open").button("A")]), hits))),
+        ("chip row", Box::new(move |hits, _, _| used(chip_row("cr", "Chips", [("x", true)], |_, _| "More".into(), none), hits))),
+        ("picture", Box::new(|hits, _, _| used(picture("Picture", None), hits))),
+        ("picture tile", Box::new(|hits, _, _| used(picture_tile("pi", picture("Tile", None).ratio(1.), "Tile"), hits))),
+        ("media row", Box::new(|hits, _, _| used(media_row("mr", picture("Row", None), "Row", "Text", "Meta"), hits))),
         ("rows", Box::new(|hits, _, _| used(rows().row(div().h(px(20.))), hits))),
+        ("tiles", Box::new(|hits, _, _| used(Tiles::grid("tg", size(px(20.), px(20.)), px(4.), 9, |_, _, _| div()), hits))),
         ("field", Box::new(|hits, _, _| used(field("Field").child(div().h(px(20.))), hits))),
         ("collapsible", Box::new(|hits, _, _| used(collapsible(div().child("Header")), hits))),
         ("dialog card", Box::new(|hits, _, _| used(dialog_card().title("Card"), hits))),

@@ -2,6 +2,7 @@
 
 pub mod check_tile;
 pub mod checkbox;
+pub mod chips;
 pub mod field;
 pub mod input;
 pub mod number;

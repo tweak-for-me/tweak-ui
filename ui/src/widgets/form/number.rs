@@ -79,7 +79,7 @@ impl RenderOnce for NumberInput {
                 .hover(move |style| style.bg(c.hover))
                 .child(icon(path, GLYPH, c.text_2))
         };
-        dress(root, frame(cx)).w(px(WIDTH)).h(px(sizing.height)).refine_style(&style).child(
+        dress(root, frame(cx)).w(t.px(WIDTH)).h(px(sizing.height)).refine_style(&style).child(
             Stepper::new(&state)
                 .size_full()
                 .accessibility_label(name)

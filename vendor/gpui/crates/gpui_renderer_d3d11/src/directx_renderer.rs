@@ -506,6 +506,7 @@ impl D3D11Renderer {
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(());
         }
+        self.prune_effects();
         self.render(scene, background_appearance)?;
         // Fork: a failed mirror still presents the window itself.
         if self.mirroring {

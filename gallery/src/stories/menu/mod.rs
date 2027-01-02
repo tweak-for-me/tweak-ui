@@ -4,3 +4,4 @@ pub mod button;
 pub mod context;
 pub mod dropdown;
 pub mod list;
+pub mod search;

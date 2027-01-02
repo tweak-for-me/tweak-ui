@@ -2,8 +2,8 @@ use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude:
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{
-        Press, Size, Variant, WithTip, badge, button, button_with_icon, capped, capped_with, caption, cover, dot, hint, icon, icon_button,
-        keycap, keycap_button, pressable, readout, ring, text, tile, tip, toggle, toggle_chip, toggle_look,
+        Press, Size, Variant, WithTip, badge, busy_button, button, button_with_icon, capped, capped_with, caption, dot, hint, icon,
+        icon_button, keycap, keycap_button, pressable, readout, ring, text, tile, tip, toggle, toggle_chip, toggle_look,
     },
 };
 
@@ -105,6 +105,10 @@ impl Render for Buttons {
             .child(section("UNAVAILABLE", cx).child(row(cx).children(variants.iter().enumerate().map(|(at, &(variant, name))| {
                 button(("off", at), name, variant, Role::Neutral, Size::Md, cx).on_press_unless(true, |_, _, _| {})
             }))))
+            .child(section("UNDER WAY", cx).child(row(cx).children(sizes.iter().enumerate().map(|(at, &(size, _))| {
+                let (variant, role) = [(Variant::Outline, Role::Neutral), (Variant::Solid, Role::Accent), (Variant::Ghost, Role::Accent)][at];
+                busy_button(("busy", at), "Start", variant, role, size, cx)
+            }))))
             .child(
                 section("TOGGLES", cx)
                     .child(row(cx).children(["Bold", "Italic", "Underline"].iter().enumerate().map(|(at, &label)| flip("toggle", at, label, cx)))),
@@ -117,6 +121,9 @@ impl Render for Buttons {
                     ))
                     .child(row(cx).children([Role::Accent, Role::Warning, Role::Mark, Role::Info].map(|role| badge(format!("{role:?}"), role).small())))
                     .child(row(cx).children([Role::Neutral, Role::Mark, Role::Info].map(|role| badge(format!("{role:?}"), role).outline(None).small())))
+                    .child(row(cx).children([("icons/check.svg", "Done", Role::Neutral), ("icons/triangle-alert.svg", "Old", Role::Warning)].map(
+                        |(glyph, word, role)| badge(word, role).glyph(glyph),
+                    )).child(badge("In use", Role::Accent).solid().glyph("icons/check.svg")))
                     .child(hint("`small` for a dense row: 13 px, the tag's face a pixel smaller. `Mark` is a hue that stands for nothing: a kind's badge.", cx)),
             )
             .child(
@@ -137,10 +144,9 @@ impl Render for Buttons {
                     .child(hint("A tile holds an initial or a glyph in a role's wash; a dot marks what a row is about, a ring what a framed badge would say.", cx)),
             )
             .child(
-                section("COVERS AND READOUTS", cx)
-                    .child(row(cx).child(cover("Ashfall Frontier", None, 62., Text::Lead, cx)).child(cover("Velvet Tides", None, 44., Text::Tag, cx)).child(cover("Rust Mesa", None, 22., Text::Tag, cx)))
+                section("READOUTS", cx)
                     .child(row(cx).child(readout("Sent", "99,999", Role::Neutral, cx)).child(readout("Game", "1,250", Role::Accent, cx)))
-                    .child(hint("A cover is an item's art, or its initials while there is none; a readout, a value read off something live.", cx)),
+                    .child(hint("A value read off something live.", cx)),
             )
             .child(
                 section("KEYCAPS", cx)

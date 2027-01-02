@@ -1,8 +1,7 @@
 //! What the open lists of a dropdown and of a menu share: the pop they are drawn in, and the keys that close it.
 
 use gpui_kit::{
-    App, Div, ElementId, Pixels, ScrollHandle, Stateful, Window, component::scroll::ScrollableElement, div, prelude::*, px,
-    transparent_black,
+    App, Div, ElementId, Pixels, ScrollHandle, Stateful, Window, component::scroll::ScrollableElement, div, prelude::*, transparent_black,
 };
 
 use crate::{
@@ -19,7 +18,7 @@ pub(super) fn list_pad(cx: &App) -> Pixels {
 }
 
 /// The most a list beside a menu, or a dropdown's, shows before it scrolls.
-pub(super) const LIST: Pixels = px(300.);
+pub(super) const LIST: f32 = 300.;
 
 /// An open list's pop: at least `min_w` wide, scrolling past `max_h`.
 pub(super) fn pop_list(id: impl Into<ElementId>, min_w: Pixels, max_h: Pixels, scroll: &ScrollHandle, cx: &App) -> Stateful<Div> {

@@ -1,7 +1,9 @@
+mod card;
 mod measured;
 mod memo;
 mod uniform;
 
+pub use card::{Card, Divider, card, divider};
 pub use measured::MeasuredRows;
 
 use gpui_kit::base::StyledExt;
@@ -174,8 +176,11 @@ pub fn guides(levels: usize, cx: &App) -> impl Iterator<Item = Div> + use<> {
 
 /// A float over the page: menus, popovers, dialogs.
 pub fn pop(cx: &App) -> Div {
-    let t = tokens(cx);
-    face(&t.material.pop).rounded(t.radius(POP))
+    face(&tokens(cx).material.pop).rounded(pop_radius(cx))
+}
+
+pub(super) fn pop_radius(cx: &App) -> Pixels {
+    tokens(cx).radius(POP)
 }
 
 const RULE_INSET: f32 = 1.;
@@ -264,7 +269,7 @@ pub fn brackets(cx: &App) -> Vec<Div> {
     if !t.character.brackets {
         return Vec::new();
     }
-    let bracket = || div().absolute().size(px(10.)).border_color(t.color.accent.base);
+    let bracket = || div().absolute().size(t.px(10.)).border_color(t.color.accent.base);
     vec![
         bracket().left(px(-1.)).top(px(-1.)).border_l_2().border_t_2(),
         bracket().right(px(-1.)).top(px(-1.)).border_r_2().border_t_2(),

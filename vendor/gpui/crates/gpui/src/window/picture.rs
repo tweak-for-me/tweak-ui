@@ -177,7 +177,8 @@ impl Primitive {
                 reach: moved(effect.reach),
                 opacity: effect.opacity * opacity,
                 content_mask,
-                ..*effect
+                // Fork: carry the shader with its moved face.
+                ..effect.clone()
             }),
             Self::SpriteBuffer(buffer) if by == Point::default() => {
                 Self::SpriteBuffer(crate::PaintSpriteBuffer {

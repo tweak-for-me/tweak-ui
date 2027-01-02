@@ -139,6 +139,7 @@ fn a_long_list_makes_only_the_rows_in_view_and_its_keys_move_an_active_row_into_
 
 /// A select and a long list, each on a focus handle of the caller's.
 struct Mine {
+    far: bool,
     root: FocusHandle,
     select: FocusHandle,
     list: FocusHandle,
@@ -167,6 +168,7 @@ impl Render for Mine {
             range.map(|at| list_option(("row", at), "Row", false, cx).h(px(20.))).collect()
         };
         let list = long_list(div().id("long").h(px(60.)), "Long", 5, None, &self.scroll, rows).track_focus(&self.list);
+        let select = if self.far { crate::far(|| select).into_any_element() } else { select.into_any_element() };
         navigable(div().size_full()).track_focus(&self.root).child(select).child(list)
     }
 }
@@ -182,7 +184,7 @@ fn a_select_and_a_long_list_keep_the_focus_handle_their_caller_gave_and_a_select
             move |window, cx| {
                 let root = cx.focus_handle();
                 root.focus(window, cx);
-                Mine { root, select, list, scroll: Default::default(), open, shown }
+                Mine { far: false, root, select, list, scroll: Default::default(), open, shown }
             }
         })
         .into();
@@ -199,6 +201,27 @@ fn a_select_and_a_long_list_keep_the_focus_handle_their_caller_gave_and_a_select
     assert!(!open.get() && focused(&mut cx, &select), "Escape gives the focus back to the caller's handle");
     press(&mut cx, window, "tab");
     assert!(focused(&mut cx, &list), "the long list's focus is the caller's handle");
+}
+
+#[test]
+fn a_far_select_leaves_arrows_free_until_enter_opens_it() {
+    let mut cx = app();
+    let open = Rc::new(Cell::new(false));
+    let window = cx.add_window({
+        let open = open.clone();
+        move |window, cx| {
+            let root = cx.focus_handle();
+            root.focus(window, cx);
+            let select = cx.focus_handle().tab_stop(true);
+            Mine { far: true, root, select, list: cx.focus_handle(), scroll: Default::default(), open, shown: Default::default() }
+        }
+    });
+    press(&mut cx, window.into(), "tab down up");
+    assert!(!open.get());
+    press(&mut cx, window.into(), "enter");
+    assert!(open.get());
+    press(&mut cx, window.into(), "down enter");
+    assert!(!open.get());
 }
 
 #[test]

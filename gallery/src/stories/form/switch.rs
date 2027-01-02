@@ -1,16 +1,19 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
-use tweak_ui::widgets::{Size, WithTip, hint, switch, switch_pair, tip};
+use tweak_ui::widgets::{Size, WithTip, hint, rows, stepper, switch, switch_pair, switch_row, tip};
 
-use tweak_ui::{Text, widgets::text};
+use tweak_ui::{
+    Text, tokens,
+    widgets::{setting_row, text},
+};
 
-use crate::stories::{labelled, page, section, view};
+use crate::stories::{labelled, page, section, setter, view};
 
 const ITEMS: [&str; 3] = ["Keyboard shortcuts", "Sound cues", "Start at login"];
 
-struct Switches([bool; 3]);
+struct Switches([bool; 3], f64);
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Switches([true, false, true]))
+    view(cx, |_| Switches([true, false, true], 1.))
 }
 
 impl Render for Switches {
@@ -73,6 +76,32 @@ impl Render for Switches {
                     .child(labelled(switch_pair("pair-locked-on", "Locked on", true, cx).disabled(true), "Locked, on: not lit", cx))
                     .child(labelled(switch_pair("pair-locked-off", "Locked off", false, cx).disabled(true), "Locked, off", cx))
                     .child(hint("`switch_pair`: the cells under any style; a `switch` above is a thumb where the style picks soft (the web preset).", cx)),
+            )
+            .child(
+                section("LARGE, AND THE ROW TAKES THE PRESS", cx).child(
+                    rows()
+                        .w(px(480.))
+                        .row(switch_row("row", "Keyboard shortcuts", self.0[0]).on_press(cx.listener(|this, _, _, cx| {
+                            this.0[0] = !this.0[0];
+                            cx.notify();
+                        })))
+                        .row(switch_row("row-hint", "Sound cues", self.0[1]).hint("Any timing counts").on_press(cx.listener(
+                            |this, _, _, cx| {
+                                this.0[1] = !this.0[1];
+                                cx.notify();
+                            },
+                        )))
+                        .row(
+                            setting_row(
+                                text(Text::Name, "Damage", cx),
+                                stepper("damage", "Damage", self.1, (0.5, 10.), 0.5, setter(cx, |this: &mut Self, value| this.1 = value)),
+                                cx,
+                            )
+                            .px(tokens(cx).u(3.5))
+                            .min_h(px(54.)),
+                        )
+                        .row(switch_row("row-locked", "Locked", true).hint("Not while it runs").disabled(true)),
+                ),
             )
             .child(
                 section("DISABLED", cx)

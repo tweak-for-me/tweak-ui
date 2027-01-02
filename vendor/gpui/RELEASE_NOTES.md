@@ -42,6 +42,8 @@ renames **Unreleased** to the version and date, and starts a new empty
 
 ### Added
 
+- gpui: Fork: `Window::paint_shaders` and `Style::effect_slot` draw host-compiled layers on D3D11.
+
 - gpui: Fork: `Window::paint_ordered_sprites` batches overlapping, native-size images in paint order.
 - gpui: Fork: `Window::paint_sprite_buffer` projects retained points on D3D11 with a moving `SpriteCamera`.
 - gpui: Fork: `SpriteBuffer::set_visible` and `is_visible` filter instances without rebuilding the stream.

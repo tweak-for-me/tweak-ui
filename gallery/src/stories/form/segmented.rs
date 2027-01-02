@@ -1,17 +1,21 @@
 use gpui_kit::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
-use tweak_ui::widgets::{Size, hint, segmented};
+use tweak_ui::widgets::{Size, hint, picture, segmented};
 
-use crate::stories::{page, section, setter, view};
+use crate::{
+    art::{art, name},
+    stories::{page, section, setter, view},
+};
 
 struct Segments {
     mode: usize,
     seen: usize,
     size: usize,
     limit: usize,
+    place: usize,
 }
 
 pub fn make(_: &mut Window, cx: &mut App) -> AnyView {
-    view(cx, |_| Segments { mode: 0, seen: 0, size: 1, limit: 1 })
+    view(cx, |_| Segments { mode: 0, seen: 0, size: 1, limit: 1, place: 0 })
 }
 
 impl Render for Segments {
@@ -47,6 +51,20 @@ impl Render for Segments {
                     )
                     .child(hint("`.icons(..)`: a glyph per cell; the label stays its name and shows as its tip.", cx)),
             )
+            .child(
+                section("WITH PICTURES", cx).child(
+                    segmented(
+                        "place",
+                        "Place",
+                        ["Our own", name(0), name(1)],
+                        self.place,
+                        setter(cx, |this: &mut Self, at| this.place = at),
+                    )
+                    .size(Size::Md)
+                    .leads([None, Some(0), Some(1)].map(|at| at.map(|at| picture(name(at), art(at)).size(16.).decoration()))),
+                ),
+            )
+            .child(section("DISABLED", cx).child(segmented("locked", "Period", ["Day", "Week"], 0, |_, _, _| {}).disabled(true)))
             .child(
                 section("DIVIDED", cx)
                     .child(

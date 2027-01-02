@@ -8,6 +8,7 @@
 extern crate gpui_kit as gpui;
 
 mod app;
+mod art;
 mod guide;
 mod icons;
 mod sidebar;

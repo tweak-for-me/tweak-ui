@@ -360,6 +360,8 @@ struct ViewElementCacheKey {
     tall: Option<TallKey>,
     /// Fork: of the outlines, and whether it takes input.
     outlines: (f32, bool),
+    /// Fork: [`crate::zoom`].
+    zoom: f32,
 }
 
 #[cfg(not(gpui_hot_reload))]
@@ -569,6 +571,7 @@ impl Window {
         let state = state.downcast_ref::<Option<ViewElementState>>()?.as_ref()?;
         (state.cache_key.tall == Some(tall)
             && state.cache_key.text_style == self.text_style()
+            && state.cache_key.zoom == crate::zoom()
             && !self.dirty_views.contains(&view)
             && !self.refreshing
             && state
@@ -634,6 +637,7 @@ fn prepaint_view(
                     && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
                     && element_state.cache_key.deferred_priority == window.deferred_priority
                     && element_state.cache_key.outlines == (window.outlines, window.inert)
+                    && element_state.cache_key.zoom == crate::zoom()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                     && element_state.frame.is_some_and(|frame| frame + 1 == window.frame_number)
@@ -699,6 +703,7 @@ fn prepaint_view(
                             deferred_priority: window.deferred_priority.clone(),
                             tall,
                             outlines: (window.outlines, window.inert),
+                            zoom: crate::zoom(),
                         },
                     },
                 )

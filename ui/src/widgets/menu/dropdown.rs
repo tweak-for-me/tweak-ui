@@ -1,12 +1,13 @@
 mod multi;
 mod options;
+mod search;
 
 pub use multi::MultiSelection;
 use options::{Details, Options};
 use std::{mem, rc::Rc};
 
 use gpui_kit::{
-    App, Div, FocusHandle, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, App, Div, FocusHandle, Pixels, Role as Aria, ScrollHandle, SharedString, Stateful, Window,
     base::{Align, ElementExt, StyledExt},
     component::input::{MoveDown, MoveUp},
     prelude::*,
@@ -17,13 +18,16 @@ use super::{
     opened::{Acts, OnAct, Opened},
     pop::{LIST, closes_by_keys, pop_list},
 };
-use crate::widgets::{
-    Callback, Handler, Side,
-    anchor::{Anchor, anchor_if, pressing},
-    control::{Focus, Press, id_of, ring},
-    entrance::Entrance,
-    forward::element,
-    place::{Over, seen, watch},
+use crate::{
+    tokens,
+    widgets::{
+        Callback, Handler, Side,
+        anchor::{Anchor, anchor_if, pressing},
+        control::{Focus, Press, id_of, ring},
+        entrance::Entrance,
+        forward::element,
+        place::{Over, seen, watch},
+    },
 };
 use rustc_hash::FxHashMap;
 
@@ -42,8 +46,12 @@ struct Head {
     meta: Option<SharedString>,
 }
 
+type Lead = Box<dyn Fn(usize, &App) -> AnyElement>;
+
 /// What the list shows, kept until it is gone: an owner may give its options only while it is open.
 pub(super) struct Shown {
+    search: Option<search::Search>,
+    pub(super) lead: Option<Lead>,
     options: Options,
     current: Option<usize>,
     heads: Vec<Head>,
@@ -74,8 +82,8 @@ impl Shown {
 
 type ListStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
-/// A select on the caller's trigger. Press, Down or Up opens at the current option. A pick or Escape returns focus;
-/// Tab moves on. Pressing outside or scrolling the trigger out of sight closes the list.
+/// Press opens at the current option. Up and Down also open it except from afar, where they move between controls.
+/// A pick or Escape returns focus; Tab moves on. Pressing outside or scrolling the trigger out of sight closes the list.
 #[derive(IntoElement)]
 pub struct Dropdown {
     root: Stateful<Div>,
@@ -121,6 +129,8 @@ impl Dropdown {
             list: None,
             name,
             shown: Shown {
+                search: None,
+                lead: None,
                 options,
                 current,
                 heads: Vec::new(),
@@ -167,6 +177,12 @@ impl Dropdown {
     /// Starts a group at option `at` under `head`, with `meta` at the head's end; heads go in the options' order.
     pub fn group(mut self, at: usize, head: impl Into<SharedString>, meta: Option<SharedString>) -> Self {
         self.shown.heads.push(Head { at, text: head.into(), meta });
+        self
+    }
+
+    /// A picture or glyph made only for a mounted option, by original index.
+    pub fn option_lead<E: IntoElement>(mut self, lead: impl Fn(usize, &App) -> E + 'static) -> Self {
+        self.shown.lead = Some(Box::new(move |at, cx| lead(at, cx).into_any_element()));
         self
     }
 
@@ -239,6 +255,7 @@ pub(super) struct Held {
     scroll: ScrollHandle,
     over: Over,
     shown: Option<Rc<Shown>>,
+    query: Option<search::Query>,
     /// What `Shown::details` said of the options drawn last.
     pub(super) details: Vec<(usize, SharedString)>,
     revision: usize,
@@ -277,6 +294,7 @@ impl Dropdown {
             scroll: ScrollHandle::new(),
             over: Over::default(),
             shown: None,
+            query: None,
             details: Vec::new(),
             revision: 0,
             acts: FxHashMap::default(),
@@ -292,6 +310,8 @@ impl Dropdown {
             let was = mem::replace(&mut held.open, open && target.is_some());
             let first = held.open && shown.starts(held, was);
             if first {
+                held.details.clear();
+                held.query = search::Query::new(&shown, window, cx);
                 held.left.update(cx, |left, _| *left = None);
             }
             let enter = held.open && mem::take(&mut held.enter);
@@ -300,6 +320,7 @@ impl Dropdown {
                 held.shown = Some(Rc::new(shown));
             } else if !entrance.shows() {
                 held.shown = None;
+                held.query = None;
             }
             let switched = if open { None } else { held.switched.take() };
             (held.trigger.clone(), was, first, enter, switched)
@@ -328,14 +349,11 @@ impl Dropdown {
             let (over, scroll, size) = (over.clone(), scroll.clone(), over.bounds().size);
             over.opened_from(within, entrance.leaving());
             let fixed = shown.options.fixed();
+            let far = gpui_kit::zoom() > 1.;
+            let space = window.viewport_size().width - crate::widgets::place::MARGIN * 2.;
+            let height = tokens(cx).px(LIST).min(crate::widgets::place::room(window));
             let min_w = width.or(fixed).unwrap_or(target.size.width);
-            let list = pop_list("menu", min_w, LIST, &scroll, cx).when_some(fixed, |list, w| list.w(w));
-            let list = match list_style {
-                Some(style) => style(list),
-                None => list,
-            };
-            // On its way back it is as it was, whatever its owner gives by now.
-            let list = list.when(!open, |list| list.min_w(size.width).w(size.width).h(size.height).max_h(size.height));
+            let min_w = if far { min_w.max(tokens(cx).px(300.)).min(space) } else { min_w };
             let menu = Opened {
                 name,
                 shown,
@@ -344,9 +362,24 @@ impl Dropdown {
                 on_event: on_event.clone(),
                 acts: Acts { of: Vec::new(), lit: None },
             };
-            let enter = enter || (first && !field_focused);
-            let list = options::Content { anchor, enter, first }.draw(list, menu, window, cx);
-            entrance.beside(target, Side::Bottom, align, crate::tokens(cx).u(2.), over.mark(list))
+            let list = if menu.shown.search.is_some() {
+                let width = min_w.max(tokens(cx).px(268.)).min(space);
+                search::draw(menu, width, first, height, cx)
+            } else {
+                let list = pop_list("menu", min_w, height, &scroll, cx).when_some(fixed, |list, w| list.w(if far { min_w } else { w }));
+                let list = match list_style {
+                    Some(style) => style(list),
+                    None => list,
+                };
+                let list = list.when(!open, |list| list.min_w(size.width).w(size.width).h(size.height).max_h(size.height));
+                let enter = enter || (first && !field_focused);
+                options::Content { anchor, enter, first }.draw(list, menu, window, cx)
+            };
+            if far {
+                entrance.centered(target, over.mark(list), window, cx)
+            } else {
+                entrance.beside(target, Side::Bottom, align, tokens(cx).u(2.), over.mark(list))
+            }
         });
         if !held.read(cx).open {
             let open_now = move |window: &mut Window, cx: &mut App| {
@@ -358,6 +391,7 @@ impl Dropdown {
             // A field's own Up and Down are its caret's: they are taken ahead of it.
             return match editable {
                 Some(_) => on_up_down(trigger, open_now),
+                None if gpui_kit::zoom() == crate::FAR => trigger,
                 None => trigger.on_key_down(move |event, window, cx| {
                     if matches!(event.keystroke.key.as_str(), "down" | "up") {
                         open_now(window, cx);

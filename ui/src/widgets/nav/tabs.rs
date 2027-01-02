@@ -188,7 +188,7 @@ impl RenderOnce for Tabs {
             (false, false) => (Text::Label, 3., sizing.height),
         };
         let last = labels.len().saturating_sub(1);
-        let line = px(UNDERLINE);
+        let line = t.px(UNDERLINE);
         // The frame clips square: the picked tab's wash rounds its own outer corners, inside the frame's hairline.
         let inner = (t.radius(Radius::Base) - px(1.)).max(px(0.));
         let tabs = labels.into_iter().zip(&handles).enumerate().map(|(index, (label, handle))| {
@@ -233,7 +233,7 @@ impl RenderOnce for Tabs {
                     (false, false, true) => tab.flex_1().min_w_0().justify_center().pb(line),
                     (false, false, false) => tab.pb(line),
                 })
-                .when(live.contains(&index), |tab| tab.child(dot(c.accent.base, f32::from(t.u(1.5)), cx)))
+                .when(live.contains(&index), |tab| tab.child(dot(c.accent.base, 0., cx).size(t.u(1.5))))
                 .when_some(leading, |tab, glyph| tab.child(icon(glyph, if rail { 16. } else { GLYPH }, ink)));
             let tab = match (rail, lock) {
                 (false, _) => tab.child(label.clone()),

@@ -1,6 +1,8 @@
 //! A run of rows inside the parent's scroll. The clip is current only at prepaint.
 
-use gpui_kit::{AnyElement, App, Bounds, ElementId, FocusHandle, IntoElement, Pixels, Styled, Window, canvas, point, px, size};
+use gpui_kit::{
+    Along, AnyElement, App, Axis, Bounds, ElementId, FocusHandle, IntoElement, Pixels, Styled, Window, canvas, prelude::FluentBuilder, px,
+};
 
 type Key = dyn Fn(usize, &App) -> ElementId;
 
@@ -43,10 +45,11 @@ impl Frame<'_> {
     }
 }
 
+/// `extent`: of the whole run along `axis`; across it is as wide as its box.
 pub(super) fn frame(
     id: ElementId,
     count: usize,
-    height: Pixels,
+    (axis, extent): (Axis, Pixels),
     key: impl Fn(usize, &App) -> ElementId + 'static,
     prepaint: impl FnOnce(&mut Frame, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -74,15 +77,18 @@ pub(super) fn frame(
             });
         },
     )
-    .w_full()
     .flex_none()
-    .h(height.max(px(0.)))
+    .map(|run| match axis {
+        Axis::Vertical => run.w_full().h(extent.max(px(0.))),
+        Axis::Horizontal => run.h_full().w(extent.max(px(0.))),
+    })
     .into_any_element()
 }
 
 /// `prepare` sees the logical indices and keys of the whole mounted batch before any row takes focus.
 pub(super) fn run<E, Make>(
     id: ElementId,
+    axis: Axis,
     count: usize,
     current: Option<usize>,
     offset: impl Fn(usize) -> Pixels + 'static,
@@ -93,14 +99,15 @@ where
     Make: FnMut(usize, usize, &mut Window, &mut App) -> E + 'static,
     E: Styled + IntoElement + 'static,
 {
-    frame(id, count, offset(count), key, move |frame, window, cx| {
+    frame(id, count, (axis, offset(count)), key, move |frame, window, cx| {
         let bounds = frame.bounds;
         let clip = bounds.intersect(&window.content_mask().bounds);
+        let from = (clip.origin - bounds.origin).along(axis);
         let mut indexes = Vec::with_capacity(frame.rows.capacity());
         if !clip.is_empty() {
             let edge = |i| window.pixel_snap(offset(i));
-            let start = lower_bound(count, |i| edge(i + 1) > clip.top() - bounds.top());
-            let end = lower_bound(count, |i| edge(i) >= clip.bottom() - bounds.top());
+            let start = lower_bound(count, |i| edge(i + 1) > from);
+            let end = lower_bound(count, |i| edge(i) >= from + clip.size.along(axis));
             indexes.extend(start.saturating_sub(1)..(end + 1).min(count));
         }
         // Tab, Home and End enter from either end. Arrows need the focused row's logical neighbors.
@@ -113,12 +120,13 @@ where
         let batch: Vec<_> = indexes.into_iter().map(|i| (i, (frame.key)(i, cx))).collect();
         let mut make = prepare(&batch, window, cx);
         for (slot, (i, key)) in batch.into_iter().enumerate() {
-            // Rounding heights independently would leave gaps between fractional edges.
-            let top = window.pixel_snap(offset(i));
-            let size = size(bounds.size.width, window.pixel_snap(offset(i + 1)) - top);
+            // Rounding extents independently would leave gaps between fractional edges.
+            let start = window.pixel_snap(offset(i));
+            let size = bounds.size.apply_along(axis, |_| window.pixel_snap(offset(i + 1)) - start);
+            let origin = bounds.origin.apply_along(axis, |edge| edge + start);
             frame.mount(i, key, window, cx, |window, cx| {
                 let mut row = make(slot, i, window, cx).w(size.width).h(size.height).into_any_element();
-                row.prepaint_as_root(point(bounds.left(), bounds.top() + top), size.into(), window, cx);
+                row.prepaint_as_root(origin, size.into(), window, cx);
                 row
             });
         }

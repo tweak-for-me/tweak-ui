@@ -1253,7 +1253,6 @@ impl WindowsWindowInner {
         self.start_tracking_mouse(handle, TME_LEAVE | TME_NONCLIENT);
         self.restore_cursor_after_hide();
 
-        let mut func = self.state.callbacks.input.take()?;
         let scale_factor = self.state.scale_factor.get();
 
         let mut cursor_point = POINT {
@@ -1261,8 +1260,16 @@ impl WindowsWindowInner {
             y: lparam.signed_hiword().into(),
         };
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        let position = logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor);
+        // Fork: a repaint under a still pointer sends these too, and each would end the keyboard's focus ring.
+        if position == self.state.mouse_position.get() {
+            return None;
+        }
+        self.state.mouse_position.set(position);
+
+        let mut func = self.state.callbacks.input.take()?;
         let input = PlatformInput::MouseMove(MouseMoveEvent {
-            position: logical_point(cursor_point.x as f32, cursor_point.y as f32, scale_factor),
+            position,
             pressed_button: None,
             modifiers: current_modifiers(),
         });

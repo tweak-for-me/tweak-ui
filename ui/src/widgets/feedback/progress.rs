@@ -2,12 +2,12 @@ use std::time::Duration;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::component::progress::ProgressCircle;
-use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, Window, div, pattern_slash, prelude::*, px, relative};
+use gpui_kit::{App, Div, ElementId, Hsla, Role as Aria, SharedString, Stateful, Window, div, pattern_slash, prelude::*, relative, zoom};
 
 use crate::{
     Role,
     motion::cycle,
-    tokens,
+    scaled, tokens,
     widgets::forward::{bare, element},
 };
 
@@ -37,13 +37,13 @@ impl Shade {
     fn fill(self, cell: Div) -> Div {
         match self {
             Self::Solid(color) => cell.bg(color),
-            Self::Hatched(color) => cell.bg(pattern_slash(color, STRIPE.0, STRIPE.1)),
+            Self::Hatched(color) => cell.bg(pattern_slash(color, STRIPE.0 * zoom(), STRIPE.1 * zoom())),
         }
     }
 
     /// A legend's mark: a `side` px square of it.
     pub fn square(self, side: f32) -> Div {
-        self.fill(div().size(px(side)).flex_none())
+        self.fill(div().size(scaled(side)).flex_none())
     }
 }
 
@@ -75,7 +75,7 @@ pub fn progress(id: impl Into<ElementId>, name: impl Into<SharedString>, value: 
 /// `progress` as a ring `side` px across, filled clockwise from the top; its children stand in its middle.
 pub fn progress_ring(id: impl Into<ElementId>, name: impl Into<SharedString>, value: f32, side: f32, cx: &App) -> ProgressCircle {
     let ring = ProgressCircle::new(id).accessibility_label(name).value(value * 100.);
-    ring.color(tokens(cx).color.accent.base).size(px(side))
+    ring.color(tokens(cx).color.accent.base).size(scaled(side))
 }
 
 impl Progress {
@@ -127,10 +127,11 @@ impl RenderOnce for Progress {
         let Self { id, bar, role, thin, root } = self;
         let (root, style) = bare(root);
         let at = matches!(bar, Bar::Waiting).then(|| cycle((id.clone(), "wait"), CROSSING, window, cx)).flatten();
-        let c = tokens(cx).color;
-        let height = if thin { THIN } else { HEIGHT };
-        let pill = px(height / 2.);
-        let track = root.aria_min_numeric_value(0.).aria_max_numeric_value(1.).h(px(height)).w_full().rounded(pill).bg(c.stroke_2);
+        let t = tokens(cx);
+        let c = t.color;
+        let height = t.px(if thin { THIN } else { HEIGHT });
+        let pill = height / 2.;
+        let track = root.aria_min_numeric_value(0.).aria_max_numeric_value(1.).h(height).w_full().rounded(pill).bg(c.stroke_2);
         let track = match bar {
             Bar::Value(value) => {
                 track.aria_numeric_value(f64::from(value)).child(div().h_full().w(relative(value)).rounded(pill).bg(c.tone(role).base))

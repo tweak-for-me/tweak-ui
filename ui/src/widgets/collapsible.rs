@@ -183,18 +183,18 @@ impl RenderOnce for Collapsible {
         let (row, column) = match look {
             None => (row.justify_between().gap(gap).child(header).children(chevron), column),
             // The height is the root's, a list's divider in it; the button fills what is left.
-            Some(Look::Section) => (row.flex_1().gap(gap).px(px(SIDE)).child(header).children(chevron), column.min_h(px(40.))),
+            Some(Look::Section) => (row.flex_1().gap(gap).px(t.px(SIDE)).child(header).children(chevron), column.min_h(t.px(40.))),
             Some(Look::Tree { level, inset, pitch }) => {
                 let slot = div().flex().flex_none().w(indent(1, cx)).justify_center().children(chevron);
-                let row = row.flex_1().pl(inset).pr(px(SIDE)).children(Rows::guides(level, cx)).child(slot).child(header.ml(t.u(1.)));
+                let row = row.flex_1().pl(inset).pr(t.px(SIDE)).children(Rows::guides(level, cx)).child(slot).child(header.ml(t.u(1.)));
                 (row, column.min_h(pitch))
             }
             Some(Look::Sub(level) | Look::Inline(level)) => {
                 let sub = matches!(look, Some(Look::Sub(_)));
                 let header = if sub { header } else { styled(header, Text::Meta, t).text_color(ink) };
                 // Without a fold (a filter on) the chevron's room stays, so the name does not move.
-                let chevron = chevron.unwrap_or_else(|| div().w(px(GLYPH)).flex_none().into_any_element());
-                let row = row.min_h(px(if sub { 34. } else { 36. })).gap(px(AFTER)).pl(px(SIDE) + indent(level, cx)).pr(px(SIDE));
+                let chevron = chevron.unwrap_or_else(|| div().w(t.px(GLYPH)).flex_none().into_any_element());
+                let row = row.min_h(t.px(if sub { 34. } else { 36. })).gap(t.px(AFTER)).pl(t.px(SIDE) + indent(level, cx)).pr(t.px(SIDE));
                 // The fill is the root's: a list rounds the root at its ends.
                 (row.child(chevron).child(header), column.when(sub, |column| column.bg(t.color.sunken)))
             }

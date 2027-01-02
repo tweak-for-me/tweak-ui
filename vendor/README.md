@@ -9,9 +9,11 @@ Update: `git subtree pull --prefix vendor/gpui https://github.com/zed-industries
 Text and focus:
 - `Styled::letter_spacing`, `Styled::text_transform`: CSS `letter-spacing` and uppercase, keyed in the line layout cache.
 - `TextLayout::is_truncated`.
-- `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only.
+- `InteractiveElement::focus_outline` (`Outline`, `Window::defer_outline`): a ring for keyboard focus only. `focus_outline_of`: on a part of the control that has the focus.
 - Keyboard focus scrolls into view through nested scroll containers and lists, its ring included.
 - Web: clipboard reads and writes tolerate a missing browser API on HTTP. A denied write does not raise an unhandled rejection.
+- `InteractiveElement::aria_live`: an element whose label is said as it changes; `aria_sort`: a column's head.
+- `App::dragged`: what is being dragged, for an element drawn during it.
 - Tab stops are a log sorted once on use.
 
 Scroll:
@@ -23,6 +25,7 @@ Scroll:
 - Web: two touches emit `PinchEvent` with the live centroid, hit-tested at the initial centroid so a release outside still reaches the canvas. `delta` is the scale ratio minus one, `rotation` the clockwise step in radians. One remaining finger pans without a tap or fling. Capture loss cancels the gesture. The browser uses `DispatchEventResult::touch_tap` for keyboard eligibility. Both new fields are wasm32-only.
 
 Shapes and effects:
+- `EffectShaders`, `Window::paint_shaders`, `Style::effect_slot`: host-compiled SM5 layers use the effect clock and b2 (`LayerParams`), under a face's content or at a canvas paint. Other backends draw nothing.
 - `Styled::nose(Nose)`: a popover's nose. `Quad`, `Shadow` and `Backdrop` carry its `NoseShape`.
 - Drop shadows outside their box, as CSS: `Shadow::outside`, `Window::paint_outer_shadows`, `paint_nosed_inset_shadows`, `paint_nosed_quad`.
 - `Styled::backdrop_filter(BackdropFilter)`, `Window::paint_backdrop`: blur with a liquid glass edge. `Scene::opaque_prefix_quad_count`: the opaque prepass stops at the first backdrop.
@@ -33,6 +36,7 @@ Shapes and effects:
 - `Window::paint_sprite_buffer`: D3D11 retains ordered points and equal-size images per `SpriteBuffer`. `set_visible` and `is_visible` address a packed mask by instance index. Other renderers decline before scene insertion.
 - `Window::paint_morph(Morph)`, `draws_morphs`: a popup growing out of its trigger, drawn on D3D11 between the frame without it and with it (`morph.hlsl`). Two textures as large as their reach while any run. Other renderers paint the popup only.
 - `Window::with_outlines`, `Window::with_inert`: a subtree's focus rings at an opacity; a subtree drawn with no hitboxes, no tab stops, no listeners and no accessibility nodes, its deferred draws too.
+- `gpui::zoom`, `gpui::with_zoom`: how large the part of the window being drawn is meant to be, for a theme to size its elements by. Deferred draws keep it, and it is in a cached view's key.
 - `Window::clicked_on`: the box of the control clicked, by a press or a key, while its listeners run.
 - `Window::with_picture`, `Window::picture`, `Window::paint_picture`: what a part of the window painted in its last frame, painted again moved and faded once its elements are gone. No element runs, so it costs a replay; videos, native views, retained sprites and effects are left out. `Window::with_element_opacity` is public: an element of the kit's fades its content by it.
 - A tour: `Window::paint_spotlight`, `cache_views`, `capture_focus`, `hold_outside`.
@@ -78,6 +82,7 @@ Windows:
 - Vsync wakes a window only on frame demand, and its thread sleeps while no window needs a frame (upstream's worker, #711 and #757), looking at the device twice a second while a window is shown. A cloak ends without a message, so a cloaked window keeps it awake unless it is mirrored. An app-cloaked window stays `Hidden` but can draw offscreen. A shell or inherited cloak stops frames.
 - A frame request reads the power state without an update, whose flush asked for one more, empty frame after each drawn one. One that comes in the middle of an update (a nested message loop) is asked again.
 - `PlatformWindow::limit_frames`: a frame asked for within a rate limit (an inactive window's 30 fps) waits for its end in the vsync thread instead of asking on every vblank.
+- A repaint under a still pointer sends a mouse move in the title bar too: it is dropped there as in the client area, or it would end the keyboard's focus ring.
 - `Window::set_cover`: under the window named, in front and over all of it, a window is `Hidden` and draws nothing. The vsync thread's look twice a second finds a cover that moved.
 - A fullscreen window fills its monitor. `PopUp` is `WS_POPUP`.
 - Runs under Wine: no `icuuc`, DirectWrite fallback (the system's own when no listed family is there), optional Direct Manipulation. Wine cloaks no window: one kept off every screen draws its mirrored frames without Present instead.

@@ -12,26 +12,45 @@ use crate::{
 /// A tag's glyph, in px.
 const GLYPH: f32 = 10.;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Soft,
+    Solid,
+    Outline,
+}
+
 /// A small tag in a role's wash; `outline` frames it instead, a state some value is in ("synced"), where a wash would
-/// read as a button. Neutral speaks softer than the page's text.
+/// read as a button; `solid` fills it, over a picture. Neutral speaks softer than the page's text.
 #[derive(IntoElement)]
 pub struct Badge {
     content: SharedString,
     role: Role,
-    /// Framed, with a glyph before the word when given.
-    outline: Option<Option<&'static str>>,
+    look: Look,
+    glyph: Option<&'static str>,
     small: bool,
     root: Div,
 }
 
 pub fn badge(content: impl Into<SharedString>, role: Role) -> Badge {
-    Badge { content: content.into(), role, outline: None, small: false, root: div() }
+    Badge { content: content.into(), role, look: Look::Soft, glyph: None, small: false, root: div() }
 }
 
 impl Badge {
     /// A hairline frame in the role's edge, `glyph` (an svg of the app's assets) before the word.
     pub fn outline(mut self, glyph: Option<&'static str>) -> Self {
-        self.outline = Some(glyph);
+        (self.look, self.glyph) = (Look::Outline, glyph);
+        self
+    }
+
+    /// The role's full color, opaque: a mark over a picture.
+    pub fn solid(mut self) -> Self {
+        self.look = Look::Solid;
+        self
+    }
+
+    /// An svg of the app's assets before the word, in its color.
+    pub fn glyph(mut self, path: &'static str) -> Self {
+        self.glyph = Some(path);
         self
     }
 
@@ -46,32 +65,32 @@ element!(Badge, root);
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { content, role, outline, small, root } = self;
+        let Self { content, role, look, glyph, small, root } = self;
         let (root, style) = bare(root);
         let t = tokens(cx);
         let tone = t.color.tone(role);
-        let ink = match (role, outline) {
-            (Role::Neutral, None) => t.color.text_2,
-            (Role::Neutral, Some(_)) => t.color.text_3,
+        let ink = match (role, look) {
+            (_, Look::Solid) => tone.fg,
+            (Role::Neutral, Look::Soft) => t.color.text_2,
+            (Role::Neutral, Look::Outline) => t.color.text_3,
             _ => tone.ink,
         };
         let word = text(Text::Tag, content, cx).text_color(ink).when(small, |word| {
             let size = t.character.of_text(Text::Tag).size - 1.;
             // As tall as the row's other small marks: a frame's hairlines come out of its line.
-            let line = (size + 3.5).floor() - if outline.is_some() { 2. } else { 0. };
+            let line = (size + 3.5).floor() - if look == Look::Outline { 2. } else { 0. };
             word.text_size(t.text(size)).line_height(t.text(line))
         });
         let root = root.flex().flex_none().items_center().py(if small { px(0.) } else { px(1.) });
-        let root = match outline {
-            None => root.px(if small { px(5.) } else { t.u(2.) }).rounded(t.radius(Radius::Full)).bg(tone.soft),
-            Some(glyph) => root
-                .gap(t.u(1.))
-                .px(if small { px(4.) } else { t.u(1.5) })
-                .rounded(t.radius(Radius::Sm))
-                .border_1()
-                .border_color(tone.edge)
-                .children(glyph.map(|path| icon(path, GLYPH, ink))),
+        let pill = |root: Div| root.px(if small { t.px(5.) } else { t.u(2.) }).rounded(t.radius(Radius::Full));
+        let root = match look {
+            Look::Soft => pill(root).bg(tone.soft),
+            Look::Solid => pill(root).bg(tone.base),
+            Look::Outline => {
+                root.px(if small { t.px(4.) } else { t.u(1.5) }).rounded(t.radius(Radius::Sm)).border_1().border_color(tone.edge)
+            }
         };
+        let root = root.gap(t.u(1.)).children(glyph.map(|path| icon(path, GLYPH, ink)));
         root.child(word).refine_style(&style)
     }
 }

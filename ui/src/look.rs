@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{App, Context, Global};
-use tweak_theme::{Accent, Knobs, Oklch, Overrides, Patch, Picked, Theme, base, defaults, edit, extending, parse, read, resolve, stored};
+use tweak_theme::{Accent, Knobs, Oklch, Overrides, Patch, Picked, Theme, base, defaults, edit, extending, parse, read, stored};
 
 use crate::Stage;
 
@@ -134,6 +134,15 @@ pub fn switch(cx: &mut App, file: Patch) {
     look.session.clear();
     look.file = tweak_theme::upgrade(file);
     publish(cx);
+}
+
+// Keep the same blur, dim and change detection for an image supplied without a file.
+fn resolve(knobs: &Knobs, overrides: &Overrides, picked: Option<&Picked>) -> Theme {
+    if knobs.stage == tweak_theme::Stage::Image && knobs.media.is_none() {
+        let supplied = Knobs { media: Some("".into()), ..knobs.clone() };
+        return tweak_theme::resolve(&supplied, overrides, picked);
+    }
+    tweak_theme::resolve(knobs, overrides, picked)
 }
 
 fn publish(cx: &mut App) {

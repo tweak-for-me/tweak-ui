@@ -1,6 +1,6 @@
 //! A row's actions at its end: a dropdown option's and a menu item's.
 
-use gpui_kit::{App, Div, Entity, FocusHandle, Pixels, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Div, Entity, FocusHandle, Pixels, SharedString, Stateful, Window, div, prelude::*};
 
 use super::list::CHECK;
 use crate::{
@@ -66,7 +66,7 @@ pub(super) fn with_acts(
         .absolute()
         .top_0()
         .bottom_0()
-        .right(t.u(2.5) - px(OVER))
+        .right(t.u(2.5) - t.px(OVER))
         .flex()
         .items_center()
         .gap(t.u(2.5))
@@ -90,8 +90,9 @@ pub(super) fn with_acts(
 
 /// The width `count` actions cover from a row's end.
 pub(super) fn room(count: usize, cx: &App) -> Pixels {
-    let gap = tokens(cx).u(2.5);
-    (px(ACT) + gap) * count as f32 - gap - px(OVER)
+    let t = tokens(cx);
+    let gap = t.u(2.5);
+    (t.px(ACT) + gap) * count as f32 - gap - t.px(OVER)
 }
 
 /// A trailing part of a row, faded while the row's actions show over it; `lit`: one of them has the focus, `None`: it has none.

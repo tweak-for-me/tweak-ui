@@ -299,6 +299,8 @@ pub struct Style {
 
     /// Fork: snow lying on the element's top edge, over its content and border, this deep.
     pub snow: Option<Pixels>,
+    /// Fork: index of a host shader stack under this face's content.
+    pub effect_slot: Option<u8>,
 
     /// The text style of this element
     #[refineable]
@@ -927,6 +929,10 @@ impl Style {
             window.paint_nosed_inset_shadows(bounds, corner_radii, &self.box_shadow, nose);
         }
 
+        // Fork: keep type and focus marks above the decoration.
+        if let Some(slot) = self.effect_slot {
+            window.paint_shaders(bounds, corner_radii.top_left, slot, cx);
+        }
         continuation(window, cx);
 
         if self.is_border_visible() {
@@ -1005,6 +1011,7 @@ impl Default for Style {
             backdrop_filter: None,
             nose: None,
             snow: None,
+            effect_slot: None,
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

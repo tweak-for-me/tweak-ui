@@ -3,7 +3,6 @@ use gpui_kit::{
     base::{Checkbox as Base, CheckboxState, StateStyle, StyledExt},
     div,
     prelude::*,
-    px,
 };
 use std::rc::Rc;
 
@@ -72,7 +71,7 @@ pub(super) fn primitive(id: impl Into<ElementId>, check: Check, name: SharedStri
 
 /// The box's size, shape and edge.
 fn frame<E: Styled>(element: E, edge: Hsla, t: &Tokens) -> E {
-    element.size(px(SIDE)).flex().flex_none().items_center().justify_center().rounded(t.radius(Radius::Sm)).border_1().border_color(edge)
+    element.size(t.px(SIDE)).flex().flex_none().items_center().justify_center().rounded(t.radius(Radius::Sm)).border_1().border_color(edge)
 }
 
 /// A look-only box, filled with `mark`'s glyph, else its `edge`: the labelled checkbox's and a tile's.

@@ -1,17 +1,20 @@
 use std::rc::Rc;
 
-use gpui_kit::{App, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, Window, div, point, prelude::*, px};
+use gpui_kit::{App, Axis, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, Window, div, point, prelude::*, px};
 
 use super::{Dropdown, MenuEvent, Opened, Shown};
-use crate::widgets::{
-    Anchor, ListBox,
-    anchor::anchor_if,
-    menu::{
-        acts::Act,
-        list::{HEAD, MENU_ROW, menu_head, windowed_row},
-        pop::scrolled,
+use crate::{
+    tokens,
+    widgets::{
+        Anchor, ListBox,
+        anchor::anchor_if,
+        menu::{
+            acts::Act,
+            list::{HEAD, MENU_ROW, menu_head, windowed_row},
+            pop::scrolled,
+        },
+        roving, rule, viewport,
     },
-    roving, rule, viewport,
 };
 
 pub(super) enum Options {
@@ -45,7 +48,11 @@ impl Shown {
     /// Whether an open list starts anew with this: just opened, or over another snapshot of options.
     pub(super) fn starts(&self, held: &mut super::Held, was_open: bool) -> bool {
         let last = held.shown.as_ref().filter(|_| was_open).map(|last| &last.options);
-        let first = !last.is_some_and(|last| last.same(&self.options));
+        let first = !last.is_some_and(|last| last.same(&self.options))
+            || held.query.is_some() != self.search.is_some()
+            || (self.search.is_some()
+                && matches!(self.options, Options::All(_))
+                && last.is_some_and(|last| last.labels() != self.options.labels()));
         if first || last.is_some_and(|last| last.labels().len() != self.options.labels().len()) {
             held.scroll.set_offset(Default::default());
         }
@@ -89,7 +96,7 @@ pub(super) struct Content {
 
 /// The details and actions of the options `drawn`. On the list's way back its rows stay as they were: the owner may have
 /// let go of what they are made from.
-fn prepare(drawn: impl Iterator<Item = usize> + Clone, menu: &mut Opened, window: &Window, cx: &mut App) {
+pub(super) fn prepare(drawn: impl Iterator<Item = usize> + Clone, menu: &mut Opened, window: &Window, cx: &mut App) {
     if !menu.held.read(cx).open {
         return;
     }
@@ -164,12 +171,13 @@ impl Content {
         let len = shown.options.labels().len();
         let footer = shown.footer;
         let (chosen, rest) = (shown.chosen(), shown.start().unwrap_or(0));
-        let rule_height = crate::widgets::surface::rule_height(cx);
+        let t = tokens(cx);
+        let (row, head, rule) = (t.px(MENU_ROW), t.px(HEAD), crate::widgets::surface::rule_height(cx));
         let heads: Vec<_> = shown.heads.iter().map(|head| head.at).collect();
         let offset = move |at| {
             let count = heads.partition_point(|&i| i < at);
             let rules = count - heads[..count].partition_point(|&i| i == 0) + usize::from(footer > 0 && footer < at);
-            MENU_ROW * at as f32 + HEAD * count as f32 + rule_height * rules as f32
+            row * at as f32 + head * count as f32 + rule * rules as f32
         };
         if self.first {
             scroll.set_offset(point(px(0.), -offset(rest)));
@@ -177,6 +185,7 @@ impl Content {
         let id = gpui_kit::ElementId::from(("options", menu.held.read(cx).revision));
         let rows = viewport::run(
             id.clone(),
+            Axis::Vertical,
             len,
             Some(rest),
             offset,

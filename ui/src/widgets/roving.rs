@@ -2,7 +2,7 @@
 
 use std::hash::Hash;
 
-use gpui_kit::{App, Div, ElementId, FocusHandle, InteractiveElement, Stateful, Window};
+use gpui_kit::{App, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement, Stateful, Window};
 use rustc_hash::FxHashMap;
 
 use super::{Handler, control::Press};
@@ -71,12 +71,14 @@ pub(super) fn pick_keys<E: InteractiveElement>(group: E, handles: Vec<FocusHandl
     })
 }
 
-/// An item of a radio-like group on its focus `handle`: a pick by a click or assistive tech takes the focus too, as a
-/// key's does.
+/// An item of a radio-like group on its focus `handle`: a pick by assistive tech takes the focus too, as a key's does. A
+/// pointer's press has taken it, unless what is around the group keeps it where it is.
 pub(super) fn pick_item(item: Stateful<Div>, handle: &FocusHandle, index: usize, on_pick: &Handler<usize>) -> Stateful<Div> {
     let (focus, on_pick) = (handle.clone(), on_pick.clone());
-    item.track_focus(handle).on_activate(move |_, window, cx| {
-        focus.focus(window, cx);
+    item.track_focus(handle).on_activate(move |event, window, cx| {
+        if !matches!(event, ClickEvent::Mouse(_)) {
+            focus.focus(window, cx);
+        }
         on_pick(index, window, cx);
     })
 }

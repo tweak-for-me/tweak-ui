@@ -1,6 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::{App, AvailableSpace, Bounds, ElementId, IntoElement, Pixels, ScrollHandle, Window, div, point, prelude::*, px, size};
+use gpui_kit::{App, AvailableSpace, Axis, Bounds, ElementId, IntoElement, Pixels, ScrollHandle, Window, div, point, prelude::*, px, size};
 
 use super::{Place, Row, Rows};
 use crate::widgets::viewport::{frame, lower_bound};
@@ -60,7 +60,7 @@ impl Rows {
             let height = heights.borrow().top(count);
             // Sibling runs can adjust the same offset during prepaint.
             let bottom = at_bottom(&run.scroll);
-            let content = frame(id, count, height, key, move |frame, window, cx| {
+            let content = frame(id, count, (Axis::Vertical, height), key, move |frame, window, cx| {
                 let mut heights = heights.borrow_mut();
                 let reveal = heights.reveal.take();
                 let bounds = frame.bounds;

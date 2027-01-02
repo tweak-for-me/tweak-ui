@@ -1365,6 +1365,16 @@ pub trait InteractiveElement: Sized {
         self.interactivity().focus_outline = Some(outline);
         self
     }
+
+    /// Fork: `focus_outline` on a part of a control, for the focus of the whole: `handle`'s, not
+    /// this element's own.
+    fn focus_outline_of(mut self, handle: &FocusHandle, outline: Outline) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().outline_focus = Some(handle.clone());
+        self.focus_outline(outline)
+    }
 }
 
 /// Fork: a focus ring, as CSS `outline`: `offset` from the box as CSS `outline-offset`,
@@ -1418,6 +1428,20 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// for example a settings subtitle or a hint.
     fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
         self.interactivity().aria.description = Some(description.into());
+        self
+    }
+
+    /// Say this element's label again whenever it changes, wherever the focus is.
+    // Fork: AccessKit's live regions, which GPUI passes nothing of.
+    fn aria_live(mut self, live: accesskit::Live) -> Self {
+        self.interactivity().aria.live = Some(live);
+        self
+    }
+
+    /// Say how the rows under this column's head are sorted.
+    // Fork: AccessKit's own property, which GPUI passes nothing of.
+    fn aria_sort(mut self, direction: accesskit::SortDirection) -> Self {
+        self.interactivity().aria.sort = Some(direction);
         self
     }
 
@@ -2235,6 +2259,8 @@ pub(crate) struct AriaProperties {
     pub(crate) author_id: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
+    pub(crate) live: Option<accesskit::Live>,
+    pub(crate) sort: Option<accesskit::SortDirection>,
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
@@ -2284,6 +2310,8 @@ pub struct Interactivity {
     pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_outline: Option<Outline>,
+    /// Fork: whose focus the outline shows, when not this element's.
+    pub(crate) outline_focus: Option<FocusHandle>,
     /// Fork: the opacity this frame's outline is drawn at, set when the box paints.
     pub(crate) outline_shown: Option<Rc<Cell<f32>>>,
     pub(crate) hover_style: Option<Box<StyleRefinement>>,
@@ -2527,8 +2555,9 @@ impl Interactivity {
                 if let Some(outline) = self.focus_outline
                     && window.last_input_was_keyboard()
                     && self
-                        .tracked_focus_handle
+                        .outline_focus
                         .as_ref()
+                        .or(self.tracked_focus_handle.as_ref())
                         .is_some_and(|handle| handle.is_focused(window))
                 {
                     let radii = style
@@ -3852,6 +3881,12 @@ impl Interactivity {
         }
         if let Some(description) = &self.aria.description {
             node.set_description(description.to_string());
+        }
+        if let Some(live) = self.aria.live {
+            node.set_live(live);
+        }
+        if let Some(sort) = self.aria.sort {
+            node.set_sort_direction(sort);
         }
         if let Some(keyshortcuts) = &self.aria.keyshortcuts {
             node.set_keyboard_shortcut(keyshortcuts.to_string());
@@ -6146,24 +6181,31 @@ mod tests {
 
     struct FocusRing {
         focus: FocusHandle,
+        /// The ring on a child, 50 x 30, of the focused box.
+        on_part: bool,
     }
 
     impl Render for FocusRing {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(
-                div()
-                    .id("ringed")
-                    .track_focus(&self.focus)
-                    .mt(px(20.))
-                    .ml(px(20.))
-                    .w(px(50.))
-                    .h(px(30.))
-                    .focus_outline(Outline {
-                        color: crate::red(),
-                        width: px(2.),
-                        offset: px(1.),
-                    }),
-            )
+            let outline = Outline {
+                color: crate::red(),
+                width: px(2.),
+                offset: px(1.),
+            };
+            let ringed = div()
+                .id("ringed")
+                .track_focus(&self.focus)
+                .mt(px(20.))
+                .ml(px(20.));
+            let ringed = if self.on_part {
+                let part = div().w(px(50.)).h(px(30.));
+                ringed
+                    .w(px(90.))
+                    .child(part.focus_outline_of(&self.focus, outline))
+            } else {
+                ringed.w(px(50.)).h(px(30.)).focus_outline(outline)
+            };
+            div().size_full().child(ringed)
         }
     }
 
@@ -6181,12 +6223,21 @@ mod tests {
 
     #[test]
     fn focus_outline_is_drawn_for_keyboard_focus_only() {
+        check_focus_ring(false);
+    }
+
+    #[test]
+    fn focus_outline_of_a_control_is_drawn_around_its_part() {
+        check_focus_ring(true);
+    }
+
+    fn check_focus_ring(on_part: bool) {
         let mut cx = TestAppContext::single();
         let focus = cx.update(|cx| cx.focus_handle());
         let window: AnyWindowHandle = cx
             .add_window({
                 let focus = focus.clone();
-                move |_, _| FocusRing { focus }
+                move |_, _| FocusRing { focus, on_part }
             })
             .into();
 

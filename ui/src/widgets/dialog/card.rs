@@ -109,7 +109,8 @@ impl RenderOnce for DialogCard {
         let (root, style) = bare(root);
         let cross = close.map(|handle| {
             let side = t.character.controls[Size::Md as usize].height;
-            icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), side, cx)
+            icon_button("dialog-cross", close_label, icon(glyph::X, 14., t.color.text_3), 0., cx)
+                .size(px(side))
                 .on_press(move |_, window, cx| handle.close(window, cx))
         });
         let role = if headed { t.character.dialog_bar } else { t.character.dialog_title };
@@ -121,13 +122,13 @@ impl RenderOnce for DialogCard {
         let head = (title.is_some() || cross.is_some()).then(|| {
             let head = div().flex().items_center().gap(t.u(3.5)).children(mark).children(title).children(cross);
             match headed {
-                true => head.h(px(BAR)).flex_none().pl(t.u(4.)).pr(t.u(1.5)).border_b_1().border_color(t.color.stroke_1),
+                true => head.h(t.px(BAR)).flex_none().pl(t.u(4.)).pr(t.u(1.5)).border_b_1().border_color(t.color.stroke_1),
                 false => head,
             }
         });
         let card = dress(root, pop(cx))
             .decorate(Surface::Dialog, cx)
-            .w(px(WIDTH))
+            .w(t.px(WIDTH))
             .min_w_0()
             .max_w_full()
             .min_h_0()

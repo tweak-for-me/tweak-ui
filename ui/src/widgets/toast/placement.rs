@@ -3,7 +3,7 @@ use gpui_kit::{Anchor, IntoElement, Pixels, ScrollHandle, Size, anchored, base::
 use super::{Side, card, edge_toast};
 
 /// Over the dialogs (10), under a popup (100).
-const PRIORITY: usize = 12;
+pub(super) const PRIORITY: usize = 12;
 pub(super) const MARGIN: f32 = 16.;
 
 /// Where the stack stands in the window: a corner, or the middle of the top or the bottom edge.
@@ -51,10 +51,12 @@ impl Spot {
         matches!(self, Self::BottomLeft | Self::BottomCenter | Self::BottomRight)
     }
 
+    /// The `stack` there, `lift` higher than it stands by itself.
     pub(super) fn place(
         self,
         stack: ToastStack,
         edge: bool,
+        lift: Pixels,
         viewport: Size<Pixels>,
         scroll: &ScrollHandle,
         reveal: bool,
@@ -66,7 +68,7 @@ impl Spot {
         });
         let corner = if self.at_bottom() { corner.items_end() } else { corner.items_start() };
         let corner = if edge {
-            corner.py(px(MARGIN)).child(div().w(edge_toast::EDGE_AREA.width).child(stack))
+            corner.py(px(MARGIN)).pb(px(MARGIN) + lift).child(div().w(edge_toast::EDGE_AREA.width).child(stack))
         } else {
             let bottom = -scroll.max_offset().y;
             let follow = self.at_bottom() && !reveal && scroll.offset().y == bottom;
@@ -92,6 +94,7 @@ impl Spot {
                 .w(viewport.width.min(card::WIDTH + px(2. * MARGIN)))
                 .max_h(viewport.height)
                 .p(px(MARGIN))
+                .pb(px(MARGIN) + lift)
                 .when(mask, |slot| slot.overflow_y_scroll())
                 .on_scroll(move |event, _, cx| {
                     if hit.bounds_for_item(0).is_some_and(|bounds| bounds.contains(&(event.position - hit.offset()))) {

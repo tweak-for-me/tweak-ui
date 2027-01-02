@@ -4,6 +4,7 @@
 extern crate gpui_kit as gpui;
 
 pub mod effects;
+mod far;
 pub mod look;
 #[cfg(test)]
 mod middle_scroll_tests;
@@ -22,8 +23,11 @@ mod words;
 use gpui_kit::{
     App, Global, Hsla, Pixels, SharedString,
     component::{Theme, ThemeMode},
+    zoom,
 };
 
+use far::scaled;
+pub use far::{FAR, Far, far};
 pub use part::{Part, part};
 #[cfg(not(target_family = "wasm"))]
 pub use stage::Artwork;
@@ -32,18 +36,23 @@ pub use tokens::{Face, Tokens, hsla};
 pub use tweak_theme::{Blob, Media, Motion, Pattern, Picked, Radius, Role, StageLook, Text};
 pub use words::{Words, set_words};
 
-struct Current(Tokens);
+struct Current {
+    near: Tokens,
+    far: Tokens,
+}
 
 impl Global for Current {}
 
+/// The look in use, at the scale of the part of the window being drawn (`far`).
 pub fn tokens(cx: &App) -> &Tokens {
-    &cx.global::<Current>().0
+    let current = cx.global::<Current>();
+    if zoom() == 1. { &current.near } else { &current.far }
 }
 
 /// Converts a resolved theme once and repaints every window: `look`'s, the one writer.
 pub(crate) fn set(cx: &mut App, theme: &tweak_theme::Theme) {
     let mut tokens = Tokens::new(theme);
-    let next_stock = if let Some(prev) = cx.try_global::<Current>().map(|current| &current.0) {
+    let next_stock = if let Some(prev) = cx.try_global::<Current>().map(|current| &current.near) {
         if *tokens.stage == *prev.stage {
             tokens.stage = prev.stage.clone();
         }
@@ -55,7 +64,8 @@ pub(crate) fn set(cx: &mut App, theme: &tweak_theme::Theme) {
     } else {
         Some(Stock::of(&tokens))
     };
-    cx.set_global(Current(tokens));
+    cx.set_global(Current { far: tokens.afar(theme, FAR), near: tokens });
+    effects::recolor(cx);
     motion::glide(cx);
     if let Some(s) = next_stock {
         stock(&s, cx);

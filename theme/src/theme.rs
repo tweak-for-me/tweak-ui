@@ -288,3 +288,23 @@ pub struct Theme<N: Num = f32> {
     /// How much of what moves moves: none snaps, reduced fades only, full also slides.
     pub motion: Motion,
 }
+
+impl Theme {
+    /// The same look with its sizes `k` times as large: what is seen from afar. The stage is the window's, and keeps its.
+    pub fn scaled(&self, k: f32) -> Self {
+        let shadow = |s: &Shadow| Shadow { x: s.x * k, y: s.y * k, blur: s.blur * k, spread: s.spread * k, ..*s };
+        let face = |face: &Face| Face {
+            shadows: face.shadows.iter().map(shadow).collect(),
+            backdrop: face.backdrop.map(|b| Backdrop { blur: b.blur * k, refraction: b.refraction * k, ..b }),
+            ..face.clone()
+        };
+        let m = self.metrics;
+        Self {
+            character: self.character.scaled(k),
+            metrics: Metrics { unit: m.unit * k, text: m.text * k, radius: m.radius * k, ..m },
+            material: Material { panel: face(&self.material.panel), pop: face(&self.material.pop), bar: face(&self.material.bar) },
+            thumb_shadow: shadow(&self.thumb_shadow),
+            ..self.clone()
+        }
+    }
+}

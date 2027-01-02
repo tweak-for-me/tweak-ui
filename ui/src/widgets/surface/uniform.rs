@@ -1,4 +1,4 @@
-use gpui_kit::{App, ElementId, IntoElement, Pixels, Styled, Window, px};
+use gpui_kit::{App, Axis, ElementId, IntoElement, Pixels, Styled, Window, px};
 
 use super::{DIVIDER, Place, Row, Rows, place_row};
 use crate::widgets::viewport;
@@ -24,7 +24,7 @@ impl Rows {
             let skip = if place.at == 0 { divider } else { px(0.) };
             let last = place.last + count - 1;
             let offset = move |i| if i == 0 { px(0.) } else { pitch * i as f32 - skip };
-            viewport::run(id, count, None, offset, key, move |_, _, _| {
+            viewport::run(id, Axis::Vertical, count, None, offset, key, move |_, _, _| {
                 move |_, i, window: &mut Window, cx: &mut App| place_row(make(i, window, cx), &Place { at: place.at + i, last, ..place })
             })
         })));

@@ -2,20 +2,20 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{App, Div, Entity, FocusHandle, Role as Aria, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui_kit::{App, Div, Entity, FocusHandle, Role as Aria, SharedString, Stateful, Window, div, prelude::*};
 
 use super::{
     acts::{Act, under, with_acts},
     dropdown::{Held, MenuEvent, Shown},
     list::{CHECK, check, menu_icon, menu_item, menu_meta},
 };
-use crate::Text;
 use crate::widgets::{
     Handler, Size,
     button::caption,
     clipped::clipped,
     control::{Press, control},
 };
+use crate::{Text, tokens};
 
 /// Answers an action: its option, then which of its actions.
 pub(super) type OnAct = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
@@ -56,12 +56,13 @@ impl Opened {
         let role = if on.is_some() { Aria::MenuItemCheckBox } else { Aria::ListBoxOption };
         let row = control(menu_item(("option", at), here, cx), role, option, cx)
             .when_some(on, |row, on| row.aria_toggled(on.into()))
+            .when_some(self.shown.lead.as_ref(), |row, lead| row.child(lead(at, cx)))
             .when_some(glyph, |row, path| row.child(menu_icon(path, None, cx)))
             .child(label.min_w_0().flex_1())
             .when_some(meta, |row, meta| row.child(under(menu_meta(meta, cx), acts)))
             .when(here, |row| row.child(under(div().flex_none().child(check(cx)), acts)))
             // Off, it keeps the check's space.
-            .when(on == Some(false), |row| row.child(div().w(px(CHECK)).flex_none()));
+            .when(on == Some(false), |row| row.child(div().w(tokens(cx).px(CHECK)).flex_none()));
         let row = self.picks(row, at);
         self.with_acts(row, at, cx)
     }

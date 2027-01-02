@@ -1,28 +1,34 @@
-use gpui_kit::{App, Div, ElementId, Hsla, Pixels, Role as Aria, SharedString, Stateful, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, Hsla, Pixels, Role as Aria, SharedString, Stateful, div, prelude::*, px};
 
 use crate::widgets::{Size, control::control, text::styled};
 use crate::{Text, Tokens, tokens};
 
 /// A color to pick, named `name`, ringed while picked; the caller adds `on_press`.
 pub fn swatch(id: impl Into<ElementId>, name: impl Into<SharedString>, color: impl Into<Hsla>, picked: bool, cx: &App) -> Stateful<Div> {
-    let ring = tokens(cx).color.text_1;
+    let t = tokens(cx);
+    let ring = t.color.text_1;
     let face = div()
         .id(id)
-        .size(px(26.))
+        .size(t.px(26.))
         .flex_none()
-        .p(px(3.))
-        .rounded(px(13.))
+        .p(t.px(3.))
+        .rounded(t.px(13.))
         .border_2()
         .border_color(if picked { ring } else { ring.opacity(0.) })
         .cursor_pointer()
         .aria_toggled(picked.into())
-        .child(div().size_full().rounded(px(9.)).bg(color.into()));
+        .child(div().size_full().rounded(t.px(9.)).bg(color.into()));
     control(face, Aria::RadioButton, name, cx)
 }
 
 /// An option's box, its text in `ink`. The fill of the one picked is a `Mark`'s.
 pub(super) fn cell(text: impl Into<SharedString>, ink: Hsla, t: &Tokens) -> Div {
-    cell_box(styled(div(), Text::Tag, t)).px(t.u(3.)).text_color(ink).child(text.into())
+    labelled(text, None, ink, t)
+}
+
+/// `cell` with something before its text.
+pub(super) fn labelled(text: impl Into<SharedString>, lead: Option<AnyElement>, ink: Hsla, t: &Tokens) -> Div {
+    cell_box(styled(div(), Text::Tag, t)).gap(t.u(1.5)).px(t.u(3.)).text_color(ink).children(lead).child(text.into())
 }
 
 /// The box around an option, whatever it shows: centered.
