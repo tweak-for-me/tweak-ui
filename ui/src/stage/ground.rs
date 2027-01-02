@@ -84,13 +84,18 @@ fn dot(color: Hsla, scale: f32) -> Arc<RenderImage> {
     let across = DOT.as_f32() * scale;
     let side = across.ceil();
     let Rgba { r, g, b, a } = color.into();
-    let byte = |v: f32| (v * 255.).round() as u8;
     let texels = RgbaImage::from_fn(side as u32, side as u32, |x, y| {
         let from = |at: u32| at as f32 + 0.5 - side / 2.;
         let coverage = (0.5 + across / 2. - from(x).hypot(from(y))).clamp(0., 1.);
-        image::Rgba([byte(b), byte(g), byte(r), byte(a * coverage)])
+        bgra([r, g, b, a * coverage])
     });
     Arc::new(RenderImage::new([Frame::new(texels)]))
+}
+
+/// A texel in the byte order of GPUI's images: blue, green, red, alpha.
+pub(crate) fn bgra([r, g, b, a]: [f32; 4]) -> image::Rgba<u8> {
+    let byte = |v: f32| (v * 255.).round() as u8;
+    image::Rgba([byte(b), byte(g), byte(r), byte(a)])
 }
 
 /// A 1 px line every `step` px over `bounds`: GPUI has no repeating backgrounds.
@@ -197,8 +202,7 @@ fn picture(look: &StageLook<Hsla>, area: Size<Pixels>) -> (Size<Pixels>, Arc<Ren
     let texels = RgbaImage::from_fn(cols as u32 + 2, rows as u32 + 2, |col, row| {
         let at = ((col as f32 - 0.5) * cell.0, (row as f32 - 0.5) * cell.1);
         let [r, g, b] = blobs.iter().fold([r, g, b], |under, blob| blob.over(under, at));
-        let byte = |v: f32| (v * 255.).round() as u8;
-        image::Rgba([byte(b), byte(g), byte(r), 255])
+        bgra([r, g, b, 1.])
     });
     (size(px(cell.0), px(cell.1)), Arc::new(RenderImage::new([Frame::new(texels)])))
 }

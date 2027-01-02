@@ -8,7 +8,9 @@ use image::{Frame, RgbaImage};
 
 use super::{Action, Toast, stock};
 use crate::{
-    Role, Text, tokens,
+    Role, Text,
+    stage::bgra,
+    tokens,
     widgets::{Size, Variant, button::leading_icon, caption, clipped, icon, pop, pop_inner_radius, pressable},
 };
 
@@ -96,10 +98,9 @@ fn wash(id: u64, ink: Hsla, radius: Pixels) -> impl IntoElement {
 
 fn gradient(ink: Hsla) -> Arc<RenderImage> {
     let Rgba { r, g, b, a } = ink.into();
-    let byte = |v: f32| (v * 255.).round() as u8;
     let pixels = RgbaImage::from_fn(48, 28, |x, y| {
         let distance = ((x as f32 + 0.5) / 48.).hypot((y as f32 + 0.5) / 28.);
-        image::Rgba([byte(b), byte(g), byte(r), byte(a * 0.16 * (1. - distance).max(0.))])
+        bgra([r, g, b, a * 0.16 * (1. - distance).max(0.)])
     });
     Arc::new(RenderImage::new([Frame::new(pixels)]))
 }
